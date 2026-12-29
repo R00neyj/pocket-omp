@@ -21,6 +21,8 @@ sealed interface Entry {
         val output: String = "",
         val diffs: List<Diff> = emptyList(),
         val path: String? = null,
+        /** What the agent says it is doing, in its own words. */
+        val intent: String? = null,
     ) : Entry {
         val running get() = status == "pending" || status == "in_progress"
     }
@@ -129,6 +131,7 @@ class Transcript {
             status = update.string("status") ?: old.status,
             output = output.takeLast(MAX_OUTPUT).ifEmpty { old.output },
             diffs = diffs.ifEmpty { old.diffs },
+            intent = update.obj("_meta")?.string("intent") ?: old.intent,
             path = update.objects("locations").firstOrNull()?.string("path") ?: old.path,
         )
         if (at >= 0) entries[at] = next else entries += next

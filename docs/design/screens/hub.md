@@ -43,6 +43,6 @@
 
 [planet](../components/planet.md), [card](../components/card.md), [progress](../components/progress.md), [button](../components/button.md), [input](../components/input.md)
 
-## 앱에서 추가할 것
+## 앱의 상태
 
-작업 여러 개를 동시에 실행하는 기능이 있어야 한다. 지금 `AgentController`는 한 번에 한 작업만 다룬다.
+앱으로 옮겼다(`ui/Hub.kt`). omp 줄은 [omp와 대화](omp.md)가 만들어질 때까지 앱에 넣지 않는다. 누를 곳이 없는 줄을 보여 주지 않기 위해서다. 극단값은 디버그 빌드의 `SampleActivity`로 본다.

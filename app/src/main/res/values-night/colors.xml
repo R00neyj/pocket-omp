@@ -1,0 +1,6 @@
+<resources>
+    <color name="pane">#0B0B0D</color>
+    <color name="logo_start">#F84FCC</color>
+    <color name="logo_middle">#9362F4</color>
+    <color name="logo_end">#00DBE4</color>
+</resources>

@@ -1,0 +1,247 @@
+package sh.omp.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import sh.omp.app.i18n.LocalLanguage
+import sh.omp.app.i18n.t
+
+/** What the hub shows, free of the agent so that extreme values can be tried. */
+@Immutable
+class HubState(val waiting: List<Waiting>, val running: List<Running>, val done: List<Done>, val problem: String? = null) {
+    /** [approve] is null when the request needs more than a yes. */
+    class Waiting(val key: String, val title: String, val command: String, val approve: (() -> Unit)?, val open: () -> Unit)
+    class Running(val key: String, val title: String, val activity: String?, val startedAt: Long, val done: Int, val total: Int, val open: () -> Unit)
+    class Done(val key: String, val title: String, val result: String?, val time: String, val open: () -> Unit)
+
+    val planet = if (waiting.isNotEmpty()) PlanetState.Wait else if (running.isNotEmpty()) PlanetState.Run else PlanetState.Idle
+}
+
+private const val WAITING_SHOWN = 3
+private const val DONE_SHOWN = 5
+private const val MAX_SQUARES = 12
+/** Longer commands are approved where they can be read whole. */
+private const val COMMAND_LINES = 3
+/** A finger aimed at what was there before must not approve. */
+const val APPROVE_DELAY_MS = 500L
+
+@Composable
+fun Hub(state: HubState, onSettings: () -> Unit, onRetry: () -> Unit, onSend: (String) -> Unit) {
+    var allWaiting by rememberSaveable { mutableStateOf(false) }
+    var allDone by rememberSaveable { mutableStateOf(false) }
+    val pane = colors.pane
+    val bar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
+    Column(Modifier.fillMaxSize().background(pane).navigationBarsPadding().imePadding()) {
+        val list = rememberLazyListState()
+        LazyColumn(
+            Modifier.weight(1f).drawWithContent {
+                drawContent()
+                // The planet thins out under the clock by itself; rows would run into it.
+                if (list.firstVisibleItemIndex > 0) drawRect(pane, size = Size(size.width, bar))
+            },
+            list,
+        ) {
+            item(key = "planet") { HeroPlanet(state.planet, colors.isLight) }
+            item(key = "title") {
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = space8), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when {
+                            state.waiting.isNotEmpty() -> t("hub.title.waiting", "count" to state.waiting.size)
+                            state.running.isNotEmpty() -> t("hub.title.running", "count" to state.running.size)
+                            else -> t("hub.title.idle")
+                        },
+                        Modifier.weight(1f).semantics { heading() }, style = Type.title, color = colors.ink,
+                    )
+                    OmpIconButton(Icons.Outlined.Settings, t("hub.settings"), onSettings)
+                }
+            }
+            state.problem?.let { problem ->
+                item(key = "problem") {
+                    Card(Modifier.section(space4)) {
+                        Text(t("hub.start_failed"), style = Type.heading, color = colors.ink)
+                        Text(problem, style = Type.caption, color = colors.ink3, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        OmpButton(t("common.retry"), onRetry, Modifier.padding(top = space8), ButtonKind.Quiet)
+                    }
+                }
+            }
+            val asked = if (allWaiting) state.waiting else state.waiting.take(WAITING_SHOWN)
+            itemsIndexed(asked, key = { _, it -> "ask " + it.key }) { i, it -> Ask(it, Modifier.section(if (i == 0) space4 else space8).animateItem()) }
+            if (asked.size < state.waiting.size) item(key = "more") {
+                val rest = t("hub.more", "count" to state.waiting.size - asked.size)
+                OmpButton(rest, { allWaiting = true }, Modifier.section(space4), ButtonKind.Text)
+            }
+            if (state.running.isNotEmpty()) {
+                section("running") { t("hub.section.running") }
+                rows(state.running, { it.key }) { RunningRow(it) }
+            }
+            if (state.done.isNotEmpty()) {
+                section("done") { t("hub.section.done") }
+                val shown = if (allDone) state.done else state.done.take(DONE_SHOWN)
+                rows(shown, { it.key }) { TaskRow(it.title, it.time, it.open) { it.result?.let { result -> OneLine(result) } } }
+                if (shown.size < state.done.size) item(key = "all") { OmpButton(t("hub.see_all"), { allDone = true }, Modifier.section(space4), ButtonKind.Text) }
+            }
+            item(key = "credit") { Credit() }
+        }
+        NewTask(onSend)
+    }
+}
+
+private fun Modifier.section(top: androidx.compose.ui.unit.Dp) = padding(start = space16, end = space16, top = top)
+
+private fun LazyListScope.section(key: String, name: @Composable () -> String) = item(key = "section $key") {
+    Text(name(), Modifier.padding(start = 20.dp, top = space16, bottom = space4).semantics { heading() }, style = Type.captionStrong, color = colors.ink3)
+}
+
+/** One card made of separate items, so that a thousand rows cost no more than those on screen. */
+private fun <T> LazyListScope.rows(list: List<T>, key: (T) -> String, row: @Composable (T) -> Unit) =
+    itemsIndexed(list, key = { _, it -> key(it) }) { i, it ->
+        val top = if (i == 0) 16.dp else 0.dp
+        val bottom = if (i == list.lastIndex) 16.dp else 0.dp
+        Column(
+            Modifier.animateItem().padding(horizontal = space16)
+                .background(colors.card, RoundedCornerShape(top, top, bottom, bottom))
+                .padding(top = if (i == 0) space4 else 0.dp, bottom = if (i == list.lastIndex) space4 else 0.dp),
+        ) {
+            if (i > 0) HorizontalDivider(Modifier.padding(horizontal = space12), color = colors.line)
+            row(it)
+        }
+    }
+
+@Composable
+private fun Ask(item: HubState.Waiting, modifier: Modifier) = Card(modifier.fillMaxWidth()) {
+    var whole by remember(item.command) { mutableStateOf(true) }
+    var armed by remember(item.key) { mutableStateOf(false) }
+    LaunchedEffect(item.key) { delay(APPROVE_DELAY_MS); armed = true }
+    Text(t("approval.card_title"), style = Type.captionStrong, color = colors.omp)
+    Text(item.title, style = Type.heading, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(
+        item.command, Modifier.padding(bottom = space8), style = Type.code, color = colors.ink2,
+        maxLines = COMMAND_LINES, overflow = TextOverflow.Ellipsis, onTextLayout = { whole = !it.hasVisualOverflow },
+    )
+    val approve = item.approve
+    if (whole && approve != null) Pair(t("approval.view"), item.open, t("approval.allow_once"), { if (armed) approve() })
+    else OmpButton(t("approval.view"), item.open)
+}
+
+@Composable
+private fun TaskRow(title: String, time: String, onOpen: () -> Unit, below: @Composable () -> Unit) = Column(
+    Modifier.fillMaxWidth().pressable(onOpen, shape = RoundedCornerShape(12.dp), role = Role.Button)
+        .heightIn(min = 48.dp).padding(horizontal = space12, vertical = space8)
+        .semantics(mergeDescendants = true) {},
+    Arrangement.Center,
+) {
+    Row {
+        Text(title, Modifier.weight(1f).alignByBaseline(), style = Type.bodyStrong, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(time, Modifier.padding(start = space12).alignByBaseline(), style = Type.captionNumber, color = colors.ink3, maxLines = 1, softWrap = false)
+    }
+    below()
+}
+
+@Composable
+private fun OneLine(text: String, running: Boolean = false) =
+    Text(text, style = Type.caption, color = if (running) colors.run else colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+@Composable
+private fun RunningRow(item: HubState.Running) = TaskRow(item.title, elapsed(item.startedAt), item.open) {
+    OneLine(item.activity ?: t("hub.activity.thinking"), running = true)
+    if (item.total > 0) {
+        val label = t("hub.trace", "total" to item.total, "done" to item.done)
+        Row(
+            Modifier.padding(top = space4).clearAndSetSemantics { contentDescription = label },
+            Arrangement.spacedBy(space4), Alignment.CenterVertically,
+        ) {
+            if (item.total <= MAX_SQUARES) repeat(item.total) { i ->
+                Box(Modifier.size(6.dp).background(if (i < item.done) colors.ink3 else if (i == item.done) colors.run else colors.line, RoundedCornerShape(2.dp)))
+            }
+            Text("${item.done}/${item.total}", Modifier.padding(start = if (item.total <= MAX_SQUARES) space4 else 0.dp), style = Type.captionNumber, color = colors.ink3)
+        }
+    }
+}
+
+/** Counts on by itself, so that nothing else redraws each second. */
+@Composable
+private fun elapsed(since: Long): String {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(since) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1000 - (now - since).mod(1000L))
+        }
+    }
+    return Format.duration(now - since, LocalLanguage.current)
+}
+
+@Composable
+private fun Credit() = Column(Modifier.section(space24).padding(bottom = space16)) {
+    val open = LocalUriHandler.current
+    Text(t("hub.credit"), Modifier.padding(start = space4, bottom = space8), style = Type.caption, color = colors.ink3)
+    Pair("omp.sh ↗", { open.openUri("https://omp.sh") }, "stencil.so ↗", { open.openUri("https://stencil.so") }, endKind = ButtonKind.Quiet)
+}
+
+@Composable
+private fun NewTask(onSend: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    Row(
+        Modifier.padding(start = space12, end = space12, top = space4, bottom = space12).fillMaxWidth()
+            .background(colors.raised, RoundedCornerShape(24.dp)).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        BasicTextField(
+            text, { text = it }, Modifier.weight(1f).padding(start = space16, top = 13.dp, bottom = 13.dp),
+            textStyle = Type.body.copy(color = colors.ink), cursorBrush = SolidColor(colors.ink), maxLines = 6,
+            decorationBox = { field ->
+                Box {
+                    if (text.isEmpty()) Text(t("hub.input"), style = Type.body, color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    field()
+                }
+            },
+        )
+        OmpIconButton(Icons.Outlined.ArrowUpward, t("common.send"), { onSend(text.trim()); text = "" }, solid = text.isNotBlank(), enabled = text.isNotBlank())
+    }
+}

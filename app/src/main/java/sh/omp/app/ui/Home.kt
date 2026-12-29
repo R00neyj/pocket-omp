@@ -1,178 +1,129 @@
 package sh.omp.app.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import sh.omp.app.App
-import java.io.File
+import sh.omp.app.acp.AgentController
+import sh.omp.app.acp.AgentStatus
+import sh.omp.app.acp.AgentTask
+import sh.omp.app.acp.FormPrompt
+import sh.omp.app.acp.PermissionPrompt
+import sh.omp.app.i18n.LocalLanguage
+import sh.omp.app.i18n.t
 
-private val TABS = listOf("대화", "파일", "화면", "환경")
+private val TABS = listOf("파일", "화면", "환경")
+
+private enum class Page { Hub, Task, Tools }
 
 @Composable
 fun Home(app: App) {
     val installed by app.environment.installed.collectAsState()
+    val agent = app.agent
+    var page by rememberSaveable { mutableStateOf(Page.Hub) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    Surface(Modifier.fillMaxSize(), color = Palette.background) {
-        Box(Modifier.systemBarsPadding().imePadding()) {
-            if (!remember(installed) { app.environment.ready }) SetupScreen(app)
-            else Workspace(app, tab) { tab = it }
-        }
-    }
-}
-
-@Composable
-private fun Workspace(app: App, tab: Int, onTab: (Int) -> Unit) {
-    val agent = app.agent
-    val drawer = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
     var draft by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(drawer.isOpen) { if (drawer.isOpen) agent.loadSessions() }
-    BackHandler(tab != 0 && drawer.isClosed) { onTab(0) }
-    BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
+    // Survives rotation but not a new process: the launch animation belongs to a cold start.
+    var launching by remember { mutableStateOf(!launched) }
+    BackHandler(page != Page.Hub) { page = Page.Hub }
 
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        gesturesEnabled = drawer.isOpen || tab == 0,
-        drawerContent = {
-            ModalDrawerSheet(drawerContainerColor = Palette.panel) {
-                Sessions(app) { onTab(0); scope.launch { drawer.close() } }
+    if (!remember(installed) { app.environment.ready }) {
+        Surface(Modifier.fillMaxSize(), color = Palette.background) { Box(Modifier.systemBarsPadding().imePadding()) { SetupScreen(app) } }
+        return
+    }
+    Box {
+        when (page) {
+            Page.Hub -> Hub(
+                hubState(agent) { page = Page.Task }, onSettings = { page = Page.Tools },
+                onRetry = { agent.restart() }, onSend = { agent.begin(it); page = Page.Task },
+            )
+            Page.Task -> Framed(agent.transcript.title ?: "새 대화", { page = Page.Hub }) {
+                Chat(agent, draft, { draft = it }, openEnvironment = { tab = 2; page = Page.Tools })
             }
-        },
-    ) {
-        Column {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ scope.launch { drawer.open() } }) { Icon(Icons.Default.Menu, "세션 목록") }
-                Column(Modifier.weight(1f)) {
-                    Text(agent.transcript.title ?: "새 대화", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
-                    Text(short(app, agent.project), style = Mono, color = Palette.muted, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+            Page.Tools -> Framed("설정", { page = Page.Hub }) {
+                PrimaryTabRow(tab, containerColor = Palette.background) {
+                    TABS.forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name, style = Type.captionStrong) }, unselectedContentColor = Palette.muted) }
                 }
-                IconButton({ agent.newSession(); onTab(0) }) { Icon(Icons.Default.Add, "새 대화") }
-            }
-            PrimaryTabRow(tab, containerColor = Palette.background) {
-                TABS.forEachIndexed { i, name -> Tab(tab == i, { onTab(i) }, text = { Text(name, fontSize = 13.sp) }, unselectedContentColor = Palette.muted) }
-            }
-            when (tab) {
-                0 -> Chat(agent, draft, { draft = it }, openEnvironment = { onTab(3) })
-                1 -> Files(agent.project) { path ->
-                    draft = (draft.trimEnd() + " @" + path.path + " ").trimStart()
-                    onTab(0)
+                when (tab) {
+                    0 -> Files(agent.project) { path ->
+                        draft = (draft.trimEnd() + " @" + path.path + " ").trimStart()
+                        page = Page.Task
+                    }
+                    1 -> ScreenTab()
+                    else -> EnvironmentTab(app)
                 }
-                2 -> ScreenTab()
-                else -> EnvironmentTab(app)
             }
         }
+        if (launching) LaunchOverlay(heroPlanet, LAUNCH_FROM, colors.isLight, onContent = {}, onDone = { launching = false; launched = true })
     }
 }
 
-private fun short(app: App, file: File) = file.path.replace(app.environment.home.path, "~")
+private var launched = false
+/** The logo has already been seen as the system's splash icon, so the animation starts where it breaks up. */
+private const val LAUNCH_FROM = 0.56f
 
 @Composable
-private fun Sessions(app: App, onDone: () -> Unit) {
-    val agent = app.agent
-    var naming by remember { mutableStateOf(false) }
-    val projects = remember(naming, agent.project) {
-        app.environment.projects.listFiles { file -> file.isDirectory }.orEmpty().sortedBy { it.name }
-    }
-    LazyColumn(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        item {
-            Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Heading("프로젝트", Modifier.weight(1f))
-                TextButton({ naming = true }) { Text("새 프로젝트") }
+private fun Framed(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
+    Surface(Modifier.fillMaxSize(), color = Palette.background) {
+        Column(Modifier.systemBarsPadding().imePadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = space4), verticalAlignment = Alignment.CenterVertically) {
+                OmpIconButton(Icons.AutoMirrored.Filled.ArrowBack, t("common.back"), onBack)
+                Text(title, Modifier.weight(1f).padding(end = space16), style = Type.bodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        }
-        items(listOf(app.environment.projects) + projects) { directory ->
-            Entry(if (directory == app.environment.projects) "전체 프로젝트 폴더" else directory.name, null, directory == agent.project) {
-                agent.openProject(directory)
-                onDone()
-            }
-        }
-        item {
-            HorizontalDivider(Modifier.padding(vertical = 10.dp))
-            Heading("대화 기록", Modifier.padding(bottom = 6.dp))
-            if (agent.sessions.isEmpty()) Muted("아직 대화 기록이 없습니다.")
-        }
-        items(agent.sessions, key = { it.id }) { session ->
-            val state = if (agent.isWaiting(session.id)) "확인 필요 · " else if (agent.isRunning(session.id)) "작업 중 · " else ""
-            val detail = "$state${short(app, File(session.cwd))} · ${Format.moment(session.updatedAt)}"
-            Entry(session.title, detail, session.id == agent.currentSession) {
-                agent.openSession(session)
-                onDone()
-            }
+            content()
         }
     }
-    if (naming) {
-        var name by remember { mutableStateOf("") }
-        // Trimmed here, not while typing: rewriting the field would break Hangul composition.
-        val folder = name.trim()
-        val valid = folder.isNotEmpty() && '/' !in folder && !folder.startsWith(".")
-        AlertDialog(
-            onDismissRequest = { naming = false },
-            title = { Text("새 프로젝트") },
-            text = { OutlinedTextField(name, { name = it }, label = { Text("폴더 이름") }, singleLine = true) },
-            confirmButton = {
-                TextButton(enabled = valid, onClick = {
-                    val directory = File(app.environment.projects, folder).apply { mkdirs() }
-                    naming = false
-                    agent.openProject(directory)
-                    onDone()
-                }) { Text("만들기") }
-            },
-            dismissButton = { TextButton({ naming = false }) { Text("취소") } },
+
+@Composable
+private fun hubState(agent: AgentController, onOpen: () -> Unit): HubState {
+    val untitled = t("hub.untitled")
+    val answered = t("hub.done.answered")
+    val language = LocalLanguage.current
+    fun open(task: AgentTask) = { agent.show(task); onOpen() }
+    val waiting = agent.waiting.map { task ->
+        val prompt = task.prompts.first()
+        val once = (prompt as? PermissionPrompt)?.options?.firstOrNull { it.kind == "allow_once" }
+        HubState.Waiting(
+            // A new request must not inherit the state of the one before it.
+            key = "${task.id} ${System.identityHashCode(prompt)}", title = task.transcript.title ?: untitled,
+            command = when (prompt) { is PermissionPrompt -> prompt.detail; is FormPrompt -> prompt.message },
+            approve = once?.let { { (prompt as PermissionPrompt).reply(it.id) } }, open = open(task),
         )
     }
-}
-
-@Composable
-private fun Entry(title: String, detail: String?, selected: Boolean, onClick: () -> Unit) = Surface(
-    color = if (selected) Palette.raised else Palette.panel,
-    shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-    modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-) {
-    Column(Modifier.padding(10.dp)) {
-        Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
-        if (detail != null) Text(detail, style = Mono, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val running = agent.working.map { task ->
+        val plan = task.transcript.plan
+        HubState.Running(task.id, task.transcript.title ?: untitled, task.activity, task.startedAt, plan.count { it.status == "completed" }, plan.size, open(task))
     }
+    val done = agent.sessions.filterNot { agent.isRunning(it.id) || agent.isWaiting(it.id) }.map { session ->
+        val changed = agent.task(session.id)?.takeIf { it.transcript.entries.isNotEmpty() }?.changedFiles
+        HubState.Done(
+            session.id, session.title, changed?.let { if (it > 0) language.text("hub.done.changed", "count" to it) else answered },
+            Format.moment(session.updatedAt, language),
+        ) { agent.openSession(session); onOpen() }
+    }
+    return HubState(waiting, running, done, (agent.status as? AgentStatus.Failed)?.message)
 }

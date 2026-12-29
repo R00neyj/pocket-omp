@@ -2,6 +2,7 @@ package sh.omp.app.acp
 
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +29,7 @@ import sh.omp.app.KeepAliveService
 import sh.omp.app.Settings
 import sh.omp.app.env.Environment
 import sh.omp.app.mcp.McpServer
+import sh.omp.app.screen.ScreenService
 import sh.omp.app.ui.Format
 import java.io.File
 import java.io.IOException
@@ -71,6 +73,18 @@ class AgentTask(val id: String, val cwd: String) {
     val prompts = mutableStateListOf<Prompt<*>>()
     var running by mutableStateOf(false)
         internal set
+    /** When the current turn began. */
+    var startedAt by mutableLongStateOf(0)
+        internal set
+    var waitingSince by mutableLongStateOf(0)
+        internal set
+
+    /** The steps since the user's last message. */
+    private val turn get() = transcript.entries.let { all -> all.subList(all.indexOfLast { it is Entry.User } + 1, all.size) }
+    val activity: String? get() = transcript.entries.asReversed().asSequence().filterIsInstance<Entry.Tool>()
+        .firstOrNull { it.running }?.let { it.intent ?: it.title.lineSequence().first() }
+    val changedFiles: Int get() = turn.filterIsInstance<Entry.Tool>().flatMap { it.diffs }.distinctBy { it.path }.size
+    internal val usesScreen get() = turn.any { it is Entry.Tool && ("screen_" in it.title || "app_open" in it.title) }
 
     internal fun settle() {
         prompts.toList().forEach { it.cancel() }
@@ -99,6 +113,9 @@ class AgentController(
     val running get() = current?.running == true
     /** Some conversation is working, not necessarily the one on screen. */
     val busy get() = tasks.values.any { it.running }
+    val waiting: List<AgentTask> get() = tasks.values.filter { it.prompts.isNotEmpty() }.sortedBy { it.waitingSince }
+    val working: List<AgentTask> get() = tasks.values.filter { it.running && it.prompts.isEmpty() }.sortedByDescending { it.startedAt }
+    fun task(session: String) = tasks[session]
     fun isRunning(session: String) = tasks[session]?.running == true
     fun isWaiting(session: String) = tasks[session]?.prompts?.isNotEmpty() == true
 
@@ -251,6 +268,16 @@ class AgentController(
 
     fun loadSessions() = act { refreshSessions() }
 
+    /** Starts a new conversation with [text]. */
+    fun begin(text: String) = act {
+        if (current?.transcript?.entries?.isEmpty() != true) create()
+        send(text)
+    }
+
+    fun show(task: AgentTask) {
+        current = task
+    }
+
     private suspend fun create() {
         val cwd = project.path
         val result = request("session/new") { session(cwd) }
@@ -355,6 +382,7 @@ class AgentController(
 
     private fun markRunning(target: AgentTask, value: Boolean) {
         target.running = value
+        if (value) target.startedAt = System.currentTimeMillis()
         if (connection != null) KeepAliveService.update(context, busy)
     }
 
@@ -449,12 +477,14 @@ class AgentController(
     }
 
     private suspend fun <T> ask(asking: AgentTask, prompt: Prompt<T>, summary: String): T = withContext(Dispatchers.Main) {
+        if (asking.prompts.isEmpty()) asking.waitingSince = System.currentTimeMillis()
         asking.prompts += prompt
         if (!visible) KeepAliveService.alert(context, "확인이 필요합니다", summary.take(120))
         try {
             prompt.answer.await()
         } finally {
             asking.prompts -= prompt
+            if (visible && asking.running && asking.prompts.isEmpty() && asking.usesScreen) ScreenService.returnToTarget()
         }
     }
 }

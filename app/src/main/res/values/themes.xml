@@ -1,7 +1,5 @@
 <resources>
     <style name="Theme.Omp" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0E0F11</item>
-        <item name="android:statusBarColor">#0E0F11</item>
-        <item name="android:navigationBarColor">#0E0F11</item>
+        <item name="android:windowBackground">@color/pane</item>
     </style>
 </resources>

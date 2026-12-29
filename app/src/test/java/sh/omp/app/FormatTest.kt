@@ -4,10 +4,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import sh.omp.app.ui.Format
+import sh.omp.app.i18n.Languages
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 
 class FormatTest {
+    private val languages = Languages({ File("src/main/assets", it).inputStream() }, File("no packs")) { pattern, _, args ->
+        args.entries.fold(pattern) { text, (name, value) -> text.replace("{$name}", value.toString()) }
+    }
+    private val korean = languages.select("ko")
+    private val english = languages.select("en")
+
     @Test
     fun numbersStayShortAndNeverRoundIntoTheNextUnit() {
         assertEquals(listOf("0", "950", "1K", "12K", "999K", "1M", "1.2M"), listOf(0, 950, 1_000, 12_300, 999_499, 999_950, 1_234_567).map(Format::tokens))
@@ -30,14 +38,14 @@ class FormatTest {
         val seconds = listOf(-5L, 0, 59, 60, 72, 3600, 7_500, 86_399, 86_400, 300_000)
         assertEquals(
             listOf("0초", "0초", "59초", "1분", "1분 12초", "1시간", "2시간 5분", "23시간 59분", "1일", "3일"),
-            seconds.map { Format.duration(it * 1000) },
+            seconds.map { Format.duration(it * 1000, korean) },
         )
     }
 
     @Test
     fun momentsFollowTheLocalCalendar() {
         val now = Instant.parse("2026-12-29T17:30:00Z") // 02:30 on the 30th in Seoul
-        fun at(iso: String) = Format.moment(iso, now, ZoneId.of("Asia/Seoul"))
+        fun at(iso: String) = Format.moment(iso, korean, now, ZoneId.of("Asia/Seoul"))
         assertEquals("방금", at("2026-12-29T17:29:30Z"))
         assertEquals("방금", at("2026-12-29T18:00:00Z"))
         assertEquals("30분 전", at("2026-12-29T17:00:00Z"))
@@ -46,6 +54,8 @@ class FormatTest {
         assertEquals("12월 28일", at("2026-12-28T03:00:00Z"))
         assertEquals("2025년 3월 2일", at("2025-03-02T03:00:00Z"))
         assertEquals("", at("soon"))
+        assertEquals("2h 5m", Format.duration(7_500_000, english))
+        assertEquals("Mar 2, 2025", Format.moment("2025-03-02T03:00:00Z", english, now, ZoneId.of("Asia/Seoul")))
     }
 
     @Test

@@ -1,9 +1,11 @@
 package sh.omp.app.ui
 
+import sh.omp.app.i18n.Language
 import java.time.DateTimeException
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
@@ -33,22 +35,23 @@ object Format {
         else -> Math.round(used * 100.0 / size).toInt().coerceIn(1, 99)
     }
 
-    fun duration(millis: Long): String {
+    fun duration(millis: Long, language: Language): String {
         val seconds = millis.coerceAtLeast(0) / 1000
         val minutes = seconds / 60
         val hours = minutes / 60
-        fun pair(big: Long, bigUnit: String, small: Long, smallUnit: String) =
-            if (small == 0L) "$big$bigUnit" else "$big$bigUnit $small$smallUnit"
+        fun unit(name: String, value: Long) = language.text("time.$name", "count" to value)
+        fun pair(big: String, bigValue: Long, small: String, smallValue: Long) =
+            if (smallValue == 0L) unit(big, bigValue) else unit(big, bigValue) + " " + unit(small, smallValue)
         return when {
-            seconds < 60 -> "${seconds}초"
-            minutes < 60 -> pair(minutes, "분", seconds % 60, "초")
-            hours < 24 -> pair(hours, "시간", minutes % 60, "분")
-            else -> "${hours / 24}일"
+            seconds < 60 -> unit("seconds", seconds)
+            minutes < 60 -> pair("minutes", minutes, "seconds", seconds % 60)
+            hours < 24 -> pair("hours", hours, "minutes", minutes % 60)
+            else -> unit("days", hours / 24)
         }
     }
 
     /** When something happened. Empty when [iso] is not a time. */
-    fun moment(iso: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    fun moment(iso: String, language: Language, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
         val then = try {
             Instant.parse(iso)
         } catch (_: DateTimeException) {
@@ -56,18 +59,22 @@ object Format {
         }
         // A clock that runs behind must not produce "minus three minutes ago".
         val passed = Duration.between(then, now).toMinutes()
-        val day = then.atZone(zone)
-        val days = ChronoUnit.DAYS.between(day.toLocalDate(), now.atZone(zone).toLocalDate())
+        val at = then.atZone(zone)
+        val today = now.atZone(zone).toLocalDate()
+        val days = ChronoUnit.DAYS.between(at.toLocalDate(), today)
+        fun pattern(key: String) = try {
+            DateTimeFormatter.ofPattern(language.text(key), language.locale)
+        } catch (_: IllegalArgumentException) {
+            // A language pack may carry a pattern that means nothing.
+            DateTimeFormatter.ISO_LOCAL_DATE
+        }.format(at)
         return when {
-            passed < 1 -> "방금"
-            passed < 60 -> "${passed}분 전"
-            days == 0L -> {
-                val hour = if (day.hour % 12 == 0) 12 else day.hour % 12
-                String.format(Locale.US, "%s %d:%02d", if (day.hour < 12) "오전" else "오후", hour, day.minute)
-            }
-            days == 1L -> "어제"
-            day.year == now.atZone(zone).year -> "${day.monthValue}월 ${day.dayOfMonth}일"
-            else -> "${day.year}년 ${day.monthValue}월 ${day.dayOfMonth}일"
+            passed < 1 -> language.text("time.now")
+            passed < 60 -> language.text("time.ago", "count" to passed)
+            days == 0L -> pattern("time.pattern.clock")
+            days == 1L -> language.text("time.yesterday")
+            at.year == today.year -> pattern("time.pattern.day")
+            else -> pattern("time.pattern.year")
         }
     }
 
