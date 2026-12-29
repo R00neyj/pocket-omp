@@ -15,6 +15,10 @@
 - 화면의 문장은 코드에 직접 쓰지 않고 한국어와 영어 파일에 함께 넣는다. 방식은 [언어 문서](docs/design/foundations/i18n.md)에 있다.
 - 코드 주석은 영어로, 코드만 봐서는 알 수 없는 이유만 적는다.
 
+## 연결
+
+캘린더, 알림, 메일 같은 앱과 서비스를 연결하기 전에 [연결 문서](docs/connections.md)의 순서와 안전 규칙을 본다.
+
 ## 구조
 
 - `env/`: Termux 패키지와 omp를 앱 데이터 폴더에 설치하고 프로세스 환경을 만든다.
@@ -22,6 +26,26 @@
 - `mcp/`: 폰 기능(화면, 앱, 링크, 패키지 설치)을 에이전트에게 MCP 도구로 제공한다. 127.0.0.1 전용이며 토큰이 필요하다.
 - `screen/`: 접근성 서비스. 화면을 읽고 누른다.
 - `ui/`: Compose 화면.
+
+## 커밋
+
+[Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)을 쓴다. 영역은 꼭 적는다.
+
+```
+feat(ui): stream replies at an even pace
+
+Chunks arrive in uneven bursts, which made text jump.
+```
+
+- 종류: `feat`(새 기능), `fix`(오류 수정), `refactor`(동작은 그대로), `perf`, `test`, `docs`, `build`, `ci`, `chore`, `revert`. 앱을 쓰는 사람에게 달라지는 것이 있을 때만 `feat`과 `fix`를 쓴다.
+- 영역: `env`, `acp`, `mcp`, `screen`, `ui`, `i18n`, `design`(디자인 문서와 시안), `app`(여러 곳), `repo`(저장소 설정과 규칙).
+- 제목은 영어 명령형으로 72자까지, 마침표 없이 쓴다. 무엇이 달라지는지 적고 파일 이름을 늘어놓지 않는다.
+- 이유가 바로 보이지 않으면 본문에 이유를 적는다. 모르는 이유를 지어내지 않는다.
+- 커밋 하나에는 목적 하나만 담는다. 동작을 바꾸는 일과 정리하는 일은 나눈다.
+- 쓰던 것이 깨지면 `feat(env)!:`처럼 `!`를 붙이고 본문에 `BREAKING CHANGE:`로 할 일을 적는다.
+- 개인 정보가 담긴 캡처, 기기 주소, 토큰은 올리지 않는다.
+
+제목은 훅이 검사한다. 레포를 받은 뒤 한 번 실행한다: `git config core.hooksPath .githooks`
 
 ## 바꾸면 안 되는 것
 
