@@ -28,31 +28,31 @@ class ReleaseTest {
 
     @Test
     fun releaseWithChecksumFile() {
-        val found = release(asset("omp-mobile-1.2.0.apk"), asset("omp-mobile-1.2.0.apk.sha256"))!!
+        val found = release(asset("pocket-omp-1.2.0.apk"), asset("pocket-omp-1.2.0.apk.sha256"))!!
         assertEquals("1.2.0", found.version)
-        assertEquals("https://example.test/omp-mobile-1.2.0.apk", found.apkUrl)
-        assertEquals("https://example.test/omp-mobile-1.2.0.apk.sha256", found.checksumUrl)
+        assertEquals("https://example.test/pocket-omp-1.2.0.apk", found.apkUrl)
+        assertEquals("https://example.test/pocket-omp-1.2.0.apk.sha256", found.checksumUrl)
         assertNull(found.sha256)
     }
 
     @Test
     fun releaseWithDigestOnly() {
-        assertEquals(hash, release(asset("omp-mobile-1.2.0.apk", "sha256:$hash"))!!.sha256)
+        assertEquals(hash, release(asset("pocket-omp-1.2.0.apk", "sha256:$hash"))!!.sha256)
     }
 
     @Test
     fun releaseThatCannotBeInstalledFrom() {
         assertNull(release())
-        assertNull(release(asset("omp-mobile-1.2.0.apk.sha256")))
-        assertNull(release(asset("omp-mobile-1.1.0.apk", "sha256:$hash")))
-        assertNull(release(asset("omp-mobile-1.2.0.apk")))
-        assertNull(release(asset("omp-mobile-nightly.apk", "sha256:$hash"), tag = "nightly"))
+        assertNull(release(asset("pocket-omp-1.2.0.apk.sha256")))
+        assertNull(release(asset("pocket-omp-1.1.0.apk", "sha256:$hash")))
+        assertNull(release(asset("pocket-omp-1.2.0.apk")))
+        assertNull(release(asset("pocket-omp-nightly.apk", "sha256:$hash"), tag = "nightly"))
         assertNull(parseRelease("""{"message":"Not Found"}"""))
     }
 
     @Test
     fun checksumIsTheFirstWordOfTheFile() {
-        assertEquals(hash, parseChecksum("${hash.uppercase()}  omp-mobile-1.2.0.apk\n"))
+        assertEquals(hash, parseChecksum("${hash.uppercase()}  pocket-omp-1.2.0.apk\n"))
         assertNull(parseChecksum("Not Found"))
     }
 }

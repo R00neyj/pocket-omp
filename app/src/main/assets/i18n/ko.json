@@ -3,7 +3,7 @@
   "id": "ko",
   "name": "한국어",
   "version": "1.0.0",
-  "author": "omp-mobile",
+  "author": "pocket-omp",
   "fallback": "en",
   "strings": {
     "common.back": "뒤로",

@@ -74,7 +74,7 @@ class App : Application() {
         memories = Memories(this)
         news = NewsStore(this)
         thread(name = "shared-prune") { Shared.prune(File(environment.home, "shared")) }
-        val tools = McpServer("omp-mobile", DeviceTools(this, environment).all + companionTools(this)).apply { start() }
+        val tools = McpServer("pocket-omp", DeviceTools(this, environment).all + companionTools(this)).apply { start() }
         agyInstall = Agy(environment.files, File(cacheDir, "agy"))
         val project = ProjectChoice(settings, environment)
         val fleet = ArrayList<AgentController>()

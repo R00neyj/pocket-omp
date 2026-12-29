@@ -133,7 +133,7 @@ class Updates private constructor(private val context: App) {
             parseChecksum(text(release.checksumUrl!!)) ?: throw Problem("update.bad_file")
         }
         directory.mkdirs()
-        val target = File(directory, "omp-mobile-${release.version}.apk")
+        val target = File(directory, "pocket-omp-${release.version}.apk")
         val part = File(target.path + ".part")
         // Other versions are of no use any more.
         directory.listFiles()?.filter { it != target && it != part }?.forEach { it.delete() }
@@ -247,11 +247,11 @@ class Updates private constructor(private val context: App) {
     private fun open(url: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 15_000
         readTimeout = 30_000
-        setRequestProperty("User-Agent", "omp-mobile")
+        setRequestProperty("User-Agent", "pocket-omp")
     }
 
     companion object {
-        private const val LATEST = "https://api.github.com/repos/R00neyj/omp-mobile/releases/latest"
+        private const val LATEST = "https://api.github.com/repos/R00neyj/pocket-omp/releases/latest"
         private const val DAY = 24 * 60 * 60 * 1000L
         private var instance: Updates? = null
 

@@ -1,4 +1,4 @@
-# omp-mobile
+# pocket-omp
 
 안드로이드 폰에서 omp(oh-my-pi)를 네이티브로 실행하는 앱. Kotlin + Jetpack Compose, 단일 모듈(`app`).
 

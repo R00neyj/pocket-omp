@@ -1,4 +1,4 @@
-// Loaded into omp by the omp-mobile app. Rewritten at every start: edits here are lost.
+// Loaded into omp by the pocket-omp app. Rewritten at every start: edits here are lost.
 // It tells the app what ACP does not carry, and asks before a conversation that has read
 // both private and outside text does something that could carry it away (docs/safety.md).
 
@@ -118,7 +118,7 @@ export default function (pi: any) {
 		if (!read.has("outside") || !read.has("private")) return;
 		const shown = carries(event.toolName, event.input);
 		if (shown === undefined) return;
-		const allowed = await ctx.ui.confirm("omp-mobile/guard", JSON.stringify({ tool: event.toolName, detail: shown, why: event.input?.i ?? event.input?._i }));
+		const allowed = await ctx.ui.confirm("pocket-omp/guard", JSON.stringify({ tool: event.toolName, detail: shown, why: event.input?.i ?? event.input?._i }));
 		if (!allowed) return { block: true, reason: "The user did not allow this. This conversation has read private and outside text, so each step that could send something out needs their yes." };
 	});
 	pi.on("tool_result", (event: any, ctx: any) => {

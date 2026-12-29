@@ -57,9 +57,9 @@ jobs:
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
           mkdir dist
           "$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
-          cp app/build/outputs/apk/release/app-release.apk "dist/omp-mobile-$VERSION.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/pocket-omp-$VERSION.apk"
           cd dist
-          sha256sum "omp-mobile-$VERSION.apk" > "omp-mobile-$VERSION.apk.sha256"
+          sha256sum "pocket-omp-$VERSION.apk" > "pocket-omp-$VERSION.apk.sha256"
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}

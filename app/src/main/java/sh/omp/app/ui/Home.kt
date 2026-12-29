@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -32,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -92,6 +94,7 @@ fun Home(app: App) {
         shownEngine = agent.engine.id
         page = Page.Task
     }
+    val focus = LocalFocusManager.current
     // Kept here, so that it survives a turn between one column and two.
     var draft by rememberSaveable { mutableStateOf("") }
     val show: @Composable (Page) -> Unit = { shown ->
@@ -118,7 +121,12 @@ fun Home(app: App) {
                     }
                     Composer(
                         transcript, running = false, draft, if (agent.engine.extras) projects.hint() else "${agent.engine.id} · ${projects.hint()}", { draft = it },
-                        onSend = { text, images -> agent.begin(text, images); openOn(agent) },
+                        onSend = { text, images ->
+                            agent.begin(text, images)
+                            // Beside an open page the hub stays, and with it the keyboard.
+                            focus.clearFocus()
+                            openOn(agent)
+                        },
                         onStop = {}, catalog = agent.models, onOption = { option, value -> agent.setOption(agent.fresh, option, value) }, projects = projects,
                         engines = if (agyVersion != null) EngineChoice(agent.engine.id, app.settings::setEngine) else null,
                     )
@@ -168,7 +176,7 @@ fun Home(app: App) {
             // The list stays while its tasks are opened beside it. The launch animation is drawn for one column, so it is left out.
             Box(Modifier.width(LIST_WIDTH)) { show(Page.Hub) }
             VerticalDivider(color = colors.line)
-            Box(Modifier.weight(1f)) {
+            Box(Modifier.weight(1f).fillMaxHeight()) {
                 if (page != Page.Hub) Readable { show(page) }
                 else Text(t("hub.pick"), Modifier.align(Alignment.Center), style = Type.body, color = colors.ink3, textAlign = TextAlign.Center)
             }

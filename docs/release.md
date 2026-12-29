@@ -1,6 +1,6 @@
 # 배포
 
-APK는 GitHub Releases(`R00neyj/omp-mobile`)로만 배포한다. `v0.2.0` 같은 태그를 푸시하면 `.github/workflows/release.yml`이 테스트, 서명, 서명 확인을 거쳐 릴리스를 만든다.
+APK는 GitHub Releases(`R00neyj/pocket-omp`)로만 배포한다. `v0.2.0` 같은 태그를 푸시하면 `.github/workflows/release.yml`이 테스트, 서명, 서명 확인을 거쳐 릴리스를 만든다.
 
 ## 새 버전 내기
 
@@ -8,7 +8,7 @@ APK는 GitHub Releases(`R00neyj/omp-mobile`)로만 배포한다. `v0.2.0` 같은
 2. 커밋하고 폰에서 확인한다.
 3. `git tag v0.2.0`, `git push origin main v0.2.0`. 태그가 `appVersion`과 다르면 릴리스가 실패한다.
 
-릴리스에는 `omp-mobile-<버전>.apk`와 `omp-mobile-<버전>.apk.sha256`이 올라간다. 설치된 앱이 이 이름으로 새 버전을 찾으므로 바꾸지 않는다.
+릴리스에는 `pocket-omp-<버전>.apk`와 `pocket-omp-<버전>.apk.sha256`이 올라간다. 설치된 앱이 이 이름으로 새 버전을 찾으므로 바꾸지 않는다.
 
 ## 서명 키
 

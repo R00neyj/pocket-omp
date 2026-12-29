@@ -18,7 +18,7 @@ An **unofficial** app for using [omp](https://omp.sh) on an Android phone, witho
 
 You need Android 11 or later on a 64-bit (arm64) device, and a subscription or API key for the AI you want to use.
 
-1. Get the APK from [Releases](https://github.com/R00neyj/omp-mobile/releases/latest) and install it
+1. Get the APK from [Releases](https://github.com/R00neyj/pocket-omp/releases/latest) and install it
 2. Follow the app to install omp and tools, and connect an AI
 
 New versions arrive in Settings > About.

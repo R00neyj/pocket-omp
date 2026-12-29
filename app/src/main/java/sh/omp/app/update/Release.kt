@@ -46,7 +46,7 @@ fun parseRelease(json: String): Release? {
     val release = Json.parseToJsonElement(json) as? JsonObject ?: return null
     val version = release["tag_name"].text()?.removePrefix("v")?.takeIf(VERSION::matches) ?: return null
     val assets = (release["assets"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().associateBy { it["name"].text() }
-    val name = "omp-mobile-$version.apk"
+    val name = "pocket-omp-$version.apk"
     val apk = assets[name] ?: return null
     val url = apk["browser_download_url"].text() ?: return null
     val digest = apk["digest"].text()?.takeIf { it.startsWith("sha256:") }?.let { parseChecksum(it.removePrefix("sha256:")) }

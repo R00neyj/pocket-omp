@@ -129,7 +129,7 @@ internal fun plainInput(input: JsonObject?): JsonObject? = when {
 
 class FormPrompt(val message: String, val schema: JsonObject) : Prompt<JsonObject?>(null)
 
-private const val GUARD = "omp-mobile/guard\n\n"
+private const val GUARD = "pocket-omp/guard\n\n"
 
 /** One conversation. Several can work at the same time in one agent process. */
 class AgentTask(val id: String, val cwd: String, /** The one lasting chat with the assistant. */ val companion: Boolean = false) {
@@ -294,7 +294,7 @@ class AgentController(
 
             val hello = next.peer.request("initialize", buildJsonObject {
                 put("protocolVersion", 1)
-                putJsonObject("clientInfo") { put("name", "omp-mobile"); put("version", "0.1.0") }
+                putJsonObject("clientInfo") { put("name", "pocket-omp"); put("version", "0.1.0") }
                 putJsonObject("clientCapabilities") {
                     putJsonObject("fs") { put("readTextFile", false); put("writeTextFile", false) }
                     put("terminal", false)
