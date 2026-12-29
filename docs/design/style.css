@@ -204,18 +204,24 @@ del { color: var(--red); text-decoration: none; } ins { color: var(--add); text-
 .matrix > small { text-align: center; }
 .matrix .button.stop { width: 100%; }
 .matrix .wide { grid-column: span 4; }
-.palette i.switch { position: relative; justify-self: center; width: 48px; height: 28px; margin: 0; border-radius: 14px; background: var(--raised); box-shadow: none; }
-.switch::after { content: ""; position: absolute; left: 4px; top: 4px; width: 20px; height: 20px; border-radius: 50%; background: var(--ink3); }
-.palette i.switch.on { background: var(--ink); }
-.switch.on::after { left: 24px; background: var(--pane); }
-.switch.off { opacity: .4; }
+/* 고르기: components/selection.md. 꺼짐은 테두리, 켜짐은 채움 */
+.palette i.mark { position: relative; justify-self: center; width: 20px; height: 20px; margin: 0; border: 2px solid var(--ink3); border-radius: 6px; box-shadow: none; background: none; }
+.palette i.mark.radio { border-radius: 50%; }
+.palette i.mark.switch { width: 48px; height: 28px; border-radius: 14px; }
+.palette i.mark.on { border-color: var(--ink); background: var(--ink); }
+.palette i.mark.on.off { border-color: var(--ink3); background: var(--ink3); }
+.mark::after { content: ""; position: absolute; }
+.switch::after { left: 4px; top: 4px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink3); }
+.switch.on::after { left: 22px; top: 2px; width: 20px; height: 20px; background: var(--card); }
+.check.on::after { left: 5px; top: 1px; width: 6px; height: 10px; border: solid var(--card); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.radio.on::after { left: 4px; top: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--card); }
 .held { display: grid; grid-template-columns: 1fr 160px; gap: 8px; align-items: start; }
 .held .task { margin: 0 -12px; padding-inline: 12px; border-radius: 12px; }
 .menu { border-radius: 12px; overflow: hidden; background-color: var(--raised); box-shadow: 0 10px 30px #0004; }
 .menu button { display: block; width: 100%; min-height: 48px; padding: 0 16px; }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
 .fields small { display: block; padding: 0 4px 4px; }
-.fields input { width: 100%; height: 48px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; }
+.fields input { width: 100%; height: 48px; padding: 0 12px; border: 0; box-shadow: inset 0 0 0 1px var(--ink3); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; }
 .fields .editing { box-shadow: inset 0 0 0 2px var(--ink); }
 .fields .wrong { box-shadow: inset 0 0 0 1px var(--red); }
 .fields .wrongtext { padding: 4px 4px 0; color: var(--red); }

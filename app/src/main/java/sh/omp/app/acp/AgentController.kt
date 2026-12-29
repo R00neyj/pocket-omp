@@ -52,7 +52,15 @@ sealed class Prompt<T>(private val cancelled: T) {
     fun cancel() = answer.complete(cancelled)
 }
 
-class PermissionPrompt(val title: String, val detail: String, val options: List<Option>) : Prompt<String?>(null) {
+class PermissionPrompt(
+    val title: String,
+    val detail: String,
+    val options: List<Option>,
+    val kind: Kind = Kind.Command,
+    /** Why the agent wants it, in its own words. */
+    val why: String? = null,
+) : Prompt<String?>(null) {
+    enum class Kind { Command, Delete, Other }
     data class Option(val id: String, val name: String, val kind: String)
 }
 
@@ -73,6 +81,8 @@ class AgentTask(val id: String, val cwd: String) {
     val prompts = mutableStateListOf<Prompt<*>>()
     var running by mutableStateOf(false)
         internal set
+    /** What the user has typed here and not sent. */
+    var draft by mutableStateOf("")
     /** When the current turn began. */
     var startedAt by mutableLongStateOf(0)
         internal set
@@ -105,7 +115,8 @@ class AgentController(
 
     /** Conversations open in the process, by session id. */
     private val tasks = mutableStateMapOf<String, AgentTask>()
-    private var current by mutableStateOf<AgentTask?>(null)
+    var current by mutableStateOf<AgentTask?>(null)
+        private set
     private val empty = Transcript()
 
     val transcript get() = current?.transcript ?: empty
@@ -270,7 +281,17 @@ class AgentController(
 
     /** Starts a new conversation with [text]. */
     fun begin(text: String) = act {
-        if (current?.transcript?.entries?.isEmpty() != true) create()
+        if (current?.transcript?.entries?.isEmpty() != true) {
+            // The conversation left behind must not show while the new one is made.
+            current = null
+            empty.clear()
+            try {
+                create()
+            } catch (e: Exception) {
+                empty.entries += Entry.User(text)
+                throw e
+            }
+        }
         send(text)
     }
 
@@ -358,7 +379,13 @@ class AgentController(
                     "failed" -> throw IOException(outcome.string("reason") ?: "메시지를 전달하지 못했습니다")
                 }
             }
-            turn(target, text, images)
+            try {
+                turn(target, text, images)
+            } catch (e: Exception) {
+                // Nothing came of it, so the words go back to where they can be sent again.
+                if (target.draft.isEmpty() && target.transcript.entries.lastOrNull() is Entry.User) target.draft = text
+                throw e
+            }
         }
     }
 
@@ -383,6 +410,7 @@ class AgentController(
     private fun markRunning(target: AgentTask, value: Boolean) {
         target.running = value
         if (value) target.startedAt = System.currentTimeMillis()
+        if (!busy) ScreenService.rest()
         if (connection != null) KeepAliveService.update(context, busy)
     }
 
@@ -450,9 +478,16 @@ class AgentController(
             val title = call?.string("title")?.ifBlank { null } ?: withContext(Dispatchers.Main) {
                 asking.transcript.entries.filterIsInstance<Entry.Tool>().lastOrNull { it.id == call?.string("toolCallId") }?.title.orEmpty()
             }
+            val input = call?.obj("rawInput")
             val prompt = PermissionPrompt(
                 title = title,
-                detail = describeCall(title, call?.obj("rawInput")),
+                detail = describeCall(title, input),
+                kind = when {
+                    call?.string("kind") == "delete" -> PermissionPrompt.Kind.Delete
+                    input != null && ("command" in input || "code" in input) -> PermissionPrompt.Kind.Command
+                    else -> PermissionPrompt.Kind.Other
+                },
+                why = input?.string("i") ?: input?.string("_i"),
                 options = params.objects("options").map {
                     PermissionPrompt.Option(it.string("optionId").orEmpty(), it.string("name").orEmpty(), it.string("kind").orEmpty())
                 },

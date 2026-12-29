@@ -31,7 +31,7 @@ private const val LAUNCH_MILLIS = 2600
 private const val FRAME_MILLIS = 33
 private const val CONTENT_AT = .8
 
-private val LOGO = arrayOf("████████████", "   ██  ██   ", "   ██  ██   ", "   ▒▒  ██   ", "       ██   ")
+internal val LOGO = arrayOf("████████████", "   ██  ██   ", "   ██  ██   ", "   ▒▒  ██   ", "       ██   ")
 private const val BLOCK = 6
 private const val LOGO_W = 12 * BLOCK
 private const val LOGO_H = 10 * BLOCK
@@ -55,6 +55,15 @@ private fun mix(from: Int, to: Int, k: Double, shift: Int): Int {
     val a = from shr shift and 0xFF
     val b = to shr shift and 0xFF
     return (a + (b - a) * k).roundToInt() shl shift
+}
+
+/** The logo's diagonal gradient at [t] 0..1. */
+internal fun logoColor(t: Double, light: Boolean): Int {
+    val stops = if (light) LightStops else DarkStops
+    val step = t.coerceIn(0.0, 1.0) * 2
+    val j = min(1, floor(step).toInt())
+    val k = step - j
+    return (0xFF shl 24) or mix(stops[j], stops[j + 1], k, 16) or mix(stops[j], stops[j + 1], k, 8) or mix(stops[j], stops[j + 1], k, 0)
 }
 
 /** Pure renderer of the logo turning into the hero planet (`drawIntro` without the nebula). */
@@ -93,7 +102,6 @@ internal class LaunchRenderer {
             pixels[i] = color
         }
 
-        val stops = if (light) LightStops else DarkStops
         val left = floor((width - LOGO_W) / 2.0 + .5).toInt()
         val logoTop = floor((height - LOGO_H) / 2.0 + .5).toInt()
         val turn = clamp(progress / .56)
@@ -118,7 +126,9 @@ internal class LaunchRenderer {
             if (litCount > 0) {
                 val t = clamp(fly * 1.45 - hash(x, y, 22) * .45)
                 f = t * t * (3 - 2 * t)
-                target = lit[floor(hash(n, 0, 23) * litCount).toInt()]
+                // Some dots stay together as the small logo; the rest become the planet.
+                val small = if (hash(n, 1, 23) < .3) planet.logoCell(width, x.toDouble() / LOGO_W, y.toDouble() / LOGO_H) else -1
+                target = if (small in end.indices && end[small] != palette.ground) small else lit[floor(hash(n, 0, 23) * litCount).toInt()]
                 tx = (target % width).toDouble()
                 ty = (top + target / width).toDouble()
                 sway = sin(PI * f) * (hash(x, y, 24) - .5) * 40
@@ -131,11 +141,7 @@ internal class LaunchRenderer {
                 clamp(1 - abs(diagonal - shine) / .18) * strength > hash(x, y, 28) -> palette.dust
                 else -> {
                     // Eight colour steps, dithered per dot.
-                    val step = min(7, floor((diagonal + spin) % 1 * 7 + hash(x, y, 27)).toInt()) / 7.0 * 2
-                    val j = min(1, floor(step).toInt())
-                    val k = step - j
-                    (0xFF shl 24) or mix(stops[j], stops[j + 1], k, 16) or mix(stops[j], stops[j + 1], k, 8) or
-                        mix(stops[j], stops[j + 1], k, 0)
+                    logoColor(min(7, floor((diagonal + spin) % 1 * 7 + hash(x, y, 27)).toInt()) / 7.0, light)
                 }
             }
         }

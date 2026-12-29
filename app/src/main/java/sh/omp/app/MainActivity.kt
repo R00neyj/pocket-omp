@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import sh.omp.app.i18n.LocalLanguage
+import sh.omp.app.screen.ScreenService
 import sh.omp.app.ui.Home
 import sh.omp.app.ui.OmpTheme
 
@@ -22,6 +23,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         app.agent.visible = true
+        ScreenService.rest()
         app.agent.start()
     }
 

@@ -6,6 +6,13 @@ case $subject in "Merge "*|"Revert "*|"fixup! "*|"squash! "*) exit 0 ;; esac
 types='feat|fix|refactor|perf|test|docs|build|ci|chore|revert'
 scopes='env|acp|mcp|screen|ui|i18n|design|app|repo'
 if printf '%s\n' "$subject" | grep -Eq "^($types)\(($scopes)\)!?: [^ ].*[^.]$" && [ ${#subject} -le 72 ]; then
+  # A status page that is updated later is a status page that is wrong.
+  case $subject in feat*)
+    if ! git diff --cached --name-only | grep -qx 'docs/STATUS.md'; then
+      echo "A feat commit must update docs/STATUS.md: move the line for what you finished." >&2
+      exit 1
+    fi ;;
+  esac
   exit 0
 fi
 

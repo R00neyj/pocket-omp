@@ -178,6 +178,38 @@ class Planet(val hero: Boolean) {
             val y = floor(rim(x, width) + 1 + t * t * 30).toInt()
             if (y < HERO_ROWS && 1 - t > hash(x, y, 6) * .9 && keep(x, y)) pixels[y * width + x] = palette.dust
         }
+        renderLogo(pixels, width, palette)
+    }
+
+    /** Cell of the small logo that belongs to a point of the logo, both given as fractions. */
+    internal fun logoCell(width: Int, x: Double, y: Double): Int =
+        (logoTop(width) + (y * SMALL_LOGO_H).toInt()) * width + (width - SMALL_LOGO_W) / 2 + (x * SMALL_LOGO_W).toInt()
+
+    /** The logo stands on the horizon. */
+    private fun logoTop(width: Int) = rim(width / 2, width).toInt() - SMALL_LOGO_H + 1
+
+    private fun renderLogo(pixels: IntArray, width: Int, palette: PlanetPalette) {
+        if (width < SMALL_LOGO_W + 2 * HALO) return
+        val left = (width - SMALL_LOGO_W) / 2
+        val top = logoTop(width)
+        for (y in -HALO until SMALL_LOGO_H) for (x in -HALO until SMALL_LOGO_W + HALO) {
+            val i = (top + y) * width + left + x
+            if (isLogo(x, y)) {
+                val step = ((x.toDouble() / SMALL_LOGO_W + y.toDouble() / SMALL_LOGO_H) * 4).toInt() / 7.0
+                pixels[i] = logoColor(step, palette === LightPlanet)
+            } else if (y < SMALL_LOGO_H - 1) {
+                // The dots keep a little distance, or the logo would drown in them.
+                val near = (-1..1).any { dy -> (-1..1).any { dx -> isLogo(x + dx, y + dy) } }
+                val around = near || (-HALO..HALO).any { dy -> (-HALO..HALO).any { dx -> isLogo(x + dx, y + dy) } } && hash(x, y, 30) < .6
+                if (around) pixels[i] = palette.ground
+            }
+        }
+    }
+
+    private fun isLogo(x: Int, y: Int): Boolean {
+        if (x !in 0 until SMALL_LOGO_W || y !in 0 until SMALL_LOGO_H) return false
+        val mark = LOGO[y / SMALL_BLOCK / 2][x / SMALL_BLOCK]
+        return mark == '█' || mark == '▒' && (x + y) % 2 == 0
     }
 
     private fun renderMini(pixels: IntArray, palette: PlanetPalette) {
@@ -208,6 +240,11 @@ class Planet(val hero: Boolean) {
         }
     }
 }
+
+private const val SMALL_BLOCK = 2
+private const val SMALL_LOGO_W = 12 * SMALL_BLOCK
+private const val SMALL_LOGO_H = 10 * SMALL_BLOCK
+private const val HALO = 3
 
 /** The one large planet: the hub draws it and the launch animation ends on it. */
 val heroPlanet = Planet(hero = true)

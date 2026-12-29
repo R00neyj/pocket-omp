@@ -303,8 +303,10 @@ fun Pair(
 }
 
 @Composable
-fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(
-    modifier.background(colors.card, RoundedCornerShape(16.dp)).padding(space12),
-    verticalArrangement = Arrangement.spacedBy(space4),
-    content = content,
-)
+fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = CompositionLocalProvider(LocalOnCard provides true) {
+    Column(
+        modifier.background(colors.card, RoundedCornerShape(16.dp)).padding(space12),
+        verticalArrangement = Arrangement.spacedBy(space4),
+        content = content,
+    )
+}

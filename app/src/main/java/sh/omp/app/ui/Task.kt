@@ -1,0 +1,631 @@
+package sh.omp.app.ui
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.view.HapticFeedbackConstants
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import java.io.ByteArrayOutputStream
+import kotlin.math.ceil
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import sh.omp.app.acp.Attachment
+import sh.omp.app.acp.Command
+import sh.omp.app.acp.ConfigOption
+import sh.omp.app.acp.Diff
+import sh.omp.app.acp.Entry
+import sh.omp.app.acp.FormPrompt
+import sh.omp.app.acp.PermissionPrompt
+import sh.omp.app.acp.Prompt
+import sh.omp.app.acp.Transcript
+import sh.omp.app.acp.Usage
+import sh.omp.app.i18n.t
+
+
+/** One row of the conversation: a message, or a run of thinking and tool calls folded together. */
+private class Line(val start: Int, val entries: List<Entry>)
+
+private val Entry.isStep get() = this is Entry.Tool || this is Entry.Thought
+
+private fun lines(entries: List<Entry>): List<Line> {
+    val lines = ArrayList<Line>()
+    var i = 0
+    while (i < entries.size) {
+        val start = i++
+        if (entries[start].isStep) while (i < entries.size && entries[i].isStep) i++
+        // Work still going on is shown above the composer, not among what was done.
+        val shown = entries.subList(start, i).filterNot { it is Entry.Tool && it.running }
+        if (shown.isNotEmpty()) lines += Line(start, shown)
+    }
+    return lines
+}
+
+/** What the conversation screen shows, free of the agent so that extreme values can be tried. */
+class TaskView(
+    val transcript: Transcript,
+    val running: Boolean,
+    val startedAt: Long,
+    val prompts: List<Prompt<*>>,
+    /** Null while the conversation is being made. */
+    val draft: String?,
+)
+
+class TaskActions(
+    val back: () -> Unit,
+    val draft: (String) -> Unit,
+    val send: (String, List<Attachment>) -> Unit,
+    val stop: () -> Unit,
+    val option: (ConfigOption, String) -> Unit,
+    val files: () -> Unit,
+)
+
+@Composable
+fun TaskScreen(view: TaskView, actions: TaskActions) {
+    val typing = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize().background(colors.pane)) {
+        Column(Modifier.systemBarsPadding().imePadding()) {
+            Top(view.transcript.title, actions)
+            Talk(view, Modifier.weight(1f))
+            if (view.running) Live(view)
+            if (view.draft != null) Composer(view, view.draft, actions, typing)
+        }
+        Approval(view.prompts) { typing.requestFocus() }
+    }
+}
+
+@Composable
+private fun Top(title: String?, actions: TaskActions) = Row(Modifier.fillMaxWidth().padding(horizontal = space4), verticalAlignment = Alignment.CenterVertically) {
+    OmpIconButton(Icons.AutoMirrored.Outlined.ArrowBack, t("common.back"), actions.back)
+    Text(
+        title ?: t("conversation.new"), Modifier.weight(1f).semantics { heading() },
+        style = Type.bodyStrong, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    )
+    OmpIconButton(Icons.Outlined.FolderOpen, t("conversation.files"), actions.files)
+}
+
+@Composable
+private fun Talk(view: TaskView, modifier: Modifier) {
+    val transcript = view.transcript
+    val lines by remember(transcript) { derivedStateOf { lines(transcript.entries).asReversed() } }
+    val list = remember(transcript) { LazyListState() }
+    val scope = rememberCoroutineScope()
+    val animate = remember { ValueAnimator.areAnimatorsEnabled() }
+    // Follows new lines only while the user is at the bottom; reading further up is left alone.
+    LaunchedEffect(lines.firstOrNull()?.start) { if (list.firstVisibleItemIndex <= 1) list.scrollToItem(0) }
+    Box(modifier.fillMaxWidth()) {
+        if (lines.isEmpty() && view.draft == null) Text(t("conversation.preparing"), Modifier.align(Alignment.Center), style = Type.body, color = colors.ink3)
+        LazyColumn(
+            Modifier.fillMaxSize().fadingEdges(), list, reverseLayout = true, contentPadding = PaddingValues(horizontal = space16, vertical = space12),
+            verticalArrangement = Arrangement.spacedBy(space12, Alignment.Bottom),
+        ) {
+            itemsIndexed(lines, key = { _, it -> it.start }) { i, line ->
+                when (val entry = line.entries.first()) {
+                    is Entry.User -> Mine(entry)
+                    is Entry.Agent -> SelectionContainer { Reply(entry.text, live = i == 0 && view.running, animate) }
+                    is Entry.Notice -> Remark(entry)
+                    else -> Steps(line.entries, last = i <= 1)
+                }
+            }
+        }
+        val away by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 1 } }
+        if (away) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = space8).background(colors.raised, CircleShape)) {
+            OmpIconButton(Icons.Outlined.ArrowDownward, t("conversation.scroll_down"), { scope.launch { list.scrollToItem(0) } })
+        }
+    }
+}
+
+@Composable
+private fun Remark(entry: Entry.Notice) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Text(
+        entry.text, Modifier.clickable { open = !open }, style = Type.caption, color = if (entry.error) colors.red else colors.ink3,
+        maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** Text thins out at both ends instead of being cut. */
+private fun Modifier.fadingEdges() = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithCache {
+    val edge = space12.toPx() / size.height
+    val mask = Brush.verticalGradient(0f to Color.Transparent, edge to Color.Black, 1 - edge to Color.Black, 1f to Color.Transparent)
+    onDrawWithContent {
+        drawContent()
+        drawRect(mask, blendMode = BlendMode.DstIn)
+    }
+}
+
+@Composable
+private fun Mine(entry: Entry.User) = BoxWithConstraints(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    var long by remember { mutableStateOf(false) }
+    Column(
+        Modifier.widthIn(max = maxWidth * 0.85f).background(colors.raised, RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp))
+            .clickable(enabled = long || open) { open = !open }.padding(horizontal = space12, vertical = space8),
+    ) {
+        if (entry.text.isNotEmpty()) SelectionContainer {
+            Text(
+                entry.text, style = Type.body, color = colors.ink, maxLines = if (open) Int.MAX_VALUE else MINE_LINES,
+                overflow = TextOverflow.Ellipsis, onTextLayout = { long = it.hasVisualOverflow },
+            )
+        }
+        if (entry.images > 0) Text(t("conversation.images", "count" to entry.images), style = Type.caption, color = colors.ink3)
+    }
+}
+
+/** What the agent did. Open while it is the latest and changed files, otherwise one line. */
+@Composable
+private fun Steps(entries: List<Entry>, last: Boolean) {
+    val tools = entries.filterIsInstance<Entry.Tool>()
+    val failed = tools.count { it.status == "failed" }
+    val changes = tools.any { it.diffs.isNotEmpty() }
+    var choice by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val open = choice ?: (last && changes || failed > 0)
+    Column(verticalArrangement = Arrangement.spacedBy(space12)) {
+        Row(
+            Modifier.pressable({ choice = !open }, shape = RoundedCornerShape(8.dp), role = Role.Button).heightIn(min = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                when {
+                    tools.isEmpty() -> t("conversation.thought")
+                    failed > 0 -> t("conversation.steps_failed", "count" to tools.size, "failed" to failed)
+                    else -> t("conversation.steps", "count" to tools.size)
+                },
+                style = Type.caption, color = colors.ink3,
+            )
+            Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.padding(start = space4).size(16.dp), tint = colors.ink3)
+        }
+        if (open && tools.isEmpty()) entries.forEach { if (it is Entry.Thought) Text(it.text.trim(), style = Type.caption, color = colors.ink3) }
+        else if (open) Column(Modifier.fillMaxWidth().background(colors.card, RoundedCornerShape(16.dp)).padding(vertical = space4)) {
+            tools.forEachIndexed { i, tool ->
+                if (i > 0) HorizontalDivider(Modifier.padding(horizontal = space12), color = colors.line)
+                Step(tool, wide = last && tool.diffs.isNotEmpty())
+            }
+        }
+    }
+}
+
+private fun icon(kind: String) = when (kind) {
+    "execute" -> Icons.Outlined.Terminal
+    "edit" -> Icons.Outlined.Edit
+    "delete" -> Icons.Outlined.Delete
+    "read" -> Icons.Outlined.Description
+    "search" -> Icons.Outlined.Search
+    "fetch" -> Icons.Outlined.Language
+    else -> Icons.Outlined.Build
+}
+
+@Composable
+private fun Step(tool: Entry.Tool, wide: Boolean) {
+    var open by rememberSaveable(tool.id) { mutableStateOf(wide) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().pressable({ open = !open }, shape = RoundedCornerShape(12.dp), role = Role.Button)
+                .heightIn(min = 40.dp).padding(horizontal = space12, vertical = space8),
+            Arrangement.spacedBy(space12), Alignment.CenterVertically,
+        ) {
+            Icon(icon(tool.kind), null, Modifier.size(22.dp), tint = colors.ink3)
+            Text(
+                (tool.intent ?: tool.title).ifBlank { tool.kind }, Modifier.weight(1f), style = Type.body, color = colors.ink,
+                maxLines = if (open) 4 else 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (tool.status == "failed") Text(t("conversation.failed"), style = Type.caption, color = colors.red)
+            else if (tool.diffs.isNotEmpty()) {
+                val lines = remember(tool.diffs) { tool.diffs.flatMap { changedLines(it.old.orEmpty(), it.new) } }
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(colors.add)) { append("+" + Format.count(lines.count { it.first == '+' })) }
+                        withStyle(SpanStyle(colors.red)) { append(" -" + Format.count(lines.count { it.first == '-' })) }
+                    },
+                    style = Type.captionNumber, softWrap = false,
+                )
+            }
+        }
+        if (open) SelectionContainer {
+            Column(Modifier.padding(start = space12, end = space12, bottom = space8), Arrangement.spacedBy(space8)) {
+                // The agent's own words above hide what it really ran.
+                if (tool.intent != null && tool.title.isNotBlank()) Text(tool.title, style = Type.code, color = colors.ink2)
+                tool.diffs.forEach { DiffView(it) }
+                if (tool.output.isNotEmpty()) Code(tool.output, Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()))
+                else if (tool.diffs.isEmpty() && !tool.running) Text(t("conversation.no_output"), style = Type.caption, color = colors.ink3)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiffView(diff: Diff) = Column(Modifier.fillMaxWidth().background(colors.pane, RoundedCornerShape(8.dp)).padding(horizontal = space12, vertical = space8)) {
+    Text(diff.path, style = Type.code, color = colors.ink3, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+    Column(Modifier.horizontalScroll(rememberScrollState())) {
+        remember(diff) { changedLines(diff.old.orEmpty(), diff.new) }.forEach { (sign, line) ->
+            Text("$sign $line", style = Type.code, softWrap = false, color = if (sign == '+') colors.add else colors.red)
+        }
+    }
+}
+
+/** The differing middle of two texts, after their common first and last lines. */
+internal fun changedLines(old: String, new: String): List<Pair<Char, String>> {
+    val before = if (old.isEmpty()) emptyList() else old.lines()
+    val after = if (new.isEmpty()) emptyList() else new.lines()
+    val shorter = minOf(before.size, after.size)
+    var head = 0
+    while (head < shorter && before[head] == after[head]) head++
+    var tail = 0
+    while (tail < shorter - head && before[before.size - 1 - tail] == after[after.size - 1 - tail]) tail++
+    return (before.subList(head, before.size - tail).map { '-' to it } + after.subList(head, after.size - tail).map { '+' to it }).take(200)
+}
+
+/** What is happening now, with work that runs side by side drawn as branches. */
+@Composable
+private fun Live(view: TaskView) {
+    val transcript = view.transcript
+    val tools = transcript.entries.takeLastWhile { it !is Entry.User }.filterIsInstance<Entry.Tool>().filter { it.running }
+    val plan = transcript.plan
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = space4, bottom = space4)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MiniPlanet(if (view.prompts.isEmpty()) PlanetState.Run else PlanetState.Wait, colors.isLight)
+            Text(
+                tools.singleOrNull()?.let { it.intent ?: it.title.lineSequence().first() } ?: t("hub.activity.thinking").takeIf { tools.isEmpty() } ?: t("conversation.steps_now", "count" to tools.size),
+                Modifier.weight(1f).padding(horizontal = space8), style = Type.caption, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            val todos = if (plan.isEmpty()) "" else " · " + t("conversation.todos", "done" to plan.count { it.status == "completed" }, "total" to plan.size)
+            Text(elapsed(view.startedAt) + todos, style = Type.captionNumber, color = colors.ink3, softWrap = false)
+        }
+        if (tools.size > 1) {
+            val shown = tools.take(BRANCHES)
+            shown.forEachIndexed { i, tool ->
+                val rest = tools.size - shown.size
+                Branch(
+                    if (i == shown.lastIndex && rest > 0) t("conversation.more_agents", "count" to rest + 1) else tool.intent ?: tool.title.lineSequence().first(),
+                    agent = tool.title.startsWith("task", ignoreCase = true) && !(i == shown.lastIndex && rest > 0), last = i == shown.lastIndex,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Branch(text: String, agent: Boolean, last: Boolean) {
+    val line = colors.ink3
+    Row(
+        Modifier.fillMaxWidth().drawBehind {
+            val x = 14.dp.toPx()
+            val turn = 13.dp.toPx()
+            drawLine(line, Offset(x, 0f), Offset(x, if (last) turn else size.height), 1.dp.toPx())
+            drawLine(line, Offset(x, turn), Offset(28.dp.toPx(), turn), 1.dp.toPx())
+        }.padding(start = 36.dp, top = space4),
+        Arrangement.spacedBy(space8),
+    ) {
+        if (agent) Text("Agent", style = Type.captionStrong, color = colors.ink3)
+        Text(text, style = Type.caption, color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun Composer(view: TaskView, draft: String, actions: TaskActions, typing: FocusRequester) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val transcript = view.transcript
+    var images by remember(transcript) { mutableStateOf(emptyList<Attachment>()) }
+    var choosing by remember { mutableStateOf(false) }
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch { images = images + readImage(context, uri) }
+    }
+    if (draft.startsWith("/") && ' ' !in draft && '\n' !in draft) Commands(transcript.commands, draft.drop(1)) { actions.draft("/$it ") }
+    Column(Modifier.padding(start = space12, end = space12, top = space4, bottom = space12)) {
+        Gauge(transcript.usage)
+        Column(Modifier.fillMaxWidth().background(colors.raised, RoundedCornerShape(24.dp))) {
+            BasicTextField(
+                draft, actions.draft, Modifier.fillMaxWidth().focusRequester(typing).padding(start = space16, end = space16, top = space12),
+                textStyle = Type.body.copy(color = colors.ink), cursorBrush = SolidColor(colors.ink), maxLines = 6,
+                decorationBox = { field ->
+                    Box {
+                        if (draft.isEmpty()) Text(t("conversation.input"), style = Type.body, color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        field()
+                    }
+                },
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OmpIconButton(Icons.Outlined.Add, t("conversation.attach"), { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+                if (images.isNotEmpty()) Text(
+                    t("conversation.images", "count" to images.size) + " ✕",
+                    Modifier.pressable({ images = emptyList() }, shape = RoundedCornerShape(8.dp), role = Role.Button).padding(space8), style = Type.caption, color = colors.ink2, softWrap = false,
+                )
+                Row(
+                    Modifier.weight(1f).pressable({ choosing = true }, enabled = transcript.options.isNotEmpty(), shape = RoundedCornerShape(8.dp), role = Role.Button).heightIn(min = 48.dp),
+                    Arrangement.spacedBy(space4), Alignment.CenterVertically,
+                ) {
+                    transcript.options.firstOrNull { it.category == "model" }?.let {
+                        Text(it.currentName, Modifier.weight(1f, fill = false), style = Type.captionStrong, color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    transcript.options.firstOrNull { it.category == "thought_level" }?.let { Text(effort(it.current, it.currentName), style = Type.caption, color = colors.ink2, softWrap = false) }
+                    if (transcript.options.isNotEmpty()) Icon(Icons.Outlined.ExpandMore, null, Modifier.size(16.dp), tint = colors.ink3)
+                }
+                transcript.usage?.cost?.takeIf { it > 0 }?.let { Text(Format.cost(it), Modifier.padding(horizontal = space4), style = Type.captionNumber, color = colors.ink2, softWrap = false) }
+                val ready = draft.isNotBlank() || images.isNotEmpty()
+                if (view.running && !ready) OmpIconButton(Icons.Filled.Stop, t("common.stop"), actions.stop, solid = true)
+                else OmpIconButton(Icons.Outlined.ArrowUpward, t("common.send"), {
+                    // The draft is cleared first: a refused message puts itself back.
+                    val sent = images
+                    actions.draft("")
+                    images = emptyList()
+                    actions.send(draft.trim(), sent)
+                }, solid = ready, enabled = ready)
+            }
+        }
+    }
+    if (choosing) OptionSheet(transcript.options, { choosing = false }, actions.option)
+}
+
+@Composable
+internal fun effort(id: String, name: String): String = t("effort.$id").takeIf { it != "effort.$id" } ?: name
+
+/** The conversation's fill, drawn on the composer's upper edge as omp does. */
+@Composable
+private fun Gauge(usage: Usage?) {
+    val percent = usage?.let { Format.percent(it.used, it.size) } ?: return Spacer(Modifier.height(space4))
+    val full = percent >= 90
+    val ink = if (full) colors.red else colors.ink
+    val track = colors.line
+    val size = Format.tokens(usage.size)
+    val label = t("conversation.usage", "percent" to percent, "size" to size)
+    if (full) Text(t("conversation.context_full"), Modifier.padding(horizontal = space8, vertical = space4), style = Type.caption, color = colors.red)
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = space24).clearAndSetSemantics { contentDescription = label }.drawBehind {
+            val y = this.size.height - 1.dp.toPx()
+            drawLine(track, Offset(0f, y), Offset(this.size.width, y), 2.dp.toPx(), StrokeCap.Round)
+            if (percent > 0) drawLine(ink, Offset(0f, y), Offset(this.size.width * percent / 100, y), 2.dp.toPx(), StrokeCap.Round)
+        },
+    ) {
+        Text(
+            "$percent%", Modifier.padding(bottom = 2.dp).layout { measurable, constraints ->
+                val text = measurable.measure(constraints.copy(minWidth = 0))
+                layout(constraints.maxWidth, text.height) { text.place((constraints.maxWidth * percent / 100 - text.width).coerceAtLeast(0), 0) }
+            },
+            style = Type.captionNumber, color = if (full) colors.red else colors.ink2, softWrap = false,
+        )
+        if (percent <= 85) Text(size, Modifier.align(Alignment.CenterEnd), style = Type.captionNumber, color = colors.ink3, softWrap = false)
+    }
+}
+
+@Composable
+private fun Commands(commands: List<Command>, typed: String, onPick: (String) -> Unit) {
+    val shown = remember(commands, typed) { commands.filter { it.name.contains(typed, ignoreCase = true) || it.description.contains(typed, ignoreCase = true) }.sortedBy { !it.name.startsWith(typed, ignoreCase = true) } }
+    LazyColumn(Modifier.padding(horizontal = space12).heightIn(max = 320.dp).background(colors.card, RoundedCornerShape(16.dp))) {
+        if (shown.isEmpty()) item { Text(t("conversation.no_command"), Modifier.padding(space12), style = Type.caption, color = colors.ink3) }
+        items(shown, key = { it.name }) { command ->
+            Column(Modifier.fillMaxWidth().pressable({ onPick(command.name) }, shape = RoundedCornerShape(12.dp), role = Role.Button).padding(horizontal = space12, vertical = space8)) {
+                Text("/" + command.name, style = Type.code, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (command.description.isNotBlank()) Text(command.description, style = Type.caption, color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OptionSheet(options: List<ConfigOption>, onDismiss: () -> Unit, onPick: (ConfigOption, String) -> Unit) {
+    var id by remember { mutableStateOf<String?>(null) }
+    var query by remember(id) { mutableStateOf("") }
+    ModalBottomSheet(
+        onDismiss, containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    ) {
+        val option = options.firstOrNull { it.id == id }
+        Text(option?.name ?: t("conversation.settings"), Modifier.padding(horizontal = 20.dp).semantics { heading() }, style = Type.heading, color = colors.ink)
+        LazyColumn(Modifier.padding(horizontal = space8, vertical = space8)) {
+            if (option == null) items(options, key = { it.id }) {
+                Choose(it.name, null, if (it.category == "thought_level") effort(it.current, it.currentName) else it.currentName, false) { id = it.id }
+            } else {
+                if (option.choices.size > 10) item { CompositionLocalProvider(LocalOnCard provides true) { SearchField(query, { query = it }, t("conversation.search"), Modifier.padding(horizontal = space8, vertical = space8)) } }
+                items(option.choices.filter { query.isBlank() || it.name.contains(query.trim(), true) || it.value.contains(query.trim(), true) }, key = { it.value }) {
+                    Choose(if (option.category == "thought_level") effort(it.value, it.name) else it.name, it.description, null, it.value == option.current) { onPick(option, it.value); onDismiss() }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Choose(name: String, detail: String?, value: String?, picked: Boolean, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().pressable(onClick, shape = RoundedCornerShape(12.dp), role = Role.Button).heightIn(min = 48.dp).padding(horizontal = space12, vertical = space8),
+    Arrangement.spacedBy(space12), Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f)) {
+        Text(name, style = Type.body, color = colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (!detail.isNullOrBlank()) Text(detail, style = Type.caption, color = colors.ink3, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    if (value != null) Text(value, Modifier.widthIn(max = 180.dp), style = Type.caption, color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (picked) Icon(Icons.Outlined.Check, null, Modifier.size(22.dp), tint = colors.ink)
+}
+
+/** The request on top of everything. Neither the scrim nor a swipe closes it, so it cannot be passed over by accident. */
+@Composable
+private fun Approval(prompts: List<Prompt<*>>, onRedirect: () -> Unit) {
+    val current = prompts.firstOrNull()
+    // Kept while the sheet slides out.
+    var shown by remember { mutableStateOf(current) }
+    if (current != null) shown = current
+    val focus = LocalFocusManager.current
+    LaunchedEffect(current != null) { if (current != null) focus.clearFocus() }
+    AnimatedVisibility(current != null, enter = fadeIn(tween(300)), exit = fadeOut(tween(200))) {
+        Box(Modifier.fillMaxSize().background(colors.scrim).pointerInput(Unit) { detectTapGestures {} })
+    }
+    Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
+        AnimatedVisibility(current != null, enter = slideInVertically(tween(300, easing = ENTER)) { it }, exit = slideOutVertically(tween(200)) { it }) {
+            val prompt = shown ?: return@AnimatedVisibility
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.9f)
+                    .background(colors.card, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).pointerInput(Unit) { detectTapGestures {} }
+                    .navigationBarsPadding().padding(start = space16, end = space16, top = space16, bottom = space12),
+                Arrangement.spacedBy(space8),
+            ) {
+                key(prompt) {
+                    when (prompt) {
+                        is PermissionPrompt -> Permission(prompt, prompts.size, onRedirect)
+                        is FormPrompt -> CompositionLocalProvider(LocalOnCard provides true) { PromptForm(prompt) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.Permission(prompt: PermissionPrompt, waiting: Int, onRedirect: () -> Unit) {
+    val scroll = rememberScrollState()
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(300 + APPROVE_DELAY_MS); armed = true }
+    // Allowing needs the end of the command to have been on screen.
+    var read by remember { mutableStateOf(false) }
+    if (scroll.maxValue != Int.MAX_VALUE && !scroll.canScrollForward) LaunchedEffect(Unit) { read = true }
+    val line = with(LocalDensity.current) { Type.code.lineHeight.toPx() }
+    val haptic = LocalView.current
+
+    fun option(kind: String) = prompt.options.firstOrNull { it.kind == kind }
+    fun choose(option: PermissionPrompt.Option?) {
+        if (!armed) return
+        haptic.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        prompt.reply(option?.id)
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            t(when (prompt.kind) { PermissionPrompt.Kind.Command -> "approval.title"; PermissionPrompt.Kind.Delete -> "approval.delete_title"; else -> "approval.other_title" }),
+            Modifier.weight(1f).padding(horizontal = space4).semantics { heading() }, style = Type.heading, color = colors.ink,
+        )
+        if (waiting > 1) Text(t("approval.number", "index" to 1, "count" to waiting), Modifier.padding(horizontal = space4), style = Type.captionNumber, color = colors.ink3)
+    }
+    val why = if (prompt.kind == PermissionPrompt.Kind.Delete) t("approval.delete_warning") else prompt.why
+    if (!why.isNullOrBlank()) Text(why, Modifier.padding(horizontal = space4), style = Type.body, color = colors.ink2, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    SelectionContainer(Modifier.weight(1f, fill = false)) { Code(prompt.detail, Modifier.heightIn(max = 320.dp).verticalScroll(scroll), wrap = true) }
+    val below = if (scroll.maxValue == Int.MAX_VALUE) 0 else ceil((scroll.maxValue - scroll.value) / line).toInt()
+    if (below > 0) Text(t("approval.more_below", "count" to below), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.omp)
+    option("allow_once")?.let { OmpButton(t("approval.allow_once"), { choose(it) }, enabled = read) }
+    val always = option("allow_always")
+    if (always != null) Pair(t("approval.deny"), { choose(option("reject_once")) }, t("approval.allow_task"), { if (read) choose(always) }, endKind = ButtonKind.Quiet)
+    else OmpButton(t("approval.deny"), { choose(option("reject_once")) }, kind = ButtonKind.Quiet)
+    OmpButton(t("approval.redirect"), { choose(option("reject_once")); if (armed) onRedirect() }, kind = ButtonKind.Text)
+}
+
+private const val MINE_LINES = 10
+private const val BRANCHES = 3
+private val ENTER = CubicBezierEasing(.2f, .8f, .2f, 1f)
+
+/** Photos are far larger than models can use. */
+private suspend fun readImage(context: Context, uri: Uri): Attachment = withContext(Dispatchers.IO) {
+    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+        val ratio = 1568f / maxOf(info.size.width, info.size.height)
+        if (ratio < 1) decoder.setTargetSize((info.size.width * ratio).toInt().coerceAtLeast(1), (info.size.height * ratio).toInt().coerceAtLeast(1))
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+    }
+    Attachment("image/jpeg", ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray())
+}

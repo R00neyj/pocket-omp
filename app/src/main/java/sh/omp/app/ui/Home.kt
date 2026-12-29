@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,7 +47,6 @@ fun Home(app: App) {
     val agent = app.agent
     var page by rememberSaveable { mutableStateOf(Page.Hub) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var draft by rememberSaveable { mutableStateOf("") }
     // Survives rotation but not a new process: the launch animation belongs to a cold start.
     var launching by remember { mutableStateOf(!launched) }
     BackHandler(page != Page.Hub) { page = Page.Hub }
@@ -61,8 +61,14 @@ fun Home(app: App) {
                 hubState(agent) { page = Page.Task }, onSettings = { page = Page.Tools },
                 onRetry = { agent.restart() }, onSend = { agent.begin(it); page = Page.Task },
             )
-            Page.Task -> Framed(agent.transcript.title ?: "새 대화", { page = Page.Hub }) {
-                Chat(agent, draft, { draft = it }, openEnvironment = { tab = 2; page = Page.Tools })
+            Page.Task -> {
+                val task = agent.current
+                key(task) {
+                    TaskScreen(
+                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft),
+                        TaskActions({ page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, agent::setOption) { tab = 0; page = Page.Tools },
+                    )
+                }
             }
             Page.Tools -> Framed("설정", { page = Page.Hub }) {
                 PrimaryTabRow(tab, containerColor = Palette.background) {
@@ -70,7 +76,7 @@ fun Home(app: App) {
                 }
                 when (tab) {
                     0 -> Files(agent.project) { path ->
-                        draft = (draft.trimEnd() + " @" + path.path + " ").trimStart()
+                        agent.current?.run { draft = (draft.trimEnd() + " @" + path.path + " ").trimStart() }
                         page = Page.Task
                     }
                     1 -> ScreenTab()

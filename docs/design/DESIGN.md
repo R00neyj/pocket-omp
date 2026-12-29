@@ -15,9 +15,12 @@
 | 한글 입력, 줄바꿈, 검색, 조사를 다룬다 | [foundations/korean.md](foundations/korean.md) |
 | 누름, 길게 누름, 초점, 쓸 수 없음, 진동 같은 상태를 만든다 | [components/states.md](components/states.md) |
 | 버튼, 아이콘 버튼 | [components/button.md](components/button.md) |
-| 입력창, 글 입력 칸 | [components/input.md](components/input.md) |
+| **부품이 필요하다.** 있는지, 앱의 어느 파일인지 본다 | [components/index.md](components/index.md) |
+| 입력창 | [components/input.md](components/input.md) |
+| 글 입력 칸, 여러 줄, 비밀번호, 검색 | [components/field.md](components/field.md) |
+| 잠깐 알림, 띠, 진행 막대, 빈 화면 | [components/feedback.md](components/feedback.md) |
 | 카드, 목록 | [components/card.md](components/card.md) |
-| 스위치, 체크, 선택 목록 | [components/selection.md](components/selection.md) |
+| 스위치, 체크, 동그라미, 선택 시트 | [components/selection.md](components/selection.md) |
 | 시트, 승인 창, 대화 상자, 메뉴, 딤 | [components/sheet.md](components/sheet.md) |
 | 행성 (omp의 상태) | [components/planet.md](components/planet.md) |
 | 할 일 칸, 도구 한 줄, 지금 하는 일 | [components/progress.md](components/progress.md) |

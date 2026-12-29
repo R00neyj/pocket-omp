@@ -91,7 +91,10 @@ fun parseMarkdown(source: String): List<Block> {
     return blocks
 }
 
-private fun inline(text: String, colors: Colors): AnnotatedString = buildAnnotatedString {
+private const val FADE_STEPS = 4
+
+/** The last [fresh] characters are fainter the newer they are. */
+private fun inline(text: String, colors: Colors, fresh: Int = 0): AnnotatedString = buildAnnotatedString {
     var at = 0
     for (match in INLINE.findAll(text)) {
         append(text, at, match.range.first)
@@ -105,10 +108,17 @@ private fun inline(text: String, colors: Colors): AnnotatedString = buildAnnotat
         }
     }
     append(text, at, text.length)
+    val fading = minOf(fresh, length)
+    val end = length
+    for (step in 0 until FADE_STEPS) {
+        val from = end - fading + fading * step / FADE_STEPS
+        val to = end - fading + fading * (step + 1) / FADE_STEPS
+        if (from < to) addStyle(SpanStyle(color = colors.ink.copy(alpha = 1f - (step + 1f) / (FADE_STEPS + 1))), from, to)
+    }
 }
 
 @Composable
-fun Markdown(source: String, modifier: Modifier = Modifier) {
+fun Markdown(source: String, modifier: Modifier = Modifier, fresh: Int = 0) {
     val blocks = remember(source) { parseMarkdown(source) }
     val colors = colors
     Column(modifier) {
@@ -121,13 +131,14 @@ fun Markdown(source: String, modifier: Modifier = Modifier) {
                 else -> space8
             }
             val spaced = Modifier.padding(top = top)
+            val fading = if (i == blocks.lastIndex) fresh else 0
             when (block) {
-                is Block.Paragraph -> Text(remember(block, colors) { inline(block.text, colors) }, spaced, style = Type.body)
-                is Block.Header -> Text(remember(block, colors) { inline(block.text, colors) }, spaced, style = Type.bodyStrong)
+                is Block.Paragraph -> Text(remember(block, colors, fading) { inline(block.text, colors, fading) }, spaced, style = Type.body)
+                is Block.Header -> Text(remember(block, colors, fading) { inline(block.text, colors, fading) }, spaced, style = Type.bodyStrong)
                 is Block.Item -> Row(Modifier.padding(start = space16 * block.indent, top = top)) {
                     // Bullets sit in the 16dp list indent; a longer number widens it.
                     Text(block.marker, Modifier.widthIn(min = space16).padding(end = space4), color = colors.ink3, style = Type.body)
-                    Text(remember(block, colors) { inline(block.text, colors) }, style = Type.body)
+                    Text(remember(block, colors, fading) { inline(block.text, colors, fading) }, style = Type.body)
                 }
                 is Block.Code -> Code(block.text, spaced, color = colors.card)
             }

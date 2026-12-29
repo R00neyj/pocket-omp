@@ -206,7 +206,7 @@ private fun RunningRow(item: HubState.Running) = TaskRow(item.title, elapsed(ite
 
 /** Counts on by itself, so that nothing else redraws each second. */
 @Composable
-private fun elapsed(since: Long): String {
+internal fun elapsed(since: Long): String {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(since) {
         while (true) {

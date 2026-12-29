@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -24,7 +25,7 @@ class SampleActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val language = (application as App).languages.select(intent.getStringExtra("language") ?: "ko")
-        val state = hub(intent.getStringExtra("sample") ?: "empty")
+        val sample = intent.getStringExtra("sample") ?: "empty"
         val font = intent.getStringExtra("font")?.toFloat() ?: 1f
         val width = intent.getStringExtra("width")?.toInt()
         setContent {
@@ -36,7 +37,13 @@ class SampleActivity : ComponentActivity() {
                 LocalLanguage provides language, LocalConfiguration provides configuration,
                 LocalDensity provides Density(LocalDensity.current.density, font),
             ) {
-                OmpTheme { Box(if (width != null) Modifier.width(width.dp) else Modifier) { Hub(state, {}, {}, {}) } }
+                OmpTheme { Box(if (width != null) Modifier.width(width.dp) else Modifier) {
+                    when {
+                        sample == "parts" -> PartsSample()
+                        sample.startsWith("task") -> TaskSample(sample)
+                        else -> Hub(remember { hub(sample) }, {}, {}, {})
+                    }
+                } }
             }
         }
     }

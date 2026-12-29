@@ -5,11 +5,11 @@ import android.accessibilityservice.GestureDescription
 import android.app.KeyguardManager
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.view.Display
 import android.view.Gravity
@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import sh.omp.app.App
+import sh.omp.app.R
 import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
@@ -65,16 +66,17 @@ class ScreenService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     private fun showBadge(show: Boolean) {
+        if (show == (badge != null)) return
         badge?.let(windowManager::removeView)
         badge = null
         if (!show) return
         val density = resources.displayMetrics.density
         val view = TextView(this).apply {
-            text = "omp 조작 중 · 중지"
-            textSize = 12f
-            setTextColor(Color.BLACK)
+            text = (application as App).languages.select(null).text("screen_control.badge")
+            textSize = 13f
+            setTextColor(getColor(R.color.badge_text))
             setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
-            background = GradientDrawable().apply { setColor(0xFFE8A15B.toInt()); cornerRadius = 16 * density }
+            background = GradientDrawable().apply { setColor(getColor(R.color.badge)); cornerRadius = 16 * density }
             setOnClickListener {
                 setControl(false)
                 (application as App).agent.cancelAll()
@@ -93,11 +95,14 @@ class ScreenService : AccessibilityService() {
     private fun root(): AccessibilityNodeInfo {
         active()
         if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) throw ScreenException("The phone is locked.")
-        val root = rootInActiveWindow ?: throw ScreenException("The screen cannot be read: it shows a protected window.")
+        // Android answers from a cache that only content events clear. Read stale, a tap looks lost and is repeated.
+        if (Build.VERSION.SDK_INT >= 33) clearCache()
+        val root = rootInActiveWindow?.also { if (Build.VERSION.SDK_INT < 33) it.refresh() } ?: throw ScreenException("The screen cannot be read: it shows a protected window.")
         // Split screen, pop-up and picture-in-picture put other apps within reach of a tap or a screenshot.
         val visible = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.mapNotNull { it.root?.packageName }
         (visible + root.packageName).forEach { requireAllowed(it.toString()) }
         target = root.packageName.toString()
+        mainExecutor.execute { if (_control.value) showBadge(true) }
         return root
     }
 
@@ -139,7 +144,10 @@ class ScreenService : AccessibilityService() {
                 out.append('\n')
                 found += Element(node, signature(node))
             }
-            for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it, if (useful) depth + 1 else depth) }
+            for (i in 0 until node.childCount) node.getChild(i)?.let {
+                if (Build.VERSION.SDK_INT < 33) it.refresh()
+                visit(it, if (useful) depth + 1 else depth)
+            }
         }
         visit(root, 0)
         elements = found
@@ -168,7 +176,9 @@ class ScreenService : AccessibilityService() {
 
     /** Presses several elements of one screen in order; stops at the first that changed. */
     suspend fun tapAll(ids: List<Int>): String {
+        val pressed = ArrayList<String>()
         ids.forEachIndexed { done, id ->
+            elements.getOrNull(id)?.let { pressed += label(it.node).ifEmpty { "element $id" } }
             try {
                 press(id, null, null, long = false)
             } catch (e: ScreenException) {
@@ -176,7 +186,8 @@ class ScreenService : AccessibilityService() {
             }
             delay(120)
         }
-        return after()
+        // Naming what was pressed lets the agent notice a wrong id by itself.
+        return "Tapped: ${pressed.joinToString()}\n" + after()
     }
 
     suspend fun tap(id: Int?, x: Int?, y: Int?, long: Boolean): String {
@@ -300,7 +311,12 @@ class ScreenService : AccessibilityService() {
         fun setControl(on: Boolean) {
             val target = service ?: return
             _control.value = on
-            target.showBadge(on)
+            if (!on) target.showBadge(false)
+        }
+
+        /** Nobody is being acted for: hides the badge until the next action. Main thread only. */
+        fun rest() {
+            service?.showBadge(false)
         }
 
         /** Approving brings this app to the front, where the agent can do nothing; this goes back to its work. */

@@ -13,12 +13,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -30,14 +28,12 @@ fun ScreenTab() {
     val connected by ScreenService.connected.collectAsState()
     val control by ScreenService.control.collectAsState()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Panel(Modifier.fillMaxWidth(), if (control) Palette.accent else Palette.line) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Heading("에이전트 화면 조작")
-                    Muted(if (!connected) "접근성 권한이 필요합니다." else if (control) "켜져 있습니다. 화면 위 배지를 누르면 바로 중지됩니다." else "꺼져 있습니다.")
-                }
-                Switch(control, { ScreenService.setControl(it) }, enabled = connected)
-            }
+        Card(Modifier.fillMaxWidth()) {
+            MarkRow(
+                Mark.Switch, "화면 조작",
+                if (!connected) "접근성을 켜야 쓸 수 있어요" else if (control) "켜져 있어요. omp가 누르는 동안 화면 위에 멈추기가 나와요" else "꺼져 있어요. 켜면 omp가 다른 앱을 보고 누를 수 있어요",
+                control, { ScreenService.setControl(it) }, enabled = connected,
+            )
         }
         if (!connected) Panel(Modifier.fillMaxWidth()) {
             Heading("접근성 켜기")
