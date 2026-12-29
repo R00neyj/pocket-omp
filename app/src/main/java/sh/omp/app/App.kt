@@ -2,6 +2,10 @@ package sh.omp.app
 
 import android.app.Application
 import sh.omp.app.acp.AgentController
+import sh.omp.app.acp.AgyEngine
+import sh.omp.app.acp.OmpEngine
+import sh.omp.app.acp.ProjectChoice
+import sh.omp.app.env.Agy
 import kotlinx.coroutines.flow.MutableStateFlow
 import sh.omp.app.companion.Briefing
 import sh.omp.app.companion.Memories
@@ -25,8 +29,15 @@ class App : Application() {
         private set
     lateinit var settings: Settings
         private set
+    /** omp, which the assistant and everything around it run on. */
     lateinit var agent: AgentController
         private set
+    /** Google's Antigravity CLI, idle until it is installed. */
+    lateinit var agy: AgentController
+        private set
+    lateinit var agyInstall: Agy
+        private set
+    val agents: List<AgentController> get() = listOf(agent, agy)
     lateinit var languages: Languages
         private set
     lateinit var calendar: PhoneCalendar
@@ -57,7 +68,11 @@ class App : Application() {
         news = NewsStore(this)
         thread(name = "shared-prune") { Shared.prune(File(environment.home, "shared")) }
         val tools = McpServer("omp-mobile", DeviceTools(this, environment).all + companionTools(this)).apply { start() }
-        agent = AgentController(this, environment, settings, tools, memories, news)
+        agyInstall = Agy(environment.files, File(cacheDir, "agy"))
+        val project = ProjectChoice(settings, environment)
+        val fleet = ArrayList<AgentController>()
+        agent = AgentController(this, environment, settings, tools, memories, news, OmpEngine(environment, tools), project, fleet)
+        agy = AgentController(this, environment, settings, tools, memories, news, AgyEngine(environment, agyInstall), project, fleet)
         schedules.arm(retry = true)
         Briefing.notices = { since -> notices.recent(since).map { "${it.appName} · ${it.title}: ${it.text}" } }
         Briefing.tasks = {

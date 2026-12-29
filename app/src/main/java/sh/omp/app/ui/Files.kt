@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -75,7 +76,7 @@ fun Files(root: File, onBack: () -> Unit, start: File = root, onMention: (File) 
                 if (inside.isEmpty()) root.name else "${root.name}/$inside", Modifier.weight(1f),
                 style = Type.caption, color = colors.ink3, maxLines = 1, overflow = TextOverflow.StartEllipsis,
             )
-            OmpButton(t("files.mention"), { onMention(current) }, Modifier.width(IntrinsicSize.Max), ButtonKind.Quiet)
+            OmpButton(t("files.mention"), { onMention(current) }, Modifier.width(IntrinsicSize.Max), ButtonKind.Quiet, icon = Icons.Outlined.AlternateEmail)
         }
         kept.SaveableStateProvider(path) {
             if (current.isDirectory) Listing(current) { path = it.path } else FileView(current)

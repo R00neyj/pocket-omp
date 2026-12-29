@@ -73,9 +73,9 @@ Chunks arrive in uneven bursts, which made text jump.
 - 비밀번호 칸의 내용은 화면 읽기 결과에 넣지 않는다.
 - 사용자의 기존 Termux 앱(`com.termux`)은 건드리지 않는다.
 
-## agy 추가
+## agy
 
-agy도 `agy acp`로 같은 규격을 쓴다. `AgentEngine`에 항목을 추가하고, `Environment`에 설치 방법을 더하고, 엔진 선택 UI를 만든다. 대화 화면과 MCP 도구는 그대로 쓴다.
+두 번째 엔진이다. 설치, 로그인, 승인, omp와 다른 점은 [agy 문서](docs/agy.md)에 있다. 대화 화면과 MCP 도구는 omp와 같이 쓴다.
 
 ## 빌드와 검증
 

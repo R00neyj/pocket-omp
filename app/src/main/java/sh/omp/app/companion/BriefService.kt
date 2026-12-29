@@ -40,7 +40,7 @@ class BriefService : Service() {
             .createNotificationChannel(NotificationChannel(CHANNEL, label, NotificationManager.IMPORTANCE_LOW))
         startForeground(
             ID,
-            Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_pi).setContentTitle(label).setOngoing(true).build(),
+            Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_notify).setContentTitle(label).setOngoing(true).build(),
         )
         wakeLock.acquire(MAX_MS)
         // A running job reads the plan again after each run, so it also takes what became due now.

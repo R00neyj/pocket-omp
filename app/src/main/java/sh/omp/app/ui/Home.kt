@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Surface
+import androidx.compose.material.icons.outlined.Login
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import sh.omp.app.screen.ScreenService
@@ -37,6 +38,7 @@ import sh.omp.app.acp.AgentStatus
 import sh.omp.app.acp.AgentTask
 import sh.omp.app.acp.FormPrompt
 import sh.omp.app.acp.PermissionPrompt
+import sh.omp.app.acp.mergeSessions
 import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
 import java.io.File
@@ -47,17 +49,24 @@ private enum class Page { Hub, Task, Files, Settings }
 @Composable
 fun Home(app: App) {
     val installed by app.environment.installed.collectAsState()
-    val agent = app.agent
+    val omp = app.agent
+    val agyVersion by app.agyInstall.installed.collectAsState()
+    val engine by app.settings.engine.collectAsState()
+    fun controller(id: String) = if (id == app.agy.engine.id && agyVersion != null) app.agy else omp
+    // Whose conversation the task page shows.
+    var shownEngine by rememberSaveable { mutableStateOf(omp.engine.id) }
     var page by rememberSaveable { mutableStateOf(Page.Hub) }
+    var toAccounts by rememberSaveable { mutableStateOf(false) }
     // Survives rotation but not a new process: the launch animation belongs to a cold start.
     var launching by remember { mutableStateOf(!launched) }
     BackHandler(page != Page.Hub) { page = if (page == Page.Files) Page.Task else Page.Hub }
 
     val route by app.route.collectAsState()
-    LaunchedEffect(route, agent.status) {
-        if (route == "companion" && agent.status == AgentStatus.Ready) {
+    LaunchedEffect(route, omp.status) {
+        if (route == "companion" && omp.status == AgentStatus.Ready) {
             app.route.value = null
-            agent.openCompanion()
+            omp.openCompanion()
+            shownEngine = omp.engine.id
             page = Page.Task
         }
     }
@@ -66,30 +75,43 @@ fun Home(app: App) {
         Surface(Modifier.fillMaxSize(), color = Palette.background) { SetupScreen(app) }
         return
     }
+    fun openOn(agent: AgentController) {
+        shownEngine = agent.engine.id
+        page = Page.Task
+    }
     Box {
         when (page) {
             Page.Hub -> Hub(
-                hubState(app) { page = Page.Task }, onSettings = { page = Page.Settings },
-                onRetry = { agent.restart() }, 
+                hubState(app, if (agyVersion != null) listOf(omp, app.agy) else listOf(omp), ::openOn), onSettings = { page = Page.Settings },
+                onRetry = { omp.restart() },
             ) {
+                val agent = controller(engine)
                 var draft by rememberSaveable { mutableStateOf("") }
                 val projects = Projects(app.environment.projects, agent.project, agent::chooseProject)
-                LaunchedEffect(agent.status, agent.project, agent.fresh == null) { if (agent.status == AgentStatus.Ready) agent.prepare() }
+                LaunchedEffect(agent, agent.status, agent.project, agent.fresh == null) { if (agent.status == AgentStatus.Ready && !agent.signedOut) agent.prepare() }
                 val shared by Shared.draft.collectAsState()
                 LaunchedEffect(shared) {
                     Shared.take()?.let { draft = (listOf(draft, it.text) + it.files.map { file -> "@" + file.path }).filter(String::isNotBlank).joinToString(" ") }
                 }
                 val fresh = agent.fresh
                 // Kept while the next one is made, so the model line does not blink.
-                var transcript by remember { mutableStateOf(fresh?.transcript ?: Transcript()) }
+                var transcript by remember(agent) { mutableStateOf(fresh?.transcript ?: Transcript()) }
                 if (fresh != null) transcript = fresh.transcript
-                Composer(
-                    transcript, running = false, draft, projects.hint(), { draft = it },
-                    onSend = { text, images -> agent.begin(text, images); page = Page.Task },
-                    onStop = {}, catalog = agent.models, onOption = { option, value -> agent.setOption(agent.fresh, option, value) }, projects = projects,
-                )
+                Column {
+                    if (!agent.engine.extras) EngineProblem(agent) {
+                        toAccounts = true
+                        page = Page.Settings
+                    }
+                    Composer(
+                        transcript, running = false, draft, if (agent.engine.extras) projects.hint() else "${agent.engine.id} · ${projects.hint()}", { draft = it },
+                        onSend = { text, images -> agent.begin(text, images); openOn(agent) },
+                        onStop = {}, catalog = agent.models, onOption = { option, value -> agent.setOption(agent.fresh, option, value) }, projects = projects,
+                        engines = if (agyVersion != null) EngineChoice(agent.engine.id, app.settings::setEngine) else null,
+                    )
+                }
             }
             Page.Task -> {
+                val agent = controller(shownEngine)
                 val task = agent.current
                 val paused by ScreenService.paused.collectAsState()
                 val schedules by app.schedules.all.collectAsState()
@@ -111,13 +133,36 @@ fun Home(app: App) {
                     )
                 }
             }
-            Page.Files -> Files(agent.current?.let { File(it.cwd) } ?: agent.project, { page = Page.Task }) { path ->
-                agent.current?.run { draft = (draft.trimEnd() + " @" + path.path + " ").trimStart() }
-                page = Page.Task
+            Page.Files -> {
+                val agent = controller(shownEngine)
+                Files(agent.current?.let { File(it.cwd) } ?: agent.project, { page = Page.Task }) { path ->
+                    agent.current?.run { draft = (draft.trimEnd() + " @" + path.path + " ").trimStart() }
+                    page = Page.Task
+                }
             }
-            Page.Settings -> SettingsScreen(app) { page = Page.Hub }
+            Page.Settings -> SettingsScreen(app, ai = toAccounts) {
+                toAccounts = false
+                page = Page.Hub
+            }
         }
         if (launching) LaunchOverlay(heroPlanet, LAUNCH_FROM, colors.isLight, onContent = {}, onDone = { launching = false; launched = true })
+    }
+}
+
+/** Why the chosen engine cannot take a session, above the composer. */
+@Composable
+private fun EngineProblem(agent: AgentController, onSignIn: () -> Unit) {
+    val failed = (agent.status as? AgentStatus.Failed)?.message
+    if (!agent.signedOut && failed == null) return
+    Card(Modifier.fillMaxWidth().padding(horizontal = space16, vertical = space4)) {
+        if (agent.signedOut) {
+            Text(t("agy.signed_out"), style = Type.body, color = colors.ink)
+            OmpButton(t("agy.login"), onSignIn, Modifier.padding(top = space8), ButtonKind.Quiet, icon = Icons.Outlined.Login)
+        } else {
+            Text(t("agy.start_failed"), style = Type.heading, color = colors.ink)
+            Text(failed.orEmpty(), style = Type.caption, color = colors.ink3, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            OmpButton(t("common.retry"), { agent.restart() }, Modifier.padding(top = space8), ButtonKind.Quiet)
+        }
     }
 }
 
@@ -138,32 +183,43 @@ internal fun Framed(title: String, onBack: () -> Unit, content: @Composable Colu
     }
 
 @Composable
-private fun hubState(app: App, onOpen: () -> Unit): HubState {
+private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentController) -> Unit): HubState {
     val agent = app.agent
     val untitled = t("hub.untitled")
     val answered = t("hub.done.answered")
     val language = LocalLanguage.current
-    fun open(task: AgentTask) = { agent.show(task); onOpen() }
-    val waiting = agent.waiting.map { task ->
+    fun open(owner: AgentController, task: AgentTask) = { owner.show(task); onOpen(owner) }
+    /** The small caption that tells the second engine's work apart. */
+    fun caption(owner: AgentController) = owner.engine.id.takeUnless { owner.engine.extras }
+    fun labelled(owner: AgentController, text: String?) = listOfNotNull(caption(owner), text).joinToString(" · ").ifEmpty { null }
+    val waiting = agents.flatMap { owner -> owner.waiting.map { owner to it } }.sortedBy { it.second.waitingSince }.map { (owner, task) ->
         val prompt = task.prompts.first()
         val once = (prompt as? PermissionPrompt)?.options?.firstOrNull { it.kind == "allow_once" }
         HubState.Waiting(
             // A new request must not inherit the state of the one before it.
-            key = "${task.id} ${System.identityHashCode(prompt)}", title = task.transcript.title ?: untitled,
+            key = "${task.id} ${System.identityHashCode(prompt)}", title = labelled(owner, task.transcript.title ?: untitled)!!,
             command = when (prompt) { is PermissionPrompt -> prompt.detail; is FormPrompt -> prompt.message },
-            approve = once?.let { { (prompt as PermissionPrompt).reply(it.id) } }, open = open(task),
+            approve = once?.let { { (prompt as PermissionPrompt).reply(it.id) } }, open = open(owner, task),
         )
     }
-    val running = agent.working.map { task ->
+    val thinking = t("hub.activity.thinking")
+    val running = agents.flatMap { owner -> owner.working.map { owner to it } }.sortedByDescending { it.second.startedAt }.map { (owner, task) ->
         val plan = task.transcript.plan
-        HubState.Running(task.id, task.transcript.title ?: untitled, task.activity?.let(language::toolName), task.startedAt, plan.count { it.status == "completed" }, plan.size, open(task))
+        val activity = task.activity?.let(language::toolName)
+        HubState.Running(
+            task.id, task.transcript.title ?: untitled, if (owner.engine.extras) activity else labelled(owner, activity ?: thinking),
+            task.startedAt, plan.count { it.status == "completed" }, plan.size, open(owner, task),
+        )
     }
-    val done = agent.sessions.filterNot { it.id == agent.fresh?.id || it.cwd == agent.companionHome.path || agent.isRunning(it.id) || agent.isWaiting(it.id) }.map { session ->
-        val changed = agent.task(session.id)?.takeIf { it.transcript.entries.isNotEmpty() }?.changedFiles
+    val finished = agents.map { owner ->
+        owner to owner.sessions.filterNot { it.id == owner.fresh?.id || it.cwd == owner.companionHome.path || owner.isRunning(it.id) || owner.isWaiting(it.id) }
+    }
+    val done = mergeSessions(finished).map { (owner, session) ->
+        val changed = owner.task(session.id)?.takeIf { it.transcript.entries.isNotEmpty() }?.changedFiles
         HubState.Done(
-            session.id, session.title, changed?.let { if (it > 0) language.text("hub.done.changed", "count" to it) else answered },
+            session.id, session.title, labelled(owner, changed?.let { if (it > 0) language.text("hub.done.changed", "count" to it) else answered }),
             Format.moment(session.updatedAt, language),
-        ) { agent.openSession(session); onOpen() }
+        ) { owner.openSession(session); onOpen(owner) }
     }
     val news by app.news.all.collectAsState()
     val seen by app.settings.newsSeen.collectAsState()
@@ -178,6 +234,6 @@ private fun hubState(app: App, onOpen: () -> Unit): HubState {
         last = if (freshNews) newest!!.title else ((said as? Entry.Agent)?.text ?: (said as? Entry.User)?.text)?.let { Format.title(it) },
         time = (if (freshNews) newest!!.at else at?.let(Instant::ofEpochMilli))?.let { Format.moment(it.toString(), language) },
         news = news.count { it.at.toEpochMilli() > seen }, running = chat?.running == true,
-    ) { agent.openCompanion(); onOpen() }
+    ) { agent.openCompanion(); onOpen(agent) }
     return HubState(waiting, running, done, (agent.status as? AgentStatus.Failed)?.message, assistant, rememberNotificationFix())
 }

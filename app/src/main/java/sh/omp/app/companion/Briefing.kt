@@ -103,7 +103,7 @@ class Briefing(private val app: App) {
         manager.notify(
             news.id, ID_NEWS,
             Notification.Builder(app, CHANNEL)
-                .setSmallIcon(R.drawable.ic_pi)
+                .setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle(news.title)
                 .setContentText(news.body)
                 .setStyle(Notification.BigTextStyle().bigText(news.body))

@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -94,7 +95,7 @@ internal fun AssistantTop(assistant: Assistant, running: Boolean, onBack: () -> 
                         Text(schedule.name, style = Type.body, color = colors.ink)
                         Text(LocalLanguage.current.describe(schedule), style = Type.caption, color = colors.ink3)
                     }
-                    OmpButton(remove, { assistant.removeSchedule(schedule.id) }, Modifier.widthIn(max = 96.dp), ButtonKind.Text)
+                    OmpIconButton(Icons.Outlined.Close, remove, { assistant.removeSchedule(schedule.id) })
                 }
             }
             item { Choose(settings, null, null, false) { open = false; assistant.settings() } }
@@ -169,6 +170,6 @@ internal fun ScheduleCard(schedule: Schedule, assistant: Assistant?) = Card(Modi
             Text(schedule.name, style = Type.bodyStrong, color = colors.ink)
             Text(LocalLanguage.current.describe(schedule), style = Type.caption, color = colors.ink3)
         }
-        if (assistant != null) OmpButton(t("screen_control.remove"), { assistant.removeSchedule(schedule.id) }, Modifier.widthIn(max = 96.dp), ButtonKind.Text)
+        if (assistant != null) OmpIconButton(Icons.Outlined.Close, t("screen_control.remove"), { assistant.removeSchedule(schedule.id) })
     }
 }

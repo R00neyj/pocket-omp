@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -81,7 +83,7 @@ fun AllowedApps(apps: List<kotlin.Pair<String, String>>, onRemove: (String) -> U
         key(name) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.spacedBy(space8), Alignment.CenterVertically) {
                 Text(label, Modifier.weight(1f), style = Type.body, color = colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                OmpButton(t("screen_control.remove"), { onRemove(name) }, Modifier.width(IntrinsicSize.Max), ButtonKind.Quiet)
+                OmpIconButton(Icons.Outlined.Close, t("screen_control.remove"), { onRemove(name) })
             }
         }
     }

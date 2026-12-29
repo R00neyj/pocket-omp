@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -96,7 +98,7 @@ private fun UpdateCards(app: String, omp: String?) {
         when {
             download != null -> ProgressBar(download, t("update.downloading"))
             apk != null -> InstallApk(updates, apk, state.handedOff)
-            newer -> OmpButton(t("update.update"), { updates.download() }, kind = ButtonKind.Quiet)
+            newer -> OmpButton(t("update.update"), { updates.download() }, kind = ButtonKind.Quiet, icon = Icons.Outlined.Download)
         }
         state.downloadProblem?.let { Text(t(it), style = Type.caption, color = colors.red) }
     }
@@ -105,8 +107,8 @@ private fun UpdateCards(app: String, omp: String?) {
         val newer = omp != null && state.omp != null && compareVersions(state.omp!!, omp) > 0
         progress?.let { ProgressBar(it.fraction, it.label) }
         if (newer && progress == null) {
-            val busy = application.agent.busy
-            OmpButton(t("update.update"), { installer.install(listOf("omp"), refresh = true, restart = true) }, kind = ButtonKind.Quiet, enabled = !busy)
+            val busy = application.agents.any { it.busy }
+            OmpButton(t("update.update"), { installer.install(listOf("omp"), refresh = true, restart = true) }, kind = ButtonKind.Quiet, enabled = !busy, icon = Icons.Outlined.Download)
             if (busy) Muted(t("update.busy"))
         }
         installer.failed?.takeIf { it.isNotEmpty() }?.let { Muted(t("tools.partial", "names" to it.joinToString())) }

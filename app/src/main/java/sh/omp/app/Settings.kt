@@ -47,10 +47,19 @@ class Settings(context: Context) {
         store.edit().putStringSet("allowed_apps", _allowedApps.value).apply()
     }
 
-    /** The empty conversation made ahead for the hub, by session id. */
-    var freshSession: String?
-        get() = store.getString("fresh_session", null)
-        set(value) = store.edit().putString("fresh_session", value).apply()
+    /** The empty conversation each engine keeps ready for the hub, by session id. */
+    fun freshSession(engine: String): String? = store.getString(freshKey(engine), null)
+    fun setFreshSession(engine: String, session: String?) = store.edit().putString(freshKey(engine), session).apply()
+    private fun freshKey(engine: String) = if (engine == "omp") "fresh_session" else "fresh_session.$engine"
+
+    /** Which engine the hub's next session uses, by [sh.omp.app.acp.AgentEngine.id]. */
+    private val _engine = MutableStateFlow(store.getString("engine", null) ?: "omp")
+    val engine: StateFlow<String> = _engine
+
+    fun setEngine(value: String) {
+        _engine.value = value
+        store.edit().putString("engine", value).apply()
+    }
 
     /** What the user calls the assistant; null for the language's own name for it. */
     private val _companionName = MutableStateFlow(store.getString("companion_name", null))

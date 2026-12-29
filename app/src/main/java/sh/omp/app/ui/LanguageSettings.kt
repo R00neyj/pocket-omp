@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -142,7 +144,7 @@ fun LanguagePage(view: LanguageView, onBack: () -> Unit) = SettingsPage(t("setti
             }
         }
     }
-    OmpButton(t("language.add"), view.pick, kind = ButtonKind.Quiet)
+    OmpButton(t("language.add"), view.pick, kind = ButtonKind.Quiet, icon = Icons.Outlined.Add)
     view.error?.let { Text(t(it), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.red) }
     Heading(t("brightness.title"), Modifier.padding(horizontal = space4))
     Card(Modifier.fillMaxWidth()) {

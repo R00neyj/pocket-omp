@@ -32,6 +32,7 @@ class JsonRpcPeer(
     private val onNotification: (method: String, params: JsonObject) -> Unit,
     private val onRequest: suspend (method: String, params: JsonObject) -> JsonElement,
     private val onClosed: () -> Unit,
+    private val name: String = "omp",
 ) {
     private val writer = output.bufferedWriter()
     private val nextId = AtomicLong()
@@ -48,7 +49,7 @@ class JsonRpcPeer(
         val id = nextId.incrementAndGet()
         val reply = CompletableDeferred<JsonElement>()
         pending[id] = reply
-        if (closed) throw IOException(say("fail.ended"))
+        if (closed) throw IOException(say("fail.ended", "name" to name))
         try {
             withContext(Dispatchers.IO) {
                 send(buildJsonObject {
@@ -91,7 +92,7 @@ class JsonRpcPeer(
             // The process went away; handled as a close below.
         }
         closed = true
-        pending.values.forEach { it.completeExceptionally(IOException(say("fail.ended"))) }
+        pending.values.forEach { it.completeExceptionally(IOException(say("fail.ended", "name" to name))) }
         onClosed()
     }
 

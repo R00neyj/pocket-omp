@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -120,7 +121,7 @@ fun Hub(state: HubState, onSettings: () -> Unit, onRetry: () -> Unit, composer: 
                     Card(Modifier.section(space4)) {
                         Text(t("notifications.off"), style = Type.heading, color = colors.ink)
                         Text(t("notifications.off_why"), style = Type.body, color = colors.ink2)
-                        OmpButton(t("notifications.turn_on"), turnOn, Modifier.padding(top = space8))
+                        OmpButton(t("notifications.turn_on"), turnOn, Modifier.padding(top = space8), icon = Icons.Outlined.Notifications)
                     }
                 }
             }

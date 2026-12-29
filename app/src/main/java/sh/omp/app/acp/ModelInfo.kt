@@ -51,7 +51,8 @@ internal fun version(name: String, info: ModelInfo?): Long =
  * unless that id is the one in use. [current]'s provider leads.
  */
 fun newestFirst(choices: List<Choice>, catalog: Map<String, ModelInfo>, current: String?): List<Choice> {
-    fun provider(choice: Choice) = choice.value.substringBefore('/')
+    // agy's ids name no provider, so they are one group.
+    fun provider(choice: Choice) = choice.value.substringBefore('/', "")
     val chosen = current?.substringBefore('/')
     return choices.groupBy { provider(it) to it.name }.values
         .map { same -> same.firstOrNull { it.value == current } ?: same.minBy { it.value.length } }

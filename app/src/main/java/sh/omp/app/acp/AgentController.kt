@@ -44,7 +44,9 @@ import sh.omp.app.ui.Format
 import java.io.File
 import java.io.IOException
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.format.DateTimeParseException
 import java.util.Base64
 
 sealed interface AgentStatus {
@@ -55,6 +57,32 @@ sealed interface AgentStatus {
 }
 
 data class SessionInfo(val id: String, val cwd: String, val title: String, val updatedAt: String)
+
+private fun instant(time: String): Instant = try {
+    OffsetDateTime.parse(time).toInstant()
+} catch (_: DateTimeParseException) {
+    Instant.MIN
+}
+
+/** The sessions of every engine, newest first, each with whose it is. One engine's list alone keeps its own order. */
+internal fun <T> mergeSessions(lists: List<Pair<T, List<SessionInfo>>>): List<Pair<T, SessionInfo>> {
+    val all = lists.flatMap { (owner, sessions) -> sessions.map { owner to it } }
+    return if (lists.count { it.second.isNotEmpty() } < 2) all else all.sortedByDescending { instant(it.second.updatedAt) }
+}
+
+/** ACP's error for "sign in first". */
+private const val AUTH_REQUIRED = -32000
+
+/** Where the next conversation starts, the same for every engine. */
+class ProjectChoice(private val settings: Settings, environment: Environment) {
+    var current by mutableStateOf(settings.project?.let(::File)?.takeIf { it.isDirectory } ?: environment.projects)
+        private set
+
+    fun choose(directory: File) {
+        current = directory
+        settings.project = directory.path
+    }
+}
 data class Attachment(val mimeType: String, val bytes: ByteArray)
 
 /** Something the agent is waiting for the user to decide. */
@@ -97,6 +125,8 @@ class AgentTask(val id: String, val cwd: String, /** The one lasting chat with t
     val prompts = mutableStateListOf<Prompt<*>>()
     var running by mutableStateOf(false)
         internal set
+    /** Prompts not yet answered; more than one when the user added to a turn under way. */
+    internal var turns = 0
     /** What the user has typed here and not sent. */
     var draft by mutableStateOf("")
     /** When the current turn began. */
@@ -118,7 +148,10 @@ class AgentTask(val id: String, val cwd: String, /** The one lasting chat with t
     }
 }
 
-/** Runs the agent process and holds its conversations. State is confined to the main thread. */
+/**
+ * Runs one engine's process and holds its conversations. State is confined to the main thread.
+ * [fleet] holds every controller: they share the foreground service.
+ */
 class AgentController(
     private val context: Context,
     private val environment: Environment,
@@ -126,9 +159,11 @@ class AgentController(
     private val tools: McpServer,
     private val memories: Memories,
     private val news: NewsStore,
+    val engine: AgentEngine,
+    private val projectChoice: ProjectChoice,
+    private val fleet: MutableList<AgentController>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val engine = AgentEngine.OMP
 
     /** Conversations open in the process, by session id. */
     private val tasks = mutableStateMapOf<String, AgentTask>()
@@ -151,7 +186,9 @@ class AgentController(
         private set
     var sessions by mutableStateOf(emptyList<SessionInfo>())
         private set
-    var project by mutableStateOf(settings.project?.let(::File)?.takeIf { it.isDirectory } ?: environment.projects)
+    val project get() = projectChoice.current
+    /** The engine said no account is signed in. */
+    var signedOut by mutableStateOf(false)
         private set
     var visible = false
         set(value) {
@@ -159,7 +196,7 @@ class AgentController(
             if (value) KeepAliveService.clearAlert(context)
         }
 
-    private class Connection(val process: Process, val stderr: ArrayDeque<String>) {
+    private class Connection(val process: Process, val stderr: ArrayDeque<String>, val toolKind: String?) {
         lateinit var peer: JsonRpcPeer
         var canSteer = false
     }
@@ -168,7 +205,7 @@ class AgentController(
     val currentSession get() = current?.id
 
     fun start() {
-        if (connection != null || !environment.ready) return
+        if (connection != null || !engine.ready) return
         scope.launch { connect() }
     }
 
@@ -176,7 +213,7 @@ class AgentController(
     fun restart() {
         val open = currentSession.takeIf { transcript.entries.isNotEmpty() }
         stop()
-        if (!environment.ready) return
+        if (!engine.ready) return
         scope.launch { connect(resume = open) }
     }
 
@@ -193,13 +230,29 @@ class AgentController(
         connection = null
         settle()
         status = AgentStatus.Stopped
-        KeepAliveService.stop(context)
+        keepAlive()
         old.process.destroy()
+    }
+
+    /** Stops and drops the list too, when the engine itself is removed. */
+    fun remove() {
+        stop()
+        status = AgentStatus.Stopped
+        current = null
+        sessions = emptyList()
+        signedOut = false
+    }
+
+    /** The service stays while any engine's process lives. */
+    private fun keepAlive() {
+        if (fleet.all { it.connection == null }) KeepAliveService.stop(context)
+        else KeepAliveService.update(context, fleet.any { it.busy })
     }
 
     private suspend fun connect(resume: String? = null) {
         if (connection != null) return
         status = AgentStatus.Starting
+        signedOut = false
         try {
             val next = withContext(Dispatchers.IO) { launchProcess() }
             connection = next
@@ -210,10 +263,11 @@ class AgentController(
                     val id = params.string("sessionId") ?: continue
                     // A new session reports its commands before the reply that names it.
                     if (method == "session/update") params.obj("update")?.let(task(id, if (id == settings.companion) companionHome.path else project.path).transcript::apply)
-                    else tasks[id]?.transcript?.let { chore(it, method, params) }
+                    else if (engine.extras) tasks[id]?.transcript?.let { chore(it, method, params) }
                 }
             }
             next.peer = JsonRpcPeer(
+                name = engine.id,
                 input = next.process.inputStream,
                 output = next.process.outputStream,
                 scope = scope,
@@ -224,7 +278,7 @@ class AgentController(
                     scope.launch { onExit(next) }
                 },
             ).apply { start() }
-            KeepAliveService.update(context, busy = false)
+            keepAlive()
 
             val hello = next.peer.request("initialize", buildJsonObject {
                 put("protocolVersion", 1)
@@ -236,12 +290,18 @@ class AgentController(
                 }
             }) as JsonObject
             next.canSteer = hello.obj("_meta")?.obj("steering")?.bool("supported") == true
-            refreshSessions()
-            val previous = resume?.let { id -> sessions.firstOrNull { it.id == id } }
-            if (previous != null) load(previous)
-            status = AgentStatus.Ready
-            ready()
-            companionTask()
+            try {
+                refreshSessions()
+                val previous = resume?.let { id -> sessions.firstOrNull { it.id == id } }
+                if (previous != null) load(previous)
+                status = AgentStatus.Ready
+                ready()
+                if (engine.extras) companionTask()
+            } catch (e: RpcException) {
+                if (!signedOut) throw e
+                // The process is fine; signing in is what is missing.
+                status = AgentStatus.Ready
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -269,7 +329,8 @@ class AgentController(
         private set
 
     init {
-        tools.onReport = { report ->
+        fleet += this
+        if (engine.extras) tools.onReport = { report ->
             scope.launch {
                 if ("models" in report) models = report.objects("models").mapNotNull(ModelInfo::parse).associateBy { it.id }
                 val about = report.string("session")?.let(tasks::get)?.transcript
@@ -285,9 +346,7 @@ class AgentController(
 
     private fun launchProcess(): Connection {
         val approval = settings.approval.value
-        val command = listOf(environment.binary(engine.binary).path) + engine.arguments +
-            listOf("--approval-mode", if (approval == Settings.Approval.All) "yolo" else "write", "--config", environment.writePolicy(approval).path, "-e", environment.writeExtension().path)
-        val process = environment.process(command, project, settings.variables.value + mapOf("OMP_MOBILE_URL" to tools.reportUrl, "OMP_MOBILE_TOKEN" to tools.token)).start()
+        val process = environment.process(engine.command(approval), project, settings.variables.value + engine.variables()).start()
         val stderr = ArrayDeque<String>()
         Thread({
             try {
@@ -301,12 +360,12 @@ class AgentController(
                 // Closed with the process.
             }
         }, "agent-stderr").apply { isDaemon = true }.start()
-        return Connection(process, stderr)
+        return Connection(process, stderr, engine.toolKind(approval))
     }
 
     private fun onExit(ended: Connection) {
         if (connection !== ended) return
-        fail(IOException(say("fail.ended")))
+        fail(IOException(say("fail.ended", "name" to engine.id)))
     }
 
     private fun fail(cause: Exception) {
@@ -314,12 +373,12 @@ class AgentController(
         connection = null
         settle()
         old?.process?.destroy()
-        KeepAliveService.stop(context)
+        keepAlive()
         val log = old?.stderr?.let { synchronized(it) { it.joinToString("\n") } }.orEmpty()
         status = AgentStatus.Failed(listOf(cause.message.orEmpty(), log).filter { it.isNotBlank() }.joinToString("\n\n"))
     }
 
-    private fun task(id: String, cwd: String) = tasks.getOrPut(id) { AgentTask(id, cwd, companion = cwd == companionHome.path) }
+    private fun task(id: String, cwd: String) = tasks.getOrPut(id) { AgentTask(id, cwd, companion = engine.extras && cwd == companionHome.path) }
 
     /** The process is gone, and its conversations with it. The one on screen stays readable. */
     private fun settle() {
@@ -328,15 +387,10 @@ class AgentController(
         fresh = null
     }
 
-    /** Where the next conversation starts. */
-    fun chooseProject(directory: File) {
-        project = directory
-        settings.project = directory.path
-    }
+    fun chooseProject(directory: File) = projectChoice.choose(directory)
 
     fun openSession(info: SessionInfo) = act {
-        project = File(info.cwd)
-        settings.project = info.cwd
+        chooseProject(File(info.cwd))
         load(info)
     }
 
@@ -353,8 +407,8 @@ class AgentController(
         val old = fresh
         if (old != null && old.cwd == project.path) return old
         // An unused one outlives the process that made it, so it is taken up again instead of piling up.
-        val next = settings.freshSession?.takeIf { old == null }?.let { reopen(it) } ?: create()
-        settings.freshSession = next.id
+        val next = settings.freshSession(engine.id)?.takeIf { old == null }?.let { reopen(it) } ?: create()
+        settings.setFreshSession(engine.id, next.id)
         fresh = next
         // Closing an empty conversation also removes it from omp's list.
         if (old != null) discard(old.id)
@@ -391,7 +445,7 @@ class AgentController(
             throw e
         }
         fresh = null
-        settings.freshSession = null
+        settings.setFreshSession(engine.id, null)
         current = next
         send(next, text, images)
     }
@@ -442,7 +496,7 @@ class AgentController(
     }
 
     init {
-        scope.launch {
+        if (engine.extras) scope.launch {
             news.all.collect { all ->
                 val transcript = companion?.transcript ?: return@collect
                 transcript.entries.removeAll { it is Entry.Card && all.none { item -> item.id == it.news.id } }
@@ -501,7 +555,7 @@ class AgentController(
             addJsonObject {
                 put("type", "http")
                 put("name", "phone")
-                put("url", tools.urlFor(if (cwd == companionHome.path) COMPANION else null))
+                put("url", tools.urlFor(if (engine.extras && cwd == companionHome.path) COMPANION else connection?.toolKind))
                 putJsonArray("headers") {
                     addJsonObject { put("name", "Authorization"); put("value", "Bearer ${tools.token}") }
                 }
@@ -563,16 +617,17 @@ class AgentController(
     }
 
     private suspend fun turn(target: AgentTask, text: String, images: List<Attachment>) {
-        markRunning(target, true)
+        if (target.turns++ == 0) markRunning(target, true)
         try {
             val result = request("session/prompt") { message(target.id, text, images) }
-            when (val reason = result.string("stopReason")) {
+            // An earlier prompt's answer says nothing while a later one is still being worked on.
+            if (target.turns == 1) when (val reason = result.string("stopReason")) {
                 "end_turn" -> if (!visible) KeepAliveService.alert(context, say("notification.done"), target.transcript.title ?: AppContext.split(text).text.take(80))
                 "cancelled" -> target.transcript.entries += Entry.Notice(say("conversation.stopped"))
                 else -> target.transcript.entries += Entry.Notice(say("conversation.ended", "reason" to reason.orEmpty()), error = true)
             }
         } finally {
-            if (tasks[target.id] === target) {
+            if (--target.turns == 0 && tasks[target.id] === target) {
                 target.transcript.finishTurn()
                 markRunning(target, false)
             }
@@ -586,9 +641,9 @@ class AgentController(
             target.startedAt = System.currentTimeMillis()
             target.transcript.agents.clear()
         }
-        if (!busy) ScreenService.rest()
+        if (fleet.none { it.busy }) ScreenService.rest()
         if (!busy && stale && connection != null) scope.launch { if (stale && !busy) reload() }
-        if (connection != null) KeepAliveService.update(context, busy)
+        if (connection != null) keepAlive()
     }
 
     private fun JsonObjectBuilder.message(target: String, text: String, images: List<Attachment>) {
@@ -624,8 +679,14 @@ class AgentController(
     }
 
     private suspend fun request(method: String, params: JsonObjectBuilder.() -> Unit): JsonObject {
-        val peer = connection?.peer ?: throw IOException(say("fail.not_running"))
-        return peer.request(method, buildJsonObject(params)) as? JsonObject ?: JsonObject(emptyMap())
+        val peer = connection?.peer ?: throw IOException(say("fail.not_running", "name" to engine.id))
+        return try {
+            peer.request(method, buildJsonObject(params)) as? JsonObject ?: JsonObject(emptyMap())
+        } catch (e: RpcException) {
+            if (engine.extras || e.code != AUTH_REQUIRED) throw e
+            signedOut = true
+            throw RpcException(e.code, say("agy.signed_out"))
+        }
     }
 
     /** Runs a user action; a failure shows in the conversation. */
@@ -662,6 +723,7 @@ class AgentController(
                 kind = when {
                     call?.string("kind") == "delete" -> PermissionPrompt.Kind.Delete
                     input != null && ("command" in input || "code" in input) -> PermissionPrompt.Kind.Command
+                    !engine.extras && call?.string("kind") == "execute" -> PermissionPrompt.Kind.Command
                     else -> PermissionPrompt.Kind.Other
                 },
                 why = input?.string("i") ?: input?.string("_i"),

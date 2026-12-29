@@ -34,7 +34,11 @@ class Tool(
     /** The one kind of conversation it is offered to; every kind when null. */
     val only: String? = null,
     val call: suspend (JsonObject) -> ToolResult,
-)
+) {
+    /** Its result can carry what another app shows. */
+    private val showsScreen get() = name.startsWith("screen_") || name == "app_open"
+    internal fun offeredTo(kind: String) = (only == null || only == kind) && !(kind == McpServer.NO_SCREEN && showsScreen)
+}
 
 internal fun phoneTool(
     name: String, description: String, properties: JsonObjectBuilder.() -> Unit, required: List<String>, only: String? = null, call: suspend (JsonObject) -> ToolResult,
@@ -127,7 +131,7 @@ class McpServer(private val name: String, tools: List<Tool>) {
             "ping" -> JsonObject(emptyMap())
             "tools/list" -> buildJsonObject {
                 putJsonArray("tools") {
-                    tools.values.filter { it.only == null || it.only == kind }.forEach { tool ->
+                    tools.values.filter { it.offeredTo(kind) }.forEach { tool ->
                         addJsonObject {
                             put("name", tool.name)
                             put("description", tool.description)
@@ -137,7 +141,7 @@ class McpServer(private val name: String, tools: List<Tool>) {
                 }
             }
             "tools/call" -> {
-                val tool = tools[params.string("name")]?.takeIf { it.only == null || it.only == kind } ?: return error(id, -32602, "Unknown tool: ${params.string("name")}")
+                val tool = tools[params.string("name")]?.takeIf { it.offeredTo(kind) } ?: return error(id, -32602, "Unknown tool: ${params.string("name")}")
                 call(tool, params.obj("arguments") ?: JsonObject(emptyMap()))
             }
             else -> return error(id, -32601, "Method not found: $method")
@@ -184,9 +188,11 @@ class McpServer(private val name: String, tools: List<Tool>) {
         }
     }
 
-    private companion object {
-        const val MAX_BODY = 4 shl 20
-        const val MAX_LINE = 16 shl 10
-        const val REPORT = "/report"
+    companion object {
+        /** Conversations that must not see other apps. */
+        const val NO_SCREEN = "noscreen"
+        private const val MAX_BODY = 4 shl 20
+        private const val MAX_LINE = 16 shl 10
+        private const val REPORT = "/report"
     }
 }

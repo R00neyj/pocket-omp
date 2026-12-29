@@ -35,7 +35,7 @@ data class Progress(val label: String, val fraction: Float)
 
 /** The Termux-derived userland inside the app's data directory, and the packages in it. */
 class Environment(context: Context) {
-    private val files = File("/data/data/${context.packageName}/files")
+    val files = File("/data/data/${context.packageName}/files")
     val prefix = File(files, "usr")
     val home = File(files, "home")
     val projects = File(home, "projects")

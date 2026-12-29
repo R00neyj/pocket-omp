@@ -472,18 +472,24 @@ private fun Branch(text: String, agent: Boolean, last: Boolean) {
     }
 }
 
+/** Offered beside the folder once a second engine is installed. */
+internal class EngineChoice(val current: String, val choose: (String) -> Unit)
+
+private val ENGINES = listOf("omp" to "omp", "agy" to "agy · Antigravity")
+
 /** The one place to write to omp: the hub and every conversation use it. With [projects], + also chooses the folder. */
 @Composable
 internal fun Composer(
     transcript: Transcript, running: Boolean, draft: String, hint: String, onDraft: (String) -> Unit, onSend: (String, List<Attachment>) -> Unit,
     onStop: () -> Unit, onOption: (ConfigOption, String) -> Unit, typing: FocusRequester = remember { FocusRequester() }, projects: Projects? = null,
-    catalog: Map<String, ModelInfo> = emptyMap(),
+    catalog: Map<String, ModelInfo> = emptyMap(), engines: EngineChoice? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
     var explaining by remember { mutableStateOf(false) }
     var choosingProject by remember { mutableStateOf(false) }
+    var choosingEngine by remember { mutableStateOf(false) }
     var images by remember(if (projects == null) transcript else Unit) { mutableStateOf(emptyList<Attachment>()) }
     var choosing by remember { mutableStateOf(false) }
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -542,9 +548,13 @@ internal fun Composer(
     }
     if (adding && projects != null) PickSheet(t("composer.add"), { adding = false }) {
         item { Choose(t("project.title"), projects.name ?: t("project.none"), null, false) { adding = false; choosingProject = true } }
+        if (engines != null) item { Choose(t("composer.engine"), engines.current, null, false) { adding = false; choosingEngine = true } }
         item { Choose(t("conversation.attach"), null, null, false) { adding = false; pickImage() } }
     }
     if (choosingProject && projects != null) ProjectSheet(projects) { choosingProject = false }
+    if (choosingEngine && engines != null) PickSheet(t("composer.engine"), { choosingEngine = false }) {
+        items(ENGINES) { (id, name) -> Choose(name, null, null, id == engines.current) { engines.choose(id); choosingEngine = false } }
+    }
     if (choosing) OptionSheet(transcript.options, catalog, { choosing = false }, onOption)
 }
 

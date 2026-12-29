@@ -89,7 +89,7 @@ class ScreenService : AccessibilityService() {
     private fun text(key: String, vararg args: Pair<String, Any>) = language.text("screen_control.$key", *args)
     private val stopAction get() = ControlWindow.Action(text("stop")) {
         setControl(false)
-        (application as App).agent.cancelAll()
+        (application as App).agents.forEach { it.cancelAll() }
     }
 
     private fun onTouch() {

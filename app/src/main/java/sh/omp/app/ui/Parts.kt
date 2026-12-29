@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -184,6 +185,8 @@ fun OmpButton(
     modifier: Modifier = Modifier,
     kind: ButtonKind = ButtonKind.Primary,
     enabled: Boolean = true,
+    /** Beside the text, where a picture is read faster than the word (docs/design/components/button.md). */
+    icon: ImageVector? = null,
 ) {
     val c = colors
     val background = when {
@@ -209,7 +212,11 @@ fun OmpButton(
                 .padding(horizontal = space8),
             contentAlignment = Alignment.Center,
         ) {
-            Text(text, style = buttonStyle(kind), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (icon == null) Text(text, style = buttonStyle(kind), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            else Row(horizontalArrangement = Arrangement.spacedBy(space8), verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, Modifier.size(18.dp))
+                Text(text, Modifier.weight(1f, fill = false), style = buttonStyle(kind), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

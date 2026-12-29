@@ -25,7 +25,7 @@ class KeepAliveService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            (application as App).agent.stop()
+            (application as App).agents.forEach { it.stop() }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -47,7 +47,7 @@ class KeepAliveService : Service() {
             this, 1, Intent(this, KeepAliveService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL_STATUS)
-            .setSmallIcon(R.drawable.ic_pi)
+            .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(if (busy) say("notification.busy") else say("notification.idle"))
             .setContentIntent(openApp(this))
             .setOngoing(true)
@@ -78,7 +78,7 @@ class KeepAliveService : Service() {
             context.getSystemService(NotificationManager::class.java).notify(
                 ID_ALERT,
                 Notification.Builder(context, CHANNEL_ALERT)
-                    .setSmallIcon(R.drawable.ic_pi)
+                    .setSmallIcon(R.drawable.ic_notify)
                     .setContentTitle(title)
                     .setContentText(text)
                     .setContentIntent(openApp(context))

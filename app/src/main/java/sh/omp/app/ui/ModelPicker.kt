@@ -73,7 +73,7 @@ internal fun ModelPicker(
     var query by remember { mutableStateOf("") }
     val opened = remember { model }
     val sorted = remember(choices, catalog) { newestFirst(choices, catalog, opened) }
-    val providers = remember(sorted) { sorted.map { it.value.substringBefore('/') }.distinct().size }
+    val providers = remember(sorted) { sorted.map { it.value.substringBefore('/', "") }.distinct().size }
     val scored = remember(choices, catalog) { choices.mapNotNull { catalog[it.value] }.filter { it.score != null && it.price != null } }
     ModalBottomSheet(
         onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -86,7 +86,7 @@ internal fun ModelPicker(
             if (automatic != null && query.isBlank()) item(key = "/auto") { Choose(automatic, null, null, model == null) { onModel(null) } }
             if (choices.isEmpty()) item { Text(t("models.connect_first"), Modifier.padding(space12), style = Type.caption, color = colors.ink3) }
             // The order does not change while choosing.
-            sorted.matching(query).groupBy { it.value.substringBefore('/') }.forEach { (provider, models) ->
+            sorted.matching(query).groupBy { it.value.substringBefore('/', "") }.forEach { (provider, models) ->
                 if (providers > 1) item(key = "/$provider") {
                     Text(providerName(provider), Modifier.padding(start = space12, top = space12, bottom = space4).semantics { heading() }, style = Type.captionStrong, color = colors.ink3)
                 }

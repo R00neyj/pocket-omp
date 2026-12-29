@@ -58,8 +58,8 @@ class SettingsValues(
 )
 
 @Composable
-fun SettingsScreen(app: App, onBack: () -> Unit) {
-    var sub by rememberSaveable { mutableStateOf(Sub.List) }
+fun SettingsScreen(app: App, ai: Boolean = false, onBack: () -> Unit) {
+    var sub by rememberSaveable { mutableStateOf(if (ai) Sub.Ai else Sub.List) }
     val scroll = rememberScrollState()
     val notices = remember { Notices() }
     val models = remember { ModelSettings(app, notices) }
@@ -103,7 +103,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             Sub.Commands -> SettingsPage(t("settings.commands"), toList) {
                 ApprovalChoices(approval) {
                     app.settings.setApproval(it)
-                    app.agent.reload()
+                    app.agents.forEach { agent -> agent.reload() }
                 }
             }
             Sub.Screen -> SettingsPage(t("settings.screen"), toList) { ScreenSettings(app) }
