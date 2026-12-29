@@ -41,8 +41,9 @@ figcaption { padding: 0 0 12px; font-weight: 600; }
 .title small { font-family: var(--mono); font-size: 12px; }
 .title b { font-weight: 600; letter-spacing: -.02em; }
 .control .title small { font: 400 13px/1.5 var(--sans); }
-.field { position: absolute; left: 0; top: 0; width: 360px; height: 174px; image-rendering: pixelated; }
-.field ~ .scroll { padding-top: 92px; }
+.field { position: absolute; left: 0; top: -36px; width: 360px; height: 174px; image-rendering: pixelated; }
+.home .top { margin: 0 -16px 92px; }
+#home .status { z-index: 1; background: var(--pane); }
 .icon { width: 44px; height: 44px; display: grid; place-items: center; flex: none; border-radius: 3px; }
 .scroll { position: relative; flex: 1; overflow-y: auto; padding: 4px 16px 24px; scrollbar-width: none; }
 .row { display: flex; align-items: center; gap: 8px; }
@@ -78,21 +79,31 @@ figcaption { padding: 0 0 12px; font-weight: 600; }
 .composer { position: relative; margin: 0 10px 18px; padding: 14px 8px 8px 16px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line2); }
 .composer p { color: var(--ink3); padding-bottom: 10px; }
 .composer .row { gap: 6px; margin-left: -6px; }
-.talkbar .row { gap: 0; margin-left: -12px; }
+.talkbar .row { margin-left: -12px; }
 .chip { min-height: 32px; padding: 0 10px; border-radius: 3px; border: 1px solid var(--line2); font: 400 12px var(--mono); white-space: nowrap; }
 .send { margin-left: auto; width: 44px; height: 44px; border-radius: 3px; background: var(--ink); color: var(--pane); display: grid; place-items: center; flex: none; box-shadow: inset 0 -3px 0 #80808080; }
 
 .talk { display: grid; gap: 16px; align-content: start; padding-top: 16px; }
 .me { justify-self: end; max-width: 284px; padding: 10px 14px; border-radius: 10px 10px 2px 10px; background: var(--raised); }
 :root[data-theme="light"] .me { background: var(--wall); }
-.steps { list-style: none; padding: 0; font-size: 14px; }
-.steps li { position: relative; padding: 0 0 14px 22px; }
-.steps li::before { content: ""; position: absolute; left: 0; top: 7px; width: 7px; height: 7px; background: var(--ink3); }
-.steps li:not(:last-child)::after { content: ""; position: absolute; left: 3px; top: 18px; bottom: -3px; width: 1px; background: var(--line2); }
-.steps li:last-child { padding-bottom: 0; }
-.steps .wait { color: var(--omp); font-weight: 600; }
-.steps .wait::before { background: var(--ompfill); }
+.worked { padding: 0; display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--ink3); min-height: 24px; text-align: left; }
+.steps { list-style: none; padding: 0; display: grid; gap: 12px; font-size: 14px; }
+.steps li { display: grid; grid-template-columns: 20px 1fr; gap: 10px; color: var(--ink2); }
+.steps svg { width: 18px; height: 18px; margin-top: 2px; color: var(--ink3); }
+.steps b { font-weight: 600; color: var(--ink); }
+.steps small { float: right; }
+.steps .wait, .steps .wait b, .steps .wait svg { color: var(--omp); }
 .steps pre { margin-top: 6px; padding: 10px 12px; border-radius: 2px; border: 1px solid var(--line); background: var(--wall); }
+.cmd { color: var(--add); } .flag { color: var(--run); }
+.steer { min-height: 44px; padding: 10px 2px 0; color: var(--ink3); border-top: 1px solid var(--line); }
+
+/* 입력창 윗선이 대화 용량 게이지다 */
+.live { display: flex; justify-content: space-between; padding: 0 20px 26px; font-size: 13px; color: var(--ink3); }
+.todo { display: flex; align-items: center; gap: 6px; }
+.todo svg { width: 16px; height: 16px; color: var(--add); stroke-width: 3; } .todo .rest { color: var(--line2); }
+.gauge { position: absolute; left: 14px; right: 14px; top: -1px; height: 1px; font: 400 11px/1 var(--mono); color: var(--ink3); }
+.gauge i { position: absolute; left: 0; top: 0; width: 42%; height: 2px; background: var(--ink2); }
+.gauge span { position: absolute; bottom: 6px; left: 42%; transform: translateX(-100%); } .gauge span:last-child { left: 100%; }
 del { color: var(--red); text-decoration: none; } ins { color: var(--add); text-decoration: none; }
 .sheet { border-top: 1px solid var(--ompfill); padding: 18px 16px 26px; display: grid; gap: 10px; background: var(--pane); }
 .sheet pre { background: var(--wall); border: 1px solid var(--line2); padding: 14px; border-radius: 2px; font-size: 14px; }

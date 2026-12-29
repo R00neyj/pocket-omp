@@ -18,9 +18,7 @@
 <figure id="home">
 <figcaption>1. 작업 목록</figcaption>
 <div class="phone"><div class="status"><span>9:41</span><span>5G&ensp;82%</span></div>
-  <canvas class="field" width="120" height="58" aria-hidden="true"></canvas>
-  <div class="top"><h2><span class="pi">π</span> 작업</h2><button class="icon" aria-label="설정"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></button></div>
-  <div class="scroll">
+  <div class="scroll home"><canvas class="field" width="120" height="58" aria-hidden="true"></canvas><div class="top"><h2><span class="pi">π</span> 작업</h2><button class="icon" aria-label="설정"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></button></div>
     <section class="needs">
       <p class="tag">확인이 필요합니다</p>
       <h3>결제 모듈 배포</h3>
@@ -51,25 +49,29 @@
   <div class="top"><button class="icon" aria-label="뒤로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><div class="title"><h2>결제 모듈 배포</h2><small>my-app</small></div><button class="icon" aria-label="더 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="2.6"/></svg></button></div>
   <div class="scroll talk">
     <p class="me">환불 금액이 음수로 나오는 문제를 고치고 배포해 줘</p>
+    <button class="worked"><span>42초 동안 작업</span><span class="trace" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>
     <p>환불할 때 할인 금액을 두 번 빼고 있었습니다. 한 번만 빼도록 고쳤습니다.</p>
-    <ol class="steps">
-      <li>refund.ts 읽기</li>
-      <li>refund.ts 수정<pre><del>- total - discount - discount</del>
-<ins>+ total - discount</ins></pre></li>
-      <li>테스트 24개 통과</li>
-      <li class="wait">배포 명령 승인 대기</li>
-    </ol>
+    <ul class="steps">
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l1-4L16 5l3 3L9 18zM14 7l3 3"/></svg><span><b>수정</b> refund.ts <ins>+1</ins> <del>-1</del><pre><del>- total - discount - discount</del>
+<ins>+ total - discount</ins></pre></span></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM7.500 9.500l2.500 2.500-2.500 2.500M12.500 15h4"/></svg><span><b>실행</b> npm test<small>24개 통과</small></span></li>
+      <li class="wait"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM7.500 9.500l2.500 2.500-2.500 2.500M12.500 15h4"/></svg><span><b>실행</b> 변경한 결제 모듈 배포</span></li>
+    </ul>
   </div>
   <div class="sheet">
-    <h3>이 명령을 실행할까요?</h3>
-    <pre>npm run deploy -- --prod</pre>
+    <h3>변경한 결제 모듈 배포</h3>
+    <pre><span class="cmd">npm</span> run deploy <span class="flag">-- --prod</span></pre>
     <small>~/projects/my-app에서 실행합니다.</small>
     <button class="button wide" data-next="talk">한 번 허용</button>
     <div class="pair"><button class="button quiet" data-next="talk">이 작업에서 항상 허용</button><button class="button quiet" data-next="talk">거부</button></div>
+    <div class="steer">거부하고 다르게 지시하기</div>
   </div>
-  <div class="composer talkbar">
-    <p>추가로 지시할 내용을 적어 주세요</p>
-    <div class="row"><button class="icon" aria-label="이미지 첨부"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="icon" aria-label="파일"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg></button><button class="icon" aria-label="폰 화면"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg></button><button class="icon" aria-label="웹 미리보기"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></button><button class="chip">Opus 5.6</button><button class="send" aria-label="보내기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div>
+  <div class="talkbar">
+    <div class="live"><span><b class="pi">π</b> 6초 · 배포하고 있습니다</span><span class="todo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" class="rest"/><circle cx="12" cy="12" r="8" pathLength="5" stroke-dasharray="4 5" transform="rotate(-90 12 12)"/></svg>할 일 4/5</span></div>
+    <div class="composer"><div class="gauge" aria-label="대화 용량 42% 사용"><i></i><span>42%</span><span>200K</span></div>
+      <p>추가로 지시할 내용을 적어 주세요</p>
+      <div class="row"><button class="icon" aria-label="파일, 폰 화면, 웹, 이미지 추가"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="chip">Opus 5.6</button><button class="chip">medium</button><button class="send stopper" aria-label="중지"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8v8H8z" fill="currentColor"/></svg></button></div>
+    </div>
   </div>
 </div>
 </figure>
@@ -105,13 +107,15 @@ const draw = () => {
   for (let y = 0; y < 58; y++) for (let x = 0; x < 120; x++) {
     const edge = 42 + (x - 78) ** 2 / 260, d = edge - y, r = random();
     if (d >= 0 && d < 1.6) { g.fillStyle = color("--run"); if (r < .85) g.fillRect(x, y, 1, 1); }
-    else if (d > 0 && r < .8 * Math.exp(-d / 13) * Math.min(1, Math.max(0, y - 24) / 8)) { g.fillStyle = color("--ompfill"); g.globalAlpha = .35 + random() * .65; g.fillRect(x, y, 1, 1); g.globalAlpha = 1; }
+    else if (d > 0 && r < .8 * Math.exp(-d / 13) * Math.min(1, Math.max(0, y - 28) / 8)) { g.fillStyle = color("--ompfill"); g.globalAlpha = .35 + random() * .65; g.fillRect(x, y, 1, 1); g.globalAlpha = 1; }
     else if (d < 0 && r < .16 * Math.exp(d / 5)) { g.fillStyle = color("--ink"); g.fillRect(x, y, 1, 1); }
   }
 };
 draw();
 theme.addEventListener("click", draw);
 const task = document.querySelector("#task .phone");
+const talk = task.querySelector(".talk");
+talk.scrollTop = talk.scrollHeight; // 앱처럼 최근 내용이 보이게
 task.querySelectorAll("[data-next]").forEach(b => b.onclick = () => task.dataset.state = "talk");
 </script>
 </body>
