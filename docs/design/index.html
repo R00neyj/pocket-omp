@@ -11,13 +11,13 @@
 <body>
 <header class="board">
   <h1>omp 모바일 핵심 화면</h1>
-  <div><button class="button quiet" id="language" type="button" lang="en">English</button><button class="button quiet" id="theme" type="button">밝은 화면으로 보기</button></div>
+  <div><button class="button quiet" id="replay" type="button">시작 화면 보기</button><button class="button quiet" id="language" type="button" lang="en">English</button><button class="button quiet" id="theme" type="button">밝은 화면으로 보기</button></div>
 </header>
 <main>
 
 <figure id="home">
 <figcaption>1. 에이전트 허브 (첫 화면)</figcaption>
-<div class="phone"><div class="status"><span>9:41</span><span>82%</span></div>
+<div class="phone"><canvas class="intro" aria-hidden="true" hidden></canvas><div class="status"><span>9:41</span><span>82%</span></div>
   <div class="scroll">
     <canvas class="planet hero" data-state="wait" aria-hidden="true"></canvas>
     <div class="greeting"><h2 id="hello">확인할 작업이 1개 있어요</h2><button class="icon" aria-label="설정"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></button></div>
@@ -27,7 +27,7 @@
       <code>npm run deploy -- --prod</code>
       <div class="pair"><a class="button quiet" href="#task">내용 보기</a><button class="button" id="allow">이번만 허용</button></div>
     </section>
-    <a class="card brief" href="#omp"><canvas class="planet mini" data-state="run" aria-hidden="true"></canvas><span><b>omp</b><small>밤사이 확인할 일이 2개 생겼어요.</small></span><small>오전 8:00</small></a>
+    <a class="card brief" href="#omp"><canvas class="planet mini" data-state="run" aria-hidden="true"></canvas><span><b>omp <em>Agent</em></b><small>밤사이 확인할 일이 2개 생겼어요.</small></span><small>오전 8:00</small></a>
     <h4>진행 중</h4>
     <div class="card list" id="doing">
       <a class="task" href="#task"><span class="line"><b>로그인 버그 수정</b><small>4분</small></span><span class="now run">테스트하고 있어요</span><span class="trace" aria-label="할 일 6개 가운데 3개 끝남"><i></i><i></i><i></i><i class="run"></i><i class="todo"></i><i class="todo"></i><small>3/6</small></span></a>
@@ -38,6 +38,7 @@
       <a class="task" href="#task"><span class="line"><b>README 정리</b><small>오전 8:12</small></span><span class="now ">파일 2개를 바꿨어요</span></a>
       <a class="task" href="#task"><span class="line"><b>이미지 용량 줄이기</b><small>어제</small></span><span class="now ">파일 14개를 바꿨어요</span></a>
     </div>
+    <footer class="credit"><p>Stencil이 만든 omp로 움직여요</p><div class="pair"><a class="button quiet" href="https://omp.sh" target="_blank" rel="noopener"><span>omp.sh <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16L16 8M9 8h7v7"/></svg></span></a><a class="button quiet" href="https://stencil.so" target="_blank" rel="noopener"><span>stencil.so <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16L16 8M9 8h7v7"/></svg></span></a></div></footer>
   </div>
   <div class="bottom"><div class="composer"><button class="icon" aria-label="추가"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><span>새 작업 맡기기</span><button class="icon send" aria-label="보내기" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div></div>
 </div>
@@ -72,8 +73,8 @@
   </div>
   <div class="bottom talkbar">
     <div class="live"><canvas class="planet mini" data-state="run" aria-hidden="true"></canvas><span>배포하고 있어요</span><small>1분 12초 · 할 일 4/5</small></div>
-    <ul class="branches"><li><span>서버 상태 확인</span><small>24초</small></li><li><span>환불 기록 찾기</span><small>8초 · 60%</small></li></ul>
-    <div class="composer rich"><span>더 시킬 일 적기</span><div class="tools"><button class="icon" aria-label="추가"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="meta" aria-label="모델과 추론 강도 바꾸기"><b>Opus 5.6</b><span>낮음</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button><button class="meta usage" aria-label="사용량 보기">42% · $1.84</button><button class="icon solid" aria-label="멈추기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8v8H8z" fill="currentColor"/></svg></button></div></div>
+    <ul class="branches"><li><b>Agent</b><span>서버 상태 확인</span><small>24초</small></li><li><b>Agent</b><span>환불 기록 찾기</span><small>8초 · 60%</small></li></ul>
+    <div class="composer rich"><div class="gauge" style="--used: 42%" role="img" aria-label="대화 용량 42% 사용, 전체 1M"><i></i><small>42%</small><small>1M</small></div><span>더 시킬 일 적기</span><div class="tools"><button class="icon" aria-label="추가"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="meta" aria-label="모델과 추론 강도 바꾸기"><b>Opus 5.6</b><span>낮음</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button><button class="meta usage" aria-label="사용량 보기">$1.84</button><button class="icon solid" aria-label="멈추기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8v8H8z" fill="currentColor"/></svg></button></div></div>
   </div>
 </div>
 </figure>
@@ -104,7 +105,7 @@
     <p class="them">배포를 4시로 옮겼어요. 테스트는 지금 고치고 있어요.</p>
     <div class="card list"><a class="find" href="#omp"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/></svg><span><b>아침 소식</b><small>매일 오전 8:00에 알려 드려요</small></span><small>바꾸기</small></a></div>
   </div>
-  <div class="bottom"><div class="composer rich"><span>omp에게 말하기</span><div class="tools"><button class="icon" aria-label="추가"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="meta" aria-label="모델과 추론 강도 바꾸기"><b>Opus 5.6</b><span>낮음</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button><button class="meta usage" aria-label="사용량 보기">18% · $0.62</button><button class="icon send" aria-label="보내기" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div></div></div>
+  <div class="bottom"><div class="composer rich"><div class="gauge" style="--used: 18%" role="img" aria-label="대화 용량 18% 사용, 전체 1M"><i></i><small>18%</small><small>1M</small></div><span>omp에게 말하기</span><div class="tools"><button class="icon" aria-label="추가"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="meta" aria-label="모델과 추론 강도 바꾸기"><b>Opus 5.6</b><span>낮음</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button><button class="meta usage" aria-label="사용량 보기">$0.62</button><button class="icon send" aria-label="보내기" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div></div></div>
   <div class="scrim" hidden></div>
   <div class="sheet over" role="dialog" aria-modal="true" aria-label="활동" hidden>
     <h3>omp가 하는 일</h3>
@@ -120,6 +121,11 @@
 </figure>
 
 </main>
+<section class="states">
+  <h2>켜면 로고가 행성이 돼요</h2>
+  <p>omp를 켤 때 나오는 로고가 첫 화면의 행성으로 이어져요. 행성의 색은 지금 상태를 따라요.</p>
+  <div class="frames"><figure><canvas data-intro="0.17" aria-hidden="true"></canvas><figcaption>별 사이에서 로고가 모여요</figcaption></figure><figure><canvas data-intro="0.45" aria-hidden="true"></canvas><figcaption>빛이 로고를 지나가요</figcaption></figure><figure><canvas data-intro="0.76" aria-hidden="true"></canvas><figcaption>로고가 점으로 흩어져요</figcaption></figure><figure><canvas data-intro="0.9" aria-hidden="true"></canvas><figcaption>점이 모여 행성이 돼요</figcaption></figure></div>
+</section>
 <section class="states">
   <h2>행성은 omp의 상태를 보여줘요</h2>
   <p>첫 화면에는 크게, 대화와 화면 조작 창에는 작게 나와요. 색의 뜻은 어디서나 같아요.</p>
@@ -225,6 +231,82 @@ const planets = [...document.querySelectorAll(".planet")].map(canvas => canvas.p
 const drawAll = () => planets.forEach(p => p.draw());
 const change = (canvas, state) => canvas.planet.set(state);
 drawAll();
+// 시작 화면: screens/launch.md. omp 터미널의 로고와 색을 쓰고, 마지막 장면은 허브의 행성과 칸 하나까지 같다.
+const LOGO = ["████████████", "   ██  ██   ", "   ██  ██   ", "   ▒▒  ██   ", "       ██   "];
+const STOPS = { dark: [[248, 79, 204], [147, 98, 244], [0, 219, 228]], light: [[205, 26, 165], [91, 69, 224], [0, 109, 118]] };
+const clamp = v => Math.min(1, Math.max(0, v)), smooth = v => v * v * (3 - 2 * v);
+const BLOCK = 6, LOGO_W = 12 * BLOCK, LOGO_H = 10 * BLOCK;
+const logoCells = [];
+for (let y = 0; y < LOGO_H; y++) for (let x = 0; x < LOGO_W; x++) {
+  const mark = LOGO[Math.floor(y / BLOCK / 2)][Math.floor(x / BLOCK)];
+  if (mark === "█" || mark === "▒" && hash(x, y, 20) < .5) logoCells.push([x, y]);
+}
+// p는 0에서 1까지의 진행, ms는 별과 성운의 시계
+function drawIntro(canvas, planet, p, ms) {
+  planet.draw();
+  const w = planet.canvas.width, top = planet.canvas.height, h = 416, light = root.dataset.theme === "light";
+  const mode = PALETTE[light ? "light" : "dark"], stops = STOPS[light ? "light" : "dark"], ground = rgb(mode.ground), dust = rgb(mode.dust), cloud = mode.idle.map(rgb);
+  const end = planet.canvas.getContext("2d").getImageData(0, 0, w, top).data, lit = [];
+  for (let i = 0; i < w * top; i++) if (end[i * 4] !== ground[0] || end[i * 4 + 1] !== ground[1] || end[i * 4 + 2] !== ground[2]) lit.push(i);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  const g = canvas.getContext("2d"), image = g.createImageData(w, h);
+  const put = (x, y, r, gr, b, a = 255) => { if (x < 0 || y < 0 || x >= w || y >= h) return; const i = (y * w + x) * 4; image.data[i] = r; image.data[i + 1] = gr; image.data[i + 2] = b; image.data[i + 3] = a; };
+  const fly = clamp((p - .56) / .4), left = Math.round((w - LOGO_W) / 2), logoTop = Math.round((h - LOGO_H) / 2);
+  const mist = clamp((p - .08) / .3) * clamp(1 - fly * 1.6), formed = clamp((fly - .35) / .65), drift = ms / 4000;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let c = ground, a = p > .8 && y >= top ? 0 : 255;
+    if (hash(x, y, 11) < .005 && hash(x, y, 15) > fly * 1.3) {
+      const period = 900 + hash(x, y, 12) * 1800;
+      if ((ms + hash(x, y, 13) * period) % period < period * .7) { c = hash(x, y, 14) < .4 ? dust : cloud[2]; a = 255; }
+    }
+    if (mist && y > logoTop + LOGO_H + 8) {
+      const u = x / w, near = clamp((y - logoTop - LOGO_H - 8) / 40), v = (y - logoTop - LOGO_H) / (h - logoTop - LOGO_H) + fly * .6;
+      const wave = Math.sin(u * 9 + drift) * Math.cos(v * 7 - drift * .7) + Math.sin((u + v) * 5 - drift * 1.3) * .6 + Math.cos(u * 3 - v * 11 + drift * .5) * .4;
+      const level = ((wave + .6) / 2.2 - .4) * mist * near * .8;
+      if (level > hash(x, y, 16)) { c = cloud[level * .5 > hash(x, y, 17) ? 2 : 1]; a = 255; }
+    }
+    put(x, y, c[0], c[1], c[2], a);
+    if (y < top && formed > hash(x, y, 18)) { const i = (y * w + x) * 4; put(x, y, end[i], end[i + 1], end[i + 2]); }
+  }
+  const turn = clamp(p / .56), spin = (1 - turn) ** 3 * 2.5, shine = turn * 3 % 1, strength = (1 - turn) ** .8;
+  logoCells.forEach(([x, y], n) => {
+    const diagonal = (x / LOGO_W + y / LOGO_H) / 2, near = clamp(p / .3 * 1.5 - diagonal * .5);
+    if (near <= hash(x, y, 21) * .8 && near < 1) return;
+    const away = (1 - near) ** 2 * 70, f = smooth(clamp(fly * 1.45 - hash(x, y, 22) * .45));
+    const target = lit[Math.floor(hash(n, 0, 23) * lit.length)], tx = target % w, ty = Math.floor(target / w), sway = Math.sin(Math.PI * f) * (hash(x, y, 24) - .5) * 40;
+    const sx = left + x + (hash(x, y, 25) - .5) * away, sy = logoTop + y + (hash(x, y, 26) - .5) * away;
+    const px = Math.round(sx + (tx - sx) * f + sway), py = Math.round(sy + (ty - sy) * f);
+    if (f > .8) return put(px, py, end[target * 4], end[target * 4 + 1], end[target * 4 + 2]);
+    // 색은 여덟 단계로 나누고 칸마다 섞는다.
+    const t = Math.min(7, Math.floor((diagonal + spin) % 1 * 7 + hash(x, y, 27))) / 7 * 2, i = Math.min(1, Math.floor(t)), k = t - i;
+    const glow = clamp(1 - Math.abs(diagonal - shine) / .18) * strength > hash(x, y, 28);
+    const c = glow ? dust : [0, 1, 2].map(j => stops[i][j] + (stops[i + 1][j] - stops[i][j]) * k);
+    put(px, py, c[0], c[1], c[2]);
+  });
+  g.putImageData(image, 0, 0);
+}
+const home = document.querySelector("#home .phone"), intro = home.querySelector(".intro"), homePlanet = home.querySelector(".hero").planet;
+let playing = 0;
+function play(from = 0) {
+  cancelAnimationFrame(playing);
+  if (still.matches) return;
+  const start = performance.now(), length = 2600 * (1 - from);
+  let drawn = -1;
+  intro.hidden = false;
+  home.classList.add("arriving");
+  const tick = now => {
+    const ms = now - start, p = Math.min(1, from + ms / 2600);
+    if (Math.floor(ms / 33) !== drawn) { drawn = Math.floor(ms / 33); drawIntro(intro, homePlanet, p, ms); }
+    if (p > .8) home.classList.remove("arriving");
+    if (ms < length) playing = requestAnimationFrame(tick); else intro.hidden = true;
+  };
+  playing = requestAnimationFrame(tick);
+}
+const drawFrames = () => document.querySelectorAll("[data-intro]").forEach(c => drawIntro(c, homePlanet, +c.dataset.intro, 1200));
+intro.onclick = () => { cancelAnimationFrame(playing); intro.hidden = true; home.classList.remove("arriving"); };
+document.getElementById("replay").onclick = () => { home.scrollIntoView({ block: "nearest" }); play(); };
+drawFrames();
+play();
 // 평소에는 1초에 8번, 색이 번질 때만 24번 그린다. 끊기는 느낌이 픽셀 그림과 맞는다.
 let last = performance.now(), ticks = 0;
 setInterval(() => {
@@ -241,6 +323,7 @@ theme.onclick = () => {
   root.dataset.theme = light ? "light" : "dark";
   theme.textContent = light ? "어두운 화면으로 보기" : "밝은 화면으로 보기";
   drawAll();
+  drawFrames();
 };
 document.querySelectorAll(".tile .hero").forEach(canvas => canvas.onclick = () => {
   const order = ["idle", "run", "wait"], state = order[(order.indexOf(canvas.dataset.state) + 1) % 3];
@@ -312,7 +395,7 @@ document.getElementById("allow").onclick = async () => {
 };
 
 // 영어로 바꿔도 칸이 버티는지 보기 위한 번역. 앱의 방식은 foundations/i18n.md에 있다.
-const EN = {"omp 모바일 핵심 화면": "omp mobile core screens", "1. 에이전트 허브 (첫 화면)": "1. Agent hub (home)", "2. 작업 대화와 승인": "2. Task and approval", "3. 화면 조작 중": "3. Controlling the screen", "4. omp와 대화 (먼저 챙겨 주는 비서)": "4. Chat with omp (it reaches out first)", "확인할 작업이 1개 있어요": "1 task needs you", "명령을 실행해도 될까요?": "OK to run this command?", "결제 모듈 배포": "Deploy payment module", "내용 보기": "View details", "이번만 허용": "Allow once", "진행 중": "In progress", "로그인 버그 수정": "Fix login bug", "4분": "4 min", "테스트하고 있어요": "Running tests", "알림 설정 정리": "Clean up notifications", "1분": "1 min", "설정 앱에서 알림을 끄고 있어요": "Turning off alerts in Settings", "완료": "Done", "README 정리": "Tidy up README", "오전 8:12": "8:12 AM", "파일 2개를 바꿨어요": "Changed 2 files", "이미지 용량 줄이기": "Shrink images", "어제": "Yesterday", "파일 14개를 바꿨어요": "Changed 14 files", "새 작업 맡기기": "Give omp a new task", "환불 금액이 음수로 나오는 문제를 고치고 배포해 줘": "Refunds come out negative. Fix it and deploy", "42초 동안 작업했어요": "Worked for 42 seconds", "환불할 때 할인 금액을 두 번 빼고 있었어요. 한 번만 빼도록 고쳤어요.": "Refunds subtracted the discount twice. Now it’s subtracted once.", "refund.ts 수정": "Edit refund.ts", "테스트 실행": "Run tests", "24개 통과": "24 passed", "이 명령을 실행할까요?": "Run this command?", "변경한 결제 모듈 배포": "Deploy the updated payment module", "허용 안 함": "Don’t allow", "이 작업 동안 허용": "Allow for this task", "다른 방법으로 시키기": "Tell omp what to do instead", "배포하고 있어요 · 6초": "Deploying · 6 sec", "할 일 4/5": "To-do 4/5", "더 시킬 일 적기": "Add instructions", "알림": "Notifications", "메신저": "Messenger", "쇼핑": "Shopping", "뉴스": "News", "게임": "Games", "캘린더": "Calendar", "날씨": "Weather", "'쇼핑' 알림을 끄고 있어요": "Turning off Shopping alerts", "omp가 대신 누르고 있어요": "omp is tapping for you", "멈추기": "Stop", "하는 일 1개 · 예정 3개": "1 active · 3 scheduled", "오늘 오전 8:00": "Today 8:00 AM", "밤사이 확인할 일이 2개 생겼어요.": "Two things came up overnight.", "my-app 테스트가 실패해요": "my-app tests are failing", "어제 올린 라이브러리와 맞지 않아요": "Not compatible with yesterday’s library update", "배포와 회의 시간이 겹쳐요": "Deploy overlaps a meeting", "둘 다 오후 2시예요. 배포는 4시에 할 수 있어요": "Both are at 2 PM. The deploy can move to 4", "나중에": "Later", "둘 다 맡기기": "Handle both", "둘 다 해 줘. 매일 아침 이렇게 알려 주고": "Do both. And tell me like this every morning", "배포를 4시로 옮겼어요. 테스트는 지금 고치고 있어요.": "Moved the deploy to 4. I’m fixing the tests now.", "아침 소식": "Morning update", "매일 오전 8:00에 알려 드려요": "Every day at 8:00 AM", "바꾸기": "Change", "omp에게 말하기": "Message omp", "행성은 omp의 상태를 보여줘요": "The planet shows how omp is doing", "첫 화면에는 크게, 대화와 화면 조작 창에는 작게 나와요. 색의 뜻은 어디서나 같아요.": "Large on the hub, small in chats and screen control. Colors mean the same everywhere.", "쉬고 있어요": "Resting", "회색. 맡긴 작업이 없어요": "Gray. No tasks right now", "작업하고 있어요": "Working", "청록색. 지금 확인할 일은 없어요": "Teal. Nothing needs you", "기다리고 있어요": "Waiting", "자홍색. 확인해야 이어서 할 수 있어요": "Magenta. Needs you to continue", "밝은 화면으로 보기": "Light", "어두운 화면으로 보기": "Dark", "omp가 하는 일": "What omp is doing", "my-app 테스트 고치기": "Fixing my-app tests", "2분째 하고 있어요": "Working for 2 min", "오늘 오후 4:00": "Today 4:00 PM", "매일 오전 8:00": "Every day 8:00 AM", "백업 확인": "Check backups", "매주 월요일 오전 9:00": "Mondays 9:00 AM", "닫기": "Close", "주문을 저장할 때 이미 할인된 금액을": "Orders already store the discounted amount in", "에 넣는데, 환불 함수가 같은 할인을 다시 빼서 금액이 음수가 됐어요. 할인이 결제 금액의 절반을 넘는 주문에서만 생기던 문제예요.": ", but the refund function subtracted the same discount again and went below zero. It only hit orders discounted by more than half.", "환불 계산에서 할인을 한 번만 빼요": "Refunds subtract the discount once", "금액이 0보다 작아지면 오류를 내고 멈춰요": "Amounts below zero now stop with an error", "부분 환불과 쿠폰이 겹친 경우를 테스트에 넣었어요": "Tests cover partial refunds combined with coupons", "이미 음수로 기록된 환불이 12건 있어요. 배포한 뒤 따로 바로잡아야 해요.": "12 refunds are already recorded as negative. They need fixing after the deploy.", "3개를 작업하고 있어요": "Working on 3 tasks", "오전 8:00": "8:00 AM", "배포하고 있어요": "Deploying", "1분 12초 · 할 일 4/5": "1m 12s · 4/5 to-dos", "서버 상태 확인": "Check server health", "24초": "24s", "환불 기록 찾기": "Find refund records", "8초 · 60%": "8s · 60%", "색": "Colors", "이름은 쓰임을 뜻해요. 화면에는 이 색만 써요.": "Names say what a color is for. Screens use only these.", "면": "Surfaces", "글자": "Text", "상태와 코드": "Status and code", "낮음": "Low", "방금": "Now", "3개를 작업하고": "Working on", "있어요": "3 tasks"};
+const EN = {"omp 모바일 핵심 화면": "omp mobile core screens", "1. 에이전트 허브 (첫 화면)": "1. Agent hub (home)", "2. 작업 대화와 승인": "2. Task and approval", "3. 화면 조작 중": "3. Controlling the screen", "4. omp와 대화 (먼저 챙겨 주는 비서)": "4. Chat with omp (it reaches out first)", "확인할 작업이 1개 있어요": "1 task needs you", "명령을 실행해도 될까요?": "OK to run this command?", "결제 모듈 배포": "Deploy payment module", "내용 보기": "View details", "이번만 허용": "Allow once", "진행 중": "In progress", "로그인 버그 수정": "Fix login bug", "4분": "4 min", "테스트하고 있어요": "Running tests", "알림 설정 정리": "Clean up notifications", "1분": "1 min", "설정 앱에서 알림을 끄고 있어요": "Turning off alerts in Settings", "완료": "Done", "README 정리": "Tidy up README", "오전 8:12": "8:12 AM", "파일 2개를 바꿨어요": "Changed 2 files", "이미지 용량 줄이기": "Shrink images", "어제": "Yesterday", "파일 14개를 바꿨어요": "Changed 14 files", "새 작업 맡기기": "Give omp a new task", "환불 금액이 음수로 나오는 문제를 고치고 배포해 줘": "Refunds come out negative. Fix it and deploy", "42초 동안 작업했어요": "Worked for 42 seconds", "환불할 때 할인 금액을 두 번 빼고 있었어요. 한 번만 빼도록 고쳤어요.": "Refunds subtracted the discount twice. Now it’s subtracted once.", "refund.ts 수정": "Edit refund.ts", "테스트 실행": "Run tests", "24개 통과": "24 passed", "이 명령을 실행할까요?": "Run this command?", "변경한 결제 모듈 배포": "Deploy the updated payment module", "허용 안 함": "Don’t allow", "이 작업 동안 허용": "Allow for this task", "다른 방법으로 시키기": "Tell omp what to do instead", "배포하고 있어요 · 6초": "Deploying · 6 sec", "할 일 4/5": "To-do 4/5", "더 시킬 일 적기": "Add instructions", "알림": "Notifications", "메신저": "Messenger", "쇼핑": "Shopping", "뉴스": "News", "게임": "Games", "캘린더": "Calendar", "날씨": "Weather", "'쇼핑' 알림을 끄고 있어요": "Turning off Shopping alerts", "omp가 대신 누르고 있어요": "omp is tapping for you", "멈추기": "Stop", "하는 일 1개 · 예정 3개": "1 active · 3 scheduled", "오늘 오전 8:00": "Today 8:00 AM", "밤사이 확인할 일이 2개 생겼어요.": "Two things came up overnight.", "my-app 테스트가 실패해요": "my-app tests are failing", "어제 올린 라이브러리와 맞지 않아요": "Not compatible with yesterday’s library update", "배포와 회의 시간이 겹쳐요": "Deploy overlaps a meeting", "둘 다 오후 2시예요. 배포는 4시에 할 수 있어요": "Both are at 2 PM. The deploy can move to 4", "나중에": "Later", "둘 다 맡기기": "Handle both", "둘 다 해 줘. 매일 아침 이렇게 알려 주고": "Do both. And tell me like this every morning", "배포를 4시로 옮겼어요. 테스트는 지금 고치고 있어요.": "Moved the deploy to 4. I’m fixing the tests now.", "아침 소식": "Morning update", "매일 오전 8:00에 알려 드려요": "Every day at 8:00 AM", "바꾸기": "Change", "omp에게 말하기": "Message omp", "행성은 omp의 상태를 보여줘요": "The planet shows how omp is doing", "첫 화면에는 크게, 대화와 화면 조작 창에는 작게 나와요. 색의 뜻은 어디서나 같아요.": "Large on the hub, small in chats and screen control. Colors mean the same everywhere.", "쉬고 있어요": "Resting", "회색. 맡긴 작업이 없어요": "Gray. No tasks right now", "작업하고 있어요": "Working", "청록색. 지금 확인할 일은 없어요": "Teal. Nothing needs you", "기다리고 있어요": "Waiting", "자홍색. 확인해야 이어서 할 수 있어요": "Magenta. Needs you to continue", "밝은 화면으로 보기": "Light", "어두운 화면으로 보기": "Dark", "omp가 하는 일": "What omp is doing", "my-app 테스트 고치기": "Fixing my-app tests", "2분째 하고 있어요": "Working for 2 min", "오늘 오후 4:00": "Today 4:00 PM", "매일 오전 8:00": "Every day 8:00 AM", "백업 확인": "Check backups", "매주 월요일 오전 9:00": "Mondays 9:00 AM", "닫기": "Close", "주문을 저장할 때 이미 할인된 금액을": "Orders already store the discounted amount in", "에 넣는데, 환불 함수가 같은 할인을 다시 빼서 금액이 음수가 됐어요. 할인이 결제 금액의 절반을 넘는 주문에서만 생기던 문제예요.": ", but the refund function subtracted the same discount again and went below zero. It only hit orders discounted by more than half.", "환불 계산에서 할인을 한 번만 빼요": "Refunds subtract the discount once", "금액이 0보다 작아지면 오류를 내고 멈춰요": "Amounts below zero now stop with an error", "부분 환불과 쿠폰이 겹친 경우를 테스트에 넣었어요": "Tests cover partial refunds combined with coupons", "이미 음수로 기록된 환불이 12건 있어요. 배포한 뒤 따로 바로잡아야 해요.": "12 refunds are already recorded as negative. They need fixing after the deploy.", "3개를 작업하고 있어요": "Working on 3 tasks", "오전 8:00": "8:00 AM", "배포하고 있어요": "Deploying", "1분 12초 · 할 일 4/5": "1m 12s · 4/5 to-dos", "서버 상태 확인": "Check server health", "24초": "24s", "환불 기록 찾기": "Find refund records", "8초 · 60%": "8s · 60%", "색": "Colors", "이름은 쓰임을 뜻해요. 화면에는 이 색만 써요.": "Names say what a color is for. Screens use only these.", "면": "Surfaces", "글자": "Text", "상태와 코드": "Status and code", "낮음": "Low", "시작 화면 보기": "Play launch", "켜면 로고가 행성이 돼요": "The logo becomes the planet", "omp를 켤 때 나오는 로고가 첫 화면의 행성으로 이어져요. 행성의 색은 지금 상태를 따라요.": "The logo omp shows at startup turns into the planet on the hub. Its color follows the current state.", "별 사이에서 로고가 모여요": "The logo gathers among stars", "빛이 로고를 지나가요": "Light passes over it", "로고가 점으로 흩어져요": "It breaks into dots", "점이 모여 행성이 돼요": "The dots form the planet", "Stencil이 만든 omp로 움직여요": "Powered by omp, made by Stencil", "방금": "Now", "3개를 작업하고": "Working on", "있어요": "3 tasks"};
 const language = document.getElementById("language");
 language.onclick = () => {
   const toEnglish = root.lang === "ko", table = toEnglish ? EN : Object.fromEntries(Object.entries(EN).map(([k, v]) => [v, k]));

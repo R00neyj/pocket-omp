@@ -19,6 +19,7 @@
 | 시트, 승인 창, 대화 상자, 메뉴, 딤 | [components/sheet.md](components/sheet.md) |
 | 행성 (omp의 상태) | [components/planet.md](components/planet.md) |
 | 할 일 칸, 도구 한 줄, 지금 하는 일 | [components/progress.md](components/progress.md) |
+| 앱을 켤 때 (로고가 행성이 되는 움직임) | [screens/launch.md](screens/launch.md) |
 | 에이전트 허브 | [screens/hub.md](screens/hub.md) |
 | omp와 대화 (먼저 알려 주는 비서) | [screens/omp.md](screens/omp.md) |
 | 작업 대화와 승인 | [screens/conversation.md](screens/conversation.md) |
