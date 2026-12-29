@@ -1,13 +1,13 @@
 /* 값의 뜻과 사용 규칙은 DESIGN.md에 있다. 1px = 1dp. */
-:root {
-  --wall: #000000; --pane: #0b0b0d; --card: #18181c; --raised: #26262c; --ink: #f4f4f6; --ink2: #c6c6cc; --ink3: #96969f; --line: #2c2c33; --omp: #fa8cd7; --ompfill: #f84fcc; --run: #2fd3dc; --red: #ff7c6f; --add: #4fd1a5;
+:root, [data-theme="dark"] {
+  --wall: #000000; --pane: #0b0b0d; --card: #18181c; --raised: #26262c; --ink: #f4f4f6; --ink2: #c6c6cc; --ink3: #96969f; --line: #2c2c33; --omp: #fa8cd7; --ompfill: #ff62cf; --run: #2fd3dc; --red: #ff7c6f; --add: #6fd384;
   --scrim: rgb(0 0 0 / .6);
   --sans: Pretendard, "Noto Sans KR", sans-serif;
   --mono: "JetBrains Mono", monospace;
 }
-:root[data-theme="light"] {
+[data-theme="light"] {
   --scrim: rgb(16 17 22 / .4);
-  --wall: #e6e8ec; --pane: #f5f6f8; --card: #ffffff; --raised: #e4e6eb; --ink: #101116; --ink2: #43454e; --ink3: #62656f; --line: #dfe1e6; --omp: #ac0089; --ompfill: #cd1aa5; --run: #006d76; --red: #c4271c; --add: #0b7a5e;
+  --wall: #e6e8ec; --pane: #f5f6f8; --card: #ffffff; --raised: #e4e6eb; --ink: #101116; --ink2: #43454e; --ink3: #62656f; --line: #dfe1e6; --omp: #ac0089; --ompfill: #cd1aa5; --run: #006d76; --red: #c4271c; --add: #1b7337;
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -36,6 +36,7 @@ small svg, .worked svg { width: 16px; height: 16px; }
 .button.stop { width: 80px; background: var(--red); color: var(--pane); }
 .icon { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 50%; flex: none; }
 .icon.solid { background: var(--ink); color: var(--pane); background-clip: content-box; padding: 6px; }
+.icon.send:disabled { color: var(--ink3); cursor: default; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
 .board { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; max-width: 1632px; margin: auto; padding: 32px 0 8px; }
@@ -54,7 +55,7 @@ figcaption { padding-bottom: 12px; font-weight: 600; }
 #home .scroll { margin-top: -36px; }
 .planet.mini { width: 28px; height: 28px; }
 
-.greeting { display: flex; justify-content: space-between; align-items: flex-start; margin: 4px -8px 0 4px; }
+.greeting { display: flex; justify-content: space-between; align-items: center; margin: 0 -8px 0 4px; }
 .card { display: grid; gap: 4px; background: var(--card); border-radius: 16px; padding: 12px; }
 .card code { color: var(--ink2); padding-bottom: 8px; }
 .card.list { padding: 4px 12px; gap: 0; }
@@ -65,7 +66,7 @@ figcaption { padding-bottom: 12px; font-weight: 600; }
 .line { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .now.run { color: var(--run); }
 
-/* 작업 자취: 네모 하나가 도구 실행 하나 */
+/* 할 일 칸: 네모 하나가 할 일 하나 */
 .trace { display: flex; align-items: center; gap: 4px; padding-top: 4px; }
 .trace i { width: 6px; height: 6px; border-radius: 2px; background: var(--ink3); }
 .trace .run { background: var(--run); animation: blink 1.4s ease-in-out infinite; }
@@ -82,7 +83,10 @@ figcaption { padding-bottom: 12px; font-weight: 600; }
 .top { display: flex; align-items: center; padding: 0 4px; min-height: 48px; }
 .title { flex: 1; min-width: 0; }
 .title b, .title small { display: flex; align-items: center; gap: 4px; }
-.talk { display: grid; gap: 12px; align-content: start; padding-top: 8px; }
+/* 글은 위아래 끝에서 흐려지며 사라진다 */
+.talk { display: grid; gap: 12px; align-content: start; padding-top: 12px; mask-image: linear-gradient(transparent, #000 12px, #000 calc(100% - 12px), transparent); }
+#omp .talk { align-content: safe end; }
+#home .scroll { mask-image: linear-gradient(#000 calc(100% - 12px), transparent); }
 .me { justify-self: end; max-width: 85%; padding: 8px 12px; border-radius: 16px 16px 4px 16px; background: var(--raised); }
 /* omp와 대화: 서로 아무 때나 말하므로 양쪽 모두 말풍선을 쓴다 */
 .them { justify-self: start; max-width: 85%; padding: 8px 12px; border-radius: 16px 16px 16px 4px; background: var(--card); }
@@ -95,13 +99,16 @@ figcaption { padding-bottom: 12px; font-weight: 600; }
 .find + .find { border-top: 1px solid var(--line); }
 .card.found { padding-bottom: 12px; }
 .found .pair { padding-top: 4px; }
-.news { display: flex; align-items: center; gap: 4px; min-height: 48px; margin: 0 4px; color: var(--ink2); }
-.news svg { width: 16px; height: 16px; transform: rotate(-90deg); }
+/* 허브의 omp 줄: 가장 최근에 한 말 */
+.brief { grid-template-columns: 28px 1fr auto; gap: 12px; align-items: center; margin-top: 8px; }
+.brief b, .brief small { display: block; }
+.brief > small { align-self: start; }
 /* 답변 글: 문단 사이 8, 목록 줄 사이 4 */
 .answer { display: grid; gap: 8px; }
 .answer ul { padding-left: 16px; display: grid; gap: 4px; }
 .answer code { background: var(--card); border-radius: 4px; padding: 0 4px; }
 .worked { display: flex; align-items: center; gap: 4px; }
+.worked[aria-expanded="true"] svg { transform: rotate(180deg); }
 .steps { list-style: none; padding: 4px 12px; background: var(--card); border-radius: 16px; }
 .steps li { display: grid; grid-template-columns: 22px 1fr auto; gap: 0 12px; align-items: center; padding: 8px 0; }
 .steps li + li { border-top: 1px solid var(--line); }
@@ -122,7 +129,14 @@ del { color: var(--red); text-decoration: none; } ins { color: var(--add); text-
 .why { padding: 0 4px; margin-top: -4px; color: var(--ink2); }
 .sheet pre { margin-bottom: 4px; }
 [data-state="approval"] .talkbar, [data-state="talk"] .sheet, [data-state="talk"] .scrim { display: none; }
-.live { display: flex; align-items: center; gap: 8px; padding: 0 4px 8px; color: var(--ink2); }
+/* 지금 하는 일. 함께 하는 일은 가지로 잇는다 */
+.live { display: flex; align-items: center; gap: 8px; padding: 0 4px 8px; color: var(--ink); }
+.live:has(+ .branches) { padding-bottom: 0; }
+.branches { list-style: none; padding: 0 4px 8px; font-size: 13px; line-height: 18px; color: var(--ink2); }
+.branches li { position: relative; display: flex; gap: 8px; padding: 4px 0 0 36px; }
+.branches span { flex: 1; }
+.branches li::before { content: ""; position: absolute; left: 14px; top: 0; width: 14px; height: 13px; border: solid var(--ink3); border-width: 0 0 1px 1px; border-bottom-left-radius: 4px; }
+.branches li:not(:last-child)::after { content: ""; position: absolute; left: 14px; top: 0; bottom: 0; border-left: 1px solid var(--ink3); }
 .live span { flex: 1; }
 
 /* 다른 앱의 화면이라 omp의 색과 글자 단계를 쓰지 않는다 */
@@ -144,12 +158,17 @@ del { color: var(--red); text-decoration: none; } ins { color: var(--add); text-
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 32px; }
 .tile { background: var(--pane); border-radius: 28px; overflow: hidden; }
 .tile .hero { width: 100%; margin: 0; cursor: pointer; }
+.palette { background: var(--pane); color: var(--ink); border-radius: 24px; padding: 16px 24px 24px; }
+.palette h4 { padding: 8px 0; }
+.palette ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.palette i { display: block; height: 48px; margin-bottom: 4px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
+.palette b, .palette small { display: block; }
 .tiletext { display: flex; gap: 12px; align-items: center; padding: 0 24px 24px; }
 .tiletext b, .tiletext small { display: block; }
 /* 움직임: foundations/motion.md */
 :root { --enter: 300ms cubic-bezier(.2, .8, .2, 1); --exit: 200ms cubic-bezier(.4, 0, 1, 1); }
 .button:active, .icon:active { filter: brightness(.88); }
-#ask { overflow: hidden; margin-top: 8px; }
+#ask { overflow: hidden; margin-top: 4px; }
 #ask.gone { height: 0 !important; padding-block: 0; opacity: 0; transition: height var(--exit), padding var(--exit), opacity var(--exit); }
 .task.new { animation: grow var(--enter); }
 .sheet, .talkbar { animation: rise var(--enter); }
