@@ -11,7 +11,7 @@
 <body>
 <header class="board">
   <h1>omp 모바일 핵심 화면</h1>
-  <button class="button quiet" id="theme" type="button">밝은 화면으로 보기</button>
+  <div><button class="button quiet" id="language" type="button" lang="en">English</button><button class="button quiet" id="theme" type="button">밝은 화면으로 보기</button></div>
 </header>
 <main>
 
@@ -20,15 +20,16 @@
 <div class="phone"><div class="status"><span>9:41</span><span>82%</span></div>
   <div class="scroll">
     <canvas class="planet hero" data-state="wait" aria-hidden="true"></canvas>
-    <div class="greeting"><h2>확인할 작업이<br>1개 있어요</h2><button class="icon" aria-label="설정"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></button></div>
-    <section class="card">
+    <div class="greeting"><h2 id="hello">확인할 작업이<br>1개 있어요</h2><button class="icon" aria-label="설정"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></button></div>
+    <a class="news" href="#omp">omp가 알려 줄 소식이 2개 있어요 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></a>
+    <section class="card" id="ask">
       <p class="tag">명령을 실행해도 될까요?</p>
       <h3>결제 모듈 배포</h3>
       <code>npm run deploy -- --prod</code>
-      <div class="pair"><a class="button quiet" href="#task">내용 보기</a><button class="button">이번만 허용</button></div>
+      <div class="pair"><a class="button quiet" href="#task">내용 보기</a><button class="button" id="allow">이번만 허용</button></div>
     </section>
     <h4>진행 중</h4>
-    <div class="card list">
+    <div class="card list" id="doing">
       <a class="task" href="#task"><span class="line"><b>로그인 버그 수정</b><small>4분</small></span><span class="now run">테스트하고 있어요</span><span class="trace" aria-hidden="true"><i></i><i></i><i></i><i></i><i class="fail"></i><i></i><i></i><i class="run"></i><i class="todo"></i><i class="todo"></i><i class="todo"></i></span></a>
       <a class="task" href="#screen"><span class="line"><b>알림 설정 정리</b><small>1분</small></span><span class="now run">설정 앱에서 알림을 끄고 있어요</span><span class="trace" aria-hidden="true"><i></i><i></i><i class="run"></i></span></a>
     </div>
@@ -82,6 +83,26 @@
 </div>
 </figure>
 
+<figure id="omp">
+<figcaption>4. omp와 대화 (먼저 챙겨 주는 비서)</figcaption>
+<div class="phone"><div class="status"><span>9:41</span><span>82%</span></div>
+  <div class="top"><button class="icon" aria-label="뒤로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button class="title who"><canvas class="planet mini" data-state="run" aria-hidden="true"></canvas><span><b>omp</b><small>하는 일 1개 · 예정 3개 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></small></span></button><button class="icon" aria-label="더 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="2.6"/></svg></button></div>
+  <div class="scroll talk">
+    <small class="when">오늘 오전 8:00</small>
+    <p class="them">밤사이 확인할 일이 2개 생겼어요.</p>
+    <div class="card list found">
+      <a class="find" href="#task"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM7.500 9.500l2.500 2.500-2.500 2.500M12.500 15h4"/></svg><span><b>my-app 테스트가 실패해요</b><small>어제 올린 라이브러리와 맞지 않아요</small></span></a>
+      <a class="find" href="#task"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="14" rx="3"/><path d="M4 10.500h16M8.500 3.500v4M15.500 3.500v4"/></svg><span><b>배포와 회의 시간이 겹쳐요</b><small>둘 다 오후 2시예요. 배포는 4시에 할 수 있어요</small></span></a>
+      <div class="pair"><button class="button quiet">나중에</button><button class="button">둘 다 맡기기</button></div>
+    </div>
+    <p class="me">둘 다 해 줘. 매일 아침 이렇게 알려 주고</p>
+    <p class="them">배포를 4시로 옮겼어요. 테스트는 지금 고치고 있어요.</p>
+    <div class="card list"><a class="find" href="#omp"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/></svg><span><b>아침 소식</b><small>매일 오전 8:00에 알려 드려요</small></span><small>바꾸기</small></a></div>
+  </div>
+  <div class="bottom"><div class="composer"><button class="icon" aria-label="추가"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><span>omp에게 말하기</span><button class="icon solid" aria-label="보내기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div></div>
+</div>
+</figure>
+
 </main>
 <section class="states">
   <h2>행성은 omp의 상태를 보여줘요</h2>
@@ -94,40 +115,148 @@
 </section>
 <script>
 const root = document.documentElement, theme = document.getElementById("theme");
-const TONES = { idle: "--ink3", run: "--run", wait: "--ompfill" };
+const still = matchMedia("(prefers-reduced-motion: reduce)");
 
-// 앱에서는 Compose Canvas로 같은 규칙을 그린다. 큰 것은 3px, 작은 것은 2px 칸이다.
-function draw(canvas) {
-  const hero = canvas.classList.contains("hero"), w = hero ? Math.ceil(canvas.clientWidth / 3) : 14, h = hero ? 60 : 14;
-  canvas.width = w; canvas.height = h;
-  const g = canvas.getContext("2d"), css = getComputedStyle(canvas), color = n => css.getPropertyValue(n).trim();
-  const tone = color(TONES[canvas.dataset.state]), ink = color("--ink");
-  let seed = 11;
-  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const dot = (x, y, c, a) => { g.fillStyle = c; g.globalAlpha = a; g.fillRect(x, y, 1, 1); };
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const r = random();
-    if (hero) {
-      const d = 40 + (x - w * .62) ** 2 / 300 - y;
-      if (d >= 0 && d < 1.5) { if (r < .9) dot(x, y, ink, 1); }
-      else if (d > 0 && r < .85 * Math.exp(-d / 12) * Math.min(1, Math.max(0, y - 9) / 8)) dot(x, y, tone, .4 + random() * .6);
-      else if (d < 0 && r < .1 * Math.exp(d / 4)) dot(x, y, ink, .7);
+// 행성. 규칙은 components/planet.md와 foundations/motion.md에 있다. 앱에서는 Compose로 같은 규칙을 그린다.
+// 색은 어두운 칸, 중간 칸, 밝은 칸, 테두리 빛 순서다.
+const PALETTE = {
+  dark: { ground: "#0b0b0d", dust: "#f4f4f6",
+    idle: ["#17171b", "#3b3b44", "#85858f", "#d6d6de"], run: ["#062a2e", "#0b6f78", "#2fd3dc", "#8ea2ff"], wait: ["#3d0830", "#a3247f", "#ff62cf", "#7fa0ff"] },
+  light: { ground: "#f5f6f8", dust: "#101116",
+    idle: ["#e8e9ee", "#c3c5ce", "#7c7f8b", "#3b3d46"], run: ["#dcf3f4", "#8fd3d8", "#0a7f89", "#4059e0"], wait: ["#fde4f5", "#f3a3dc", "#cd1aa5", "#5b45e0"] },
+};
+// 초당 다시 뽑는 비율, 먼지 속도, 도는 속도
+const PACE = { idle: [.05, 0, 0], run: [.9, 1, 1], wait: [.25, .15, .1] };
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const hash = (x, y, z = 0) => {
+  let n = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1274126177);
+  n = Math.imul(n ^ n >>> 13, 1103515245);
+  return ((n ^ n >>> 16) >>> 0) / 4294967296;
+};
+
+class Planet {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.hero = canvas.classList.contains("hero");
+    this.from = this.state = canvas.dataset.state;
+    this.progress = 1;
+    this.grain = this.drift = this.spin = 0;
+    this.dust = Array.from({ length: 260 }, (_, i) => [hash(i, 1), hash(i, 2), .4 + hash(i, 3)]);
+  }
+  set(state) {
+    this.from = this.state; this.state = state; this.canvas.dataset.state = state;
+    this.progress = still.matches ? 1 : 0;
+    if (still.matches) this.draw();
+  }
+  step(seconds) {
+    const [grain, drift, spin] = PACE[this.state];
+    this.grain += grain * seconds; this.drift += drift * seconds; this.spin += spin * seconds;
+    this.progress = Math.min(1, this.progress + seconds / .8);
+    this.draw();
+  }
+  draw() {
+    const cell = this.hero ? 2 : 1, w = Math.ceil(this.canvas.clientWidth / cell), h = this.hero ? 90 : 28;
+    if (!w) return;
+    if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
+    const mode = PALETTE[root.dataset.theme === "light" ? "light" : "dark"];
+    const ground = rgb(mode.ground), dust = rgb(mode.dust), next = mode[this.state].map(rgb), before = mode[this.from].map(rgb);
+    const g = this.canvas.getContext("2d"), image = g.createImageData(w, h), put = (x, y, c) => {
+      const i = (y * w + x) * 4; image.data[i] = c[0]; image.data[i + 1] = c[1]; image.data[i + 2] = c[2]; image.data[i + 3] = 255;
+    };
+    // 칸마다 자기만의 때에 새 값을 뽑는다. 그래서 전체가 함께 깜빡이지 않는다.
+    const roll = (x, y, salt) => hash(x, y, salt + 8 * Math.floor(this.grain + hash(x, y, 99)));
+    const tone = (x, y, light, edge, colors) => {
+      if (edge > roll(x, y, 3)) return colors[3];
+      return light > roll(x, y, 1) ? colors[2] : light * 1.5 + .22 > roll(x, y, 2) ? colors[1] : colors[0];
+    };
+    if (this.hero) {
+      const rim = x => 60 + (x - w * .6) ** 2 / (w * 2.6);
+      for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) {
+        const d = rim(x) - y;
+        if (d < 0) { put(x, y, ground); continue; }
+        // 새 색은 테두리에서 바깥으로 번진다. 경계는 디더로 흩어진다.
+        const colors = this.progress * 130 > d + hash(x, y, 7) * 45 ? next : before;
+        const light = .95 * Math.exp(-d / 26), edge = d < 1.3 ? 1 : 1.1 * Math.exp(-d / 3.2);
+        put(x, y, y < 38 && Math.max(0, y - 14) / 24 < hash(x, y, 5) ? ground : tone(x, y, light, edge, colors));
+      }
+      for (const [px, py, speed] of this.dust) {
+        const t = (py + this.drift * speed * .07) % 1, x = Math.floor(((px + this.drift * .004) % 1) * w), y = Math.floor(rim(x) + 1 + t * t * 44);
+        if (y < h && 1 - t > hash(x, y, 6) * .9) put(x, y, dust);
+      }
     } else {
-      const radius = Math.hypot(x - 6.5, y - 6.5), light = (12 - x - y) / 12;
-      if (radius < 6.9 && (radius > 5.9 && light > -.2 || r < .55 + light * .6)) dot(x, y, tone, 1);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const nx = (x - 13.5) / 13.5, ny = (y - 13.5) / 13.5, r = nx * nx + ny * ny;
+        if (r > 1) continue;
+        const nz = Math.sqrt(1 - r), light = Math.max(0, -.55 * nx - .55 * ny + .62 * nz), colors = this.progress > hash(x, y, 7) ? next : before;
+        // 무늬를 구의 경도에 붙여서 도는 것처럼 보이게 한다.
+        const lon = Math.floor((Math.atan2(nx, nz) + this.spin * .8) * 9), lat = Math.floor(Math.asin(ny) * 9);
+        const v = light * 1.15 - .1 + (hash(lon, lat, 4) - .5) * .55;
+        put(x, y, r > .86 && light > .45 ? colors[3] : v > hash(x, y, 1) ? colors[2] : v * 1.4 + .3 > hash(x, y, 2) ? colors[1] : colors[0]);
+      }
     }
+    g.putImageData(image, 0, 0);
   }
 }
-const drawAll = () => document.querySelectorAll(".planet").forEach(draw);
+const planets = [...document.querySelectorAll(".planet")].map(canvas => canvas.planet = new Planet(canvas));
+const drawAll = () => planets.forEach(p => p.draw());
+const change = (canvas, state) => canvas.planet.set(state);
 drawAll();
+// 평소에는 1초에 8번, 색이 번질 때만 24번 그린다. 끊기는 느낌이 픽셀 그림과 맞는다.
+let last = performance.now(), ticks = 0;
+setInterval(() => {
+  const now = performance.now(), seconds = Math.min(.2, (now - last) / 1000);
+  last = now; ticks++;
+  if (still.matches || document.hidden) return;
+  planets.forEach(p => {
+    p.pending = (p.pending || 0) + seconds;
+    if (p.progress < 1 || ticks % 3 === 0) { p.step(p.pending); p.pending = 0; }
+  });
+}, 1000 / 24);
 theme.onclick = () => {
   const light = root.dataset.theme !== "light";
   root.dataset.theme = light ? "light" : "dark";
   theme.textContent = light ? "어두운 화면으로 보기" : "밝은 화면으로 보기";
   drawAll();
 };
+document.querySelectorAll(".tile .hero").forEach(canvas => canvas.onclick = () => {
+  const order = ["idle", "run", "wait"], state = order[(order.indexOf(canvas.dataset.state) + 1) % 3];
+  change(canvas, state);
+});
 const task = document.querySelector("#task .phone");
-task.querySelectorAll("[data-next]").forEach(b => b.onclick = () => { task.dataset.state = "talk"; drawAll(); });
+const wait = ms => new Promise(done => setTimeout(done, still.matches ? 0 : ms));
+task.querySelectorAll("[data-next]").forEach(b => b.onclick = async () => {
+  task.classList.add("leaving");
+  await wait(200);
+  task.classList.remove("leaving");
+  task.dataset.state = "talk";
+  drawAll();
+});
+document.getElementById("allow").onclick = async () => {
+  const ask = document.getElementById("ask"), row = document.createElement("a");
+  ask.style.height = ask.offsetHeight + "px";
+  ask.offsetHeight;
+  ask.classList.add("gone");
+  change(document.querySelector("#home .hero"), "run");
+  await wait(200);
+  document.getElementById("hello").innerHTML = "3개를 작업하고<br>있어요";
+  row.className = "task new"; row.href = "#task";
+  row.innerHTML = '<span class="line"><b>결제 모듈 배포</b><small>방금</small></span><span class="now run">배포하고 있어요</span><span class="trace"><i></i><i></i><i></i><i></i><i class="run"></i></span>';
+  document.getElementById("doing").prepend(row);
+};
+
+// 영어로 바꿔도 칸이 버티는지 보기 위한 번역. 앱의 방식은 foundations/i18n.md에 있다.
+const EN = {"omp 모바일 핵심 화면": "omp mobile core screens", "1. 에이전트 허브 (첫 화면)": "1. Agent hub (home)", "2. 작업 대화와 승인": "2. Task and approval", "3. 화면 조작 중": "3. Controlling the screen", "4. omp와 대화 (먼저 챙겨 주는 비서)": "4. Chat with omp (it reaches out first)", "확인할 작업이": "1 task", "1개 있어요": "needs you", "omp가 알려 줄 소식이 2개 있어요": "omp has 2 updates for you", "명령을 실행해도 될까요?": "OK to run this command?", "결제 모듈 배포": "Deploy payment module", "내용 보기": "View details", "이번만 허용": "Allow once", "진행 중": "In progress", "로그인 버그 수정": "Fix login bug", "4분": "4 min", "테스트하고 있어요": "Running tests", "알림 설정 정리": "Clean up notifications", "1분": "1 min", "설정 앱에서 알림을 끄고 있어요": "Turning off alerts in Settings", "완료": "Done", "README 정리": "Tidy up README", "오전 8:12": "8:12 AM", "파일 2개를 바꿨어요": "Changed 2 files", "이미지 용량 줄이기": "Shrink images", "어제": "Yesterday", "파일 14개를 바꿨어요": "Changed 14 files", "새 작업 맡기기": "Give omp a new task", "환불 금액이 음수로 나오는 문제를 고치고 배포해 줘": "Refunds come out negative. Fix it and deploy", "42초 동안 작업했어요": "Worked for 42 seconds", "환불할 때 할인 금액을 두 번 빼고 있었어요. 한 번만 빼도록 고쳤어요.": "Refunds subtracted the discount twice. Now it’s subtracted once.", "refund.ts 수정": "Edit refund.ts", "테스트 실행": "Run tests", "24개 통과": "24 passed", "이 명령을 실행할까요?": "Run this command?", "변경한 결제 모듈 배포": "Deploy the updated payment module", "허용 안 함": "Don’t allow", "이 작업 동안 허용": "Allow for this task", "다른 방법으로 시키기": "Tell omp what to do instead", "배포하고 있어요 · 6초": "Deploying · 6 sec", "할 일 4/5": "To-do 4/5", "더 시킬 일 적기": "Add instructions", "알림": "Notifications", "메신저": "Messenger", "쇼핑": "Shopping", "뉴스": "News", "게임": "Games", "캘린더": "Calendar", "날씨": "Weather", "'쇼핑' 알림을 끄고 있어요": "Turning off Shopping alerts", "omp가 대신 누르고 있어요": "omp is tapping for you", "멈추기": "Stop", "하는 일 1개 · 예정 3개": "1 active · 3 scheduled", "오늘 오전 8:00": "Today 8:00 AM", "밤사이 확인할 일이 2개 생겼어요.": "Two things came up overnight.", "my-app 테스트가 실패해요": "my-app tests are failing", "어제 올린 라이브러리와 맞지 않아요": "Not compatible with yesterday’s library update", "배포와 회의 시간이 겹쳐요": "Deploy overlaps a meeting", "둘 다 오후 2시예요. 배포는 4시에 할 수 있어요": "Both are at 2 PM. The deploy can move to 4", "나중에": "Later", "둘 다 맡기기": "Handle both", "둘 다 해 줘. 매일 아침 이렇게 알려 주고": "Do both. And tell me like this every morning", "배포를 4시로 옮겼어요. 테스트는 지금 고치고 있어요.": "Moved the deploy to 4. I’m fixing the tests now.", "아침 소식": "Morning update", "매일 오전 8:00에 알려 드려요": "Every day at 8:00 AM", "바꾸기": "Change", "omp에게 말하기": "Message omp", "행성은 omp의 상태를 보여줘요": "The planet shows how omp is doing", "첫 화면에는 크게, 대화와 화면 조작 창에는 작게 나와요. 색의 뜻은 어디서나 같아요.": "Large on the hub, small in chats and screen control. Colors mean the same everywhere.", "쉬고 있어요": "Resting", "회색. 맡긴 작업이 없어요": "Gray. No tasks right now", "작업하고 있어요": "Working", "청록색. 지금 확인할 일은 없어요": "Teal. Nothing needs you", "기다리고 있어요": "Waiting", "자홍색. 확인해야 이어서 할 수 있어요": "Magenta. Needs you to continue", "밝은 화면으로 보기": "Light", "어두운 화면으로 보기": "Dark", "방금": "Now", "배포하고 있어요": "Deploying", "3개를 작업하고": "Working on", "있어요": "3 tasks"};
+const language = document.getElementById("language");
+language.onclick = () => {
+  const toEnglish = root.lang === "ko", table = toEnglish ? EN : Object.fromEntries(Object.entries(EN).map(([k, v]) => [v, k]));
+  const nodes = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (nodes.nextNode()) {
+    const node = nodes.currentNode, text = node.data.trim();
+    if (table[text] && !node.parentElement.closest("script, #language")) node.data = node.data.replace(text, () => table[text]);
+  }
+  root.lang = toEnglish ? "en" : "ko";
+  language.textContent = toEnglish ? "한국어" : "English";
+};
 </script>
 </body>
 </html>

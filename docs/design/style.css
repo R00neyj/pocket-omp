@@ -26,7 +26,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 small svg, .worked svg { width: 16px; height: 16px; }
 
 /* 버튼은 두 가지뿐이다: 높이 48 버튼, 지름 40 아이콘(누르는 영역 48) */
-.button { display: grid; place-items: center; width: 100%; height: 48px; padding: 0 8px; border-radius: 14px; background: var(--ink); color: var(--pane); font-weight: 600; white-space: nowrap; }
+.button { display: grid; place-items: center; width: 100%; min-height: 48px; padding: 0 8px; border-radius: 14px; background: var(--ink); color: var(--pane); font-weight: 600; line-height: 20px; text-align: center; }
 .button.quiet { background: var(--raised); color: var(--ink); }
 .button.text { background: none; color: var(--ink2); font-weight: 500; }
 .button.stop { width: 80px; background: var(--red); color: var(--pane); }
@@ -34,7 +34,8 @@ small svg, .worked svg { width: 16px; height: 16px; }
 .icon.solid { background: var(--ink); color: var(--pane); background-clip: content-box; padding: 4px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
-.board { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; max-width: 1160px; margin: auto; padding: 32px 0 8px; }
+.board { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; max-width: 1560px; margin: auto; padding: 32px 0 8px; }
+.board div { display: flex; gap: 8px; }
 .board .button { width: auto; padding: 0 16px; background: var(--card); }
 main { display: flex; flex-wrap: wrap; gap: 40px; justify-content: center; padding: 24px 16px 48px; }
 figure { margin: 0; }
@@ -45,10 +46,11 @@ figcaption { padding-bottom: 12px; font-weight: 600; }
 .bottom { padding: 8px 16px 20px; }
 
 .planet { display: block; image-rendering: pixelated; flex: none; }
-.planet.hero { width: calc(100% + 32px); height: 180px; margin: -36px -16px 0; }
+.planet.hero { width: calc(100% + 32px); height: 180px; margin: 0 -16px; }
+#home .scroll { margin-top: -36px; }
 .planet.mini { width: 28px; height: 28px; }
 
-.greeting { display: flex; justify-content: space-between; align-items: flex-start; margin: 0 -8px 20px 4px; }
+.greeting { display: flex; justify-content: space-between; align-items: flex-start; margin: 4px -8px 20px 4px; }
 .card { display: grid; gap: 4px; background: var(--card); border-radius: 20px; padding: 16px; }
 .card code { color: var(--ink2); padding-bottom: 12px; }
 .card.list { padding: 4px 16px; gap: 0; }
@@ -78,6 +80,19 @@ figcaption { padding-bottom: 12px; font-weight: 600; }
 .title b, .title small { display: flex; align-items: center; gap: 2px; }
 .talk { display: grid; gap: 16px; align-content: start; padding-top: 12px; }
 .me { justify-self: end; max-width: 280px; padding: 12px 16px; border-radius: 20px 20px 6px 20px; background: var(--raised); }
+/* omp와 대화: 서로 아무 때나 말하므로 양쪽 모두 말풍선을 쓴다 */
+.them { justify-self: start; max-width: 290px; padding: 12px 16px; border-radius: 20px 20px 20px 6px; background: var(--card); }
+.when { text-align: center; }
+.who { display: flex; align-items: center; gap: 10px; }
+.find { display: grid; grid-template-columns: 22px 1fr auto; gap: 12px; align-items: start; padding: 12px 0; }
+.find svg { color: var(--ink3); margin-top: 1px; }
+.find > small { align-self: center; color: var(--ink2); }
+.find b, .find small { display: block; }
+.find + .find { border-top: 1px solid var(--line); }
+.card.found { padding-bottom: 16px; }
+.found .pair { padding-top: 4px; }
+.news { display: flex; align-items: center; gap: 2px; min-height: 48px; margin: -20px 4px 4px; color: var(--ink2); }
+.news svg { width: 16px; height: 16px; transform: rotate(-90deg); }
 .worked { display: flex; align-items: center; gap: 2px; }
 .steps { list-style: none; padding: 4px 16px; background: var(--card); border-radius: 20px; }
 .steps li { display: grid; grid-template-columns: 22px 1fr auto; gap: 0 10px; align-items: center; padding: 11px 0; }
@@ -108,12 +123,23 @@ del { color: var(--red); text-decoration: none; } ins { color: var(--add); text-
 .control b, .control small { display: block; }
 .control b { font-size: 16px; letter-spacing: -.02em; }
 
-.states { max-width: 1160px; margin: auto; padding: 0 0 64px; }
+.states { max-width: 1560px; margin: auto; padding: 0 0 64px; }
 .states > p { color: var(--ink2); padding: 4px 0 20px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 40px; }
 .tile { background: var(--pane); border-radius: 28px; overflow: hidden; }
-.tile .hero { width: 100%; margin: -30px 0 0; }
+.tile .hero { width: 100%; margin: 0; cursor: pointer; }
 .tiletext { display: flex; gap: 14px; align-items: center; padding: 0 20px 20px; }
 .tiletext b, .tiletext small { display: block; }
-@media (max-width: 1200px) { .board, .states { padding-inline: 20px; } }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+/* 움직임: foundations/motion.md */
+:root { --enter: 300ms cubic-bezier(.2, .8, .2, 1); --exit: 200ms cubic-bezier(.4, 0, 1, 1); }
+.button:active, .icon:active { filter: brightness(.88); }
+#ask { overflow: hidden; }
+#ask.gone { height: 0 !important; padding-block: 0; opacity: 0; transition: height var(--exit), padding var(--exit), opacity var(--exit); }
+.task.new { animation: grow var(--enter); }
+.sheet, .talkbar { animation: rise var(--enter); }
+.leaving .sheet { transform: translateY(100%); transition: transform var(--exit); }
+@keyframes rise { from { transform: translateY(100%); } }
+@keyframes grow { from { opacity: 0; margin-top: -90px; } }
+
+@media (max-width: 1600px) { .board, .states { padding-inline: 20px; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
