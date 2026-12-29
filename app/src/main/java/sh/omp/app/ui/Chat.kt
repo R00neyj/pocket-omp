@@ -270,8 +270,7 @@ private val DECISIONS = mapOf(
 @Composable
 private fun Permission(prompt: PermissionPrompt) = Panel(Modifier.fillMaxWidth(), Palette.accent) {
     Heading("실행 승인")
-    // The whole command: what is cut off cannot be judged.
-    Code(prompt.title.ifEmpty { prompt.detail }, Modifier.padding(vertical = 8.dp).heightIn(max = 220.dp).verticalScroll(rememberScrollState()))
+    Code(prompt.detail, Modifier.padding(vertical = 8.dp).heightIn(max = 220.dp).verticalScroll(rememberScrollState()))
     prompt.options.chunked(2).forEach { pair ->
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             pair.forEach { option ->

@@ -2,6 +2,7 @@ package sh.omp.app.screen
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.app.KeyguardManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -16,6 +17,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.TextView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -40,10 +42,10 @@ class ScreenService : AccessibilityService() {
     @Volatile
     private var elements = emptyList<Element>()
     private var badge: TextView? = null
-    private val windows get() = getSystemService(WindowManager::class.java)
+    private val windowManager get() = getSystemService(WindowManager::class.java)
 
     private val scale: Float
-        get() = windows.maximumWindowMetrics.bounds.let { minOf(1f, LONG_SIDE / maxOf(it.width(), it.height())) }
+        get() = windowManager.maximumWindowMetrics.bounds.let { minOf(1f, LONG_SIDE / maxOf(it.width(), it.height())) }
 
     override fun onServiceConnected() {
         service = this
@@ -61,7 +63,7 @@ class ScreenService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     private fun showBadge(show: Boolean) {
-        badge?.let(windows::removeView)
+        badge?.let(windowManager::removeView)
         badge = null
         if (!show) return
         val density = resources.displayMetrics.density
@@ -76,7 +78,7 @@ class ScreenService : AccessibilityService() {
                 (application as App).agent.cancel()
             }
         }
-        windows.addView(view, WindowManager.LayoutParams(
+        windowManager.addView(view, WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -87,12 +89,26 @@ class ScreenService : AccessibilityService() {
 
     /** The window the agent may see and touch. Its own app is off limits: that is where the user approves things. */
     private fun root(): AccessibilityNodeInfo {
-        val root = rootInActiveWindow ?: throw ScreenException("The screen cannot be read: it is locked or shows a protected window.")
-        if (root.packageName == packageName) {
-            throw ScreenException("The omp app itself is in front and cannot be read or controlled. Open the target app with app_open or press home.")
-        }
+        active()
+        if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) throw ScreenException("The phone is locked.")
+        val root = rootInActiveWindow ?: throw ScreenException("The screen cannot be read: it shows a protected window.")
+        // Split screen, pop-up and picture-in-picture put other apps within reach of a tap or a screenshot.
+        val visible = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.mapNotNull { it.root?.packageName }
+        (visible + root.packageName).forEach { requireAllowed(it.toString()) }
         return root
     }
+
+    private fun requireAllowed(app: String) {
+        if (app == this.packageName) {
+            throw ScreenException("The omp app itself is on screen and cannot be read or controlled. Open the target app with app_open or press home.")
+        }
+        if (app in BlockedApps) {
+            throw ScreenException("$app is off limits: it handles permissions, payments or secrets. Ask the user to do this step.")
+        }
+    }
+
+    private fun showsPassword(node: AccessibilityNodeInfo): Boolean =
+        node.isVisibleToUser && (node.isPassword || (0 until node.childCount).any { i -> node.getChild(i)?.let(::showsPassword) == true })
 
     fun read(): String {
         val root = root()
@@ -143,6 +159,7 @@ class ScreenService : AccessibilityService() {
         if (!element.node.refresh() || signature(element.node) != element.signature) {
             throw ScreenException("Element $id changed since screen_read; nothing was done. Call screen_read again.")
         }
+        requireAllowed(element.node.packageName.toString())
         return element.node
     }
 
@@ -173,6 +190,7 @@ class ScreenService : AccessibilityService() {
         val root = root()
         val node = if (id != null) element(id) else root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (node?.isEditable != true) throw ScreenException("Not an input field. Give the id of an editable element.")
+        if (node.isPassword) throw ScreenException("This is a password field. Ask the user to fill it in.")
         val arguments = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
         if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)) throw ScreenException("The field does not accept text.")
         if (submit && !node.performAction(AccessibilityAction.ACTION_IME_ENTER.id)) {
@@ -188,6 +206,7 @@ class ScreenService : AccessibilityService() {
     }
 
     suspend fun open(packageName: String): String {
+        requireAllowed(packageName)
         val intent = packageManager.getLaunchIntentForPackage(packageName) ?: throw ScreenException("No app $packageName. See app_list.")
         startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         delay(1200)
@@ -204,6 +223,7 @@ class ScreenService : AccessibilityService() {
     }
 
     private suspend fun gesture(x1: Float, y1: Float, x2: Float, y2: Float, duration: Long) {
+        root()
         val path = Path().apply { moveTo(x1, y1); if (x1 != x2 || y1 != y2) lineTo(x2, y2) }
         val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, duration)).build()
         val done = suspendCancellableCoroutine { next ->
@@ -217,7 +237,7 @@ class ScreenService : AccessibilityService() {
     }
 
     suspend fun screenshot(): ByteArray {
-        root()
+        if (showsPassword(root())) throw ScreenException("A password field is on screen, so no screenshot was taken. Use screen_read.")
         val bitmap = suspendCancellableCoroutine<Bitmap?> { next ->
             takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
                 override fun onSuccess(result: ScreenshotResult) {
@@ -245,7 +265,6 @@ class ScreenService : AccessibilityService() {
             "back" to GLOBAL_ACTION_BACK,
             "home" to GLOBAL_ACTION_HOME,
             "recents" to GLOBAL_ACTION_RECENTS,
-            "notifications" to GLOBAL_ACTION_NOTIFICATIONS,
         )
 
         @Volatile

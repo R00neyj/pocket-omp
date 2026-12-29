@@ -1,0 +1,35 @@
+package sh.omp.app
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import sh.omp.app.acp.describeCall
+import sh.omp.app.screen.BlockedApps
+
+class SafetyTest {
+    private fun describe(title: String, input: String) = describeCall(title, Json.parseToJsonElement(input).jsonObject)
+
+    @Test
+    fun approvalShowsTheWholeCommandNotItsShortenedTitle() {
+        val command = "echo " + "a".repeat(100) + " && rm -rf ~/projects"
+        val shown = describe(command.take(80), """{"i":"Greeting","command":"$command","cwd":"/work"}""")
+        assertEquals("$command\ncwd: /work", shown)
+    }
+
+    @Test
+    fun approvalNamesTheToolWhenThereIsNoCommand() {
+        assertEquals("url_open\nurl: https://example.com/?q=1", describe("url_open", """{"url":"https://example.com/?q=1"}"""))
+        assertEquals("Delete notes.txt", describeCall("Delete notes.txt", null))
+    }
+
+    @Test
+    fun sensitiveAppsAreBlockedAndOrdinaryOnesAreNot() {
+        for (app in listOf("com.android.settings", "com.google.android.permissioncontroller", "viva.republica.toss", "com.samsung.android.samsungpassautofill")) {
+            assertTrue(app, app in BlockedApps)
+        }
+        for (app in listOf("com.google.android.calculator", "com.brave.browser", "com.android.settings.intelligence")) assertFalse(app, app in BlockedApps)
+    }
+}

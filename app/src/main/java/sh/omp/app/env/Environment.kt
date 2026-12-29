@@ -85,6 +85,12 @@ class Environment(context: Context) {
         return ProcessBuilder(command).directory(directory).apply { environment() += variables() + extra }
     }
 
+    /** What omp must ask about. Rewritten at every start, because the agent can edit any file of this app. */
+    fun writePolicy(): File = File(files, "policy.yml").apply {
+        parentFile!!.mkdirs()
+        writeText(POLICY)
+    }
+
     suspend fun search(query: String): List<DebPackage> = lock.withLock { loadIndex(refresh = false) }.search(query)
 
     /** Installs [names] with their dependencies; packages whose recorded version is current are skipped. */
@@ -233,6 +239,10 @@ class Environment(context: Context) {
 
         /** Both need programs Android does not have; without a browser omp refuses to open a session. */
         private const val OMP_DEFAULTS = "browser:\n  enabled: false\ncomputer:\n  enabled: false\n"
+
+        /** Subagents run without asking, so starting one asks. The phone tools listed reach the network or run install scripts. */
+        private const val POLICY = "tools:\n  approval:\n    eval: prompt\n    task: prompt\n" +
+            "    mcp__phone_url_open: prompt\n    mcp__phone_package_install: prompt\n"
         private const val TERMUX = "https://packages.termux.dev/apt/termux-main/"
         private const val OMP = "https://github.com/jamesandrs/omp-termux/releases/latest/download/"
         private val REPOSITORIES = listOf(

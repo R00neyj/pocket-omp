@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -49,6 +50,15 @@ sealed class Prompt<T>(private val cancelled: T) {
 
 class PermissionPrompt(val title: String, val detail: String, val options: List<Option>) : Prompt<String?>(null) {
     data class Option(val id: String, val name: String, val kind: String)
+}
+
+/** Everything a call would do. omp cuts titles at 80 characters, and what is cut off cannot be judged. */
+internal fun describeCall(title: String, input: JsonObject?): String {
+    val fields = input.orEmpty().filterKeys { it != "i" && it != "_i" }
+    val body = fields.keys.firstOrNull { it == "command" || it == "code" }
+    val rest = fields.filterKeys { it != body }.map { (name, value) -> "$name: ${(value as? JsonPrimitive)?.content ?: value}" }
+    val head = if (body != null) (fields[body] as? JsonPrimitive)?.content ?: fields[body].toString() else title
+    return (listOf(head) + rest).filter { it.isNotBlank() }.joinToString("\n")
 }
 
 class FormPrompt(val message: String, val schema: JsonObject) : Prompt<JsonObject?>(null)
@@ -158,7 +168,7 @@ class AgentController(
     }
 
     private fun launchProcess(): Connection {
-        val command = listOf(environment.binary(engine.binary).path) + engine.arguments
+        val command = listOf(environment.binary(engine.binary).path) + engine.arguments + listOf("--config", environment.writePolicy().path)
         val process = environment.process(command, project, settings.variables.value).start()
         val stderr = ArrayDeque<String>()
         Thread({
@@ -357,9 +367,13 @@ class AgentController(
     private suspend fun answer(method: String, params: JsonObject): JsonElement = when (method) {
         "session/request_permission" -> {
             val call = params.obj("toolCall")
+            // A request may name the call only by its id.
+            val title = call?.string("title")?.ifBlank { null } ?: withContext(Dispatchers.Main) {
+                transcript.entries.filterIsInstance<Entry.Tool>().lastOrNull { it.id == call?.string("toolCallId") }?.title.orEmpty()
+            }
             val prompt = PermissionPrompt(
-                title = call?.string("title").orEmpty(),
-                detail = call?.obj("rawInput")?.toString().orEmpty(),
+                title = title,
+                detail = describeCall(title, call?.obj("rawInput")),
                 options = params.objects("options").map {
                     PermissionPrompt.Option(it.string("optionId").orEmpty(), it.string("name").orEmpty(), it.string("kind").orEmpty())
                 },
