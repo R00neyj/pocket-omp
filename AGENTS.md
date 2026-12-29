@@ -1,0 +1,46 @@
+# omp-mobile
+
+안드로이드 폰에서 omp(oh-my-pi)를 네이티브로 실행하는 앱. Kotlin + Jetpack Compose, 단일 모듈(`app`).
+
+## 디자인
+
+화면을 만들거나 고치기 전에 [디자인 기준](docs/design/DESIGN.md)과 [핵심 화면 시안](docs/design/index.html)을 먼저 본다. 색, 글자, 간격, 부품은 그 문서를 따른다. 시안은 HTML이지만 앱은 Compose로 만든다.
+
+## 문구 규칙
+
+- 앱 화면, 알림, 오류 메시지는 존댓말("-습니다", "-해 주세요")로 쓴다. 음슴체("-함", "-됨")를 쓰지 않는다.
+- 버튼과 탭 이름은 짧은 명사형("설치 시작", "닫기")으로 쓴다.
+- 에이전트가 읽는 문구(MCP 도구 설명과 결과, `ScreenException`)는 영어로 쓴다.
+- 코드 주석은 영어로, 코드만 봐서는 알 수 없는 이유만 적는다.
+
+## 구조
+
+- `env/`: Termux 패키지와 omp를 앱 데이터 폴더에 설치하고 프로세스 환경을 만든다.
+- `acp/`: `omp acp`를 자식 프로세스로 띄워 JSON-RPC로 대화한다. `Transcript`가 화면에 보이는 대화 상태다. 로그인만 `omp login`을 쓴다.
+- `mcp/`: 폰 기능(화면, 앱, 링크, 패키지 설치)을 에이전트에게 MCP 도구로 제공한다. 127.0.0.1 전용이며 토큰이 필요하다.
+- `screen/`: 접근성 서비스. 화면을 읽고 누른다.
+- `ui/`: Compose 화면.
+
+## 바꾸면 안 되는 것
+
+- `applicationId`는 `com.termux`와 같은 10글자여야 한다. 실행 파일 안의 경로를 같은 길이로 치환하기 때문이다.
+- `targetSdk`는 28로 둔다. 29부터는 앱 데이터 폴더의 파일을 실행할 수 없다. 그래서 Play 스토어에는 올릴 수 없다.
+- 에이전트가 omp 앱 자신의 화면을 읽거나 누르지 못하게 막는다. 승인 버튼을 스스로 누를 수 있기 때문이다. 같은 이유로 알림에 승인 버튼을 넣지 않는다.
+- 화면 조작은 앱을 시작할 때마다 꺼진 상태여야 한다.
+- 비밀번호 칸의 내용은 화면 읽기 결과에 넣지 않는다.
+- 사용자의 기존 Termux 앱(`com.termux`)은 건드리지 않는다.
+
+## agy 추가
+
+agy도 `agy acp`로 같은 규격을 쓴다. `AgentEngine`에 항목을 추가하고, `Environment`에 설치 방법을 더하고, 엔진 선택 UI를 만든다. 대화 화면과 MCP 도구는 그대로 쓴다.
+
+## 빌드와 검증
+
+Android SDK 37.2와 JDK 21이 필요하다. SDK 위치는 `local.properties`의 `sdk.dir`에 적는다.
+
+```
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+omp 실행 파일이 arm64 전용이므로 설치, 대화, 화면 조작은 실제 폰에서 확인한다. 앱 내부 파일은 `adb shell run-as sh.omp.app`으로 볼 수 있다.

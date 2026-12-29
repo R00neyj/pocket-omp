@@ -1,0 +1,108 @@
+package sh.omp.app.mcp
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import sh.omp.app.acp.array
+import sh.omp.app.acp.bool
+import sh.omp.app.acp.int
+import sh.omp.app.acp.string
+import sh.omp.app.env.Environment
+import sh.omp.app.screen.ScreenService
+
+/** What the agent can do on this phone beyond its own shell and file tools. */
+class DeviceTools(private val context: Context, private val environment: Environment) {
+    val all = listOf(
+        tool("screen_read", "List the visible elements of the app on the phone's screen, with ids to act on. Prefer this to screen_shot; use that when the layout or a picture matters.") {
+            ToolResult(ScreenService.active().read())
+        },
+        tool("screen_shot", "Take a screenshot of the phone. Pixels of the image are the coordinates screen_tap and screen_swipe take.") {
+            ToolResult("Screenshot", jpeg = ScreenService.active().screenshot())
+        },
+        tool("screen_tap", "Tap an element by its id from the latest screen_read, or a point. Returns the screen afterwards.", {
+            field("id", "integer", "Element id from screen_read")
+            field("x", "integer", "Used with y when no id fits")
+            field("y", "integer", "")
+            field("long", "boolean", "Press and hold")
+        }) { ToolResult(ScreenService.active().tap(it.int("id"), it.int("x"), it.int("y"), it.bool("long") == true)) },
+        tool("screen_swipe", "Drag from one point to another; to see further down a list, drag upwards. Returns the screen afterwards.", {
+            listOf("x1", "y1", "x2", "y2").forEach { field(it, "integer", "") }
+        }, listOf("x1", "y1", "x2", "y2")) {
+            ToolResult(ScreenService.active().swipe(it.need("x1"), it.need("y1"), it.need("x2"), it.need("y2")))
+        },
+        tool("screen_type", "Replace the text of an input field. Returns the screen afterwards.", {
+            field("id", "integer", "Field id from screen_read; the focused field when omitted")
+            field("text", "string", "")
+            field("submit", "boolean", "Press enter afterwards")
+        }, listOf("text")) {
+            ToolResult(ScreenService.active().type(it.int("id"), it.string("text").orEmpty(), it.bool("submit") == true))
+        },
+        tool("screen_key", "Press a system button. Returns the screen afterwards.", {
+            putJsonObject("key") {
+                put("type", "string")
+                putJsonArray("enum") { ScreenService.KEYS.keys.forEach { add(it) } }
+            }
+        }, listOf("key")) { ToolResult(ScreenService.active().key(it.string("key").orEmpty())) },
+        tool("app_list", "List the phone's launchable apps with their package names.") { ToolResult(apps()) },
+        tool("app_open", "Open an app by package name. Returns the screen afterwards.", {
+            field("package", "string", "")
+        }, listOf("package")) { ToolResult(ScreenService.active().open(it.string("package").orEmpty())) },
+        tool("url_open", "Show a web page, such as a local dev server, in the phone's browser. Works while the omp app is in front.", {
+            field("url", "string", "http or https")
+        }, listOf("url")) { arguments ->
+            val url = Uri.parse(arguments.string("url").orEmpty())
+            require(url.scheme == "http" || url.scheme == "https") { "Only http and https URLs can be opened" }
+            context.startActivity(Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            ToolResult("Asked the browser to open $url")
+        },
+        tool("package_search", "Search for command line tools and libraries that package_install can install.", {
+            field("query", "string", "")
+        }, listOf("query")) { arguments ->
+            ToolResult(environment.search(arguments.string("query").orEmpty())
+                .joinToString("\n") { "${it.name} ${it.version}: ${it.description}" }.ifEmpty { "No match" })
+        },
+        tool("package_install", "Install Termux packages into the shell environment. apt and pkg do not exist here; use this instead.", {
+            putJsonObject("packages") {
+                put("type", "array")
+                putJsonObject("items") { put("type", "string") }
+            }
+        }, listOf("packages")) { arguments ->
+            val names = arguments.array("packages").map { (it as JsonPrimitive).content }
+            val failed = environment.install(names)
+            ToolResult("Installed" + if (failed.isEmpty()) "" else "; setup scripts failed for: ${failed.joinToString()}")
+        },
+    )
+
+    private fun apps(): String {
+        val packages = context.packageManager
+        return packages.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .map { "${it.loadLabel(packages)}: ${it.activityInfo.packageName}" }.distinct().sorted().joinToString("\n")
+    }
+
+    private fun tool(
+        name: String,
+        description: String,
+        properties: JsonObjectBuilder.() -> Unit = {},
+        required: List<String> = emptyList(),
+        call: suspend (JsonObject) -> ToolResult,
+    ) = Tool(name, description, buildJsonObject {
+        put("type", "object")
+        putJsonObject("properties", properties)
+        putJsonArray("required") { required.forEach { add(it) } }
+    }, call)
+
+    private fun JsonObjectBuilder.field(name: String, type: String, description: String) = putJsonObject(name) {
+        put("type", type)
+        if (description.isNotEmpty()) put("description", description)
+    }
+
+    private fun JsonObject.need(name: String) = int(name) ?: throw IllegalArgumentException("$name is required")
+}

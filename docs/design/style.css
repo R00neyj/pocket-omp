@@ -1,0 +1,111 @@
+/* 값의 뜻과 사용 규칙은 DESIGN.md에 있다. 1px = 1dp. */
+:root {
+  --wall: #000000; --pane: #0a0a0c; --raised: #1a1a20; --ink: #f5f5f5; --ink2: #c3c4c7; --ink3: #919296; --line: #242428; --line2: #3c3c42; --omp: #fa8cd7; --ompfill: #f84fcc; --run: #00dbe4; --red: #ff7c6f; --add: #4fd1a5;
+  --key-top: #ffffff24; --key-edge: #00000080;
+  --sans: Geist, Pretendard, "Noto Sans KR", sans-serif;
+  --mono: "JetBrains Mono", Pretendard, monospace;
+}
+:root[data-theme="light"] {
+  --wall: #edf0f2; --pane: #fbfcfc; --raised: #ffffff; --ink: #0c1014; --ink2: #45505a; --ink3: #626d77; --line: #dde1e4; --line2: #b9c0c6; --omp: #ac0089; --ompfill: #cd1aa5; --run: #006871; --red: #cb2a1f; --add: #0b7a5e;
+  --key-top: #ffffff; --key-edge: #0c101426;
+}
+
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--wall); color: var(--ink); font: 400 15px/1.55 var(--sans); word-break: keep-all;
+  background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px); background-size: 62px 62px; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+:focus-visible { outline: 2px solid var(--ompfill); outline-offset: 2px; }
+h2 { font-size: 30px; line-height: 1.2; font-weight: 650; letter-spacing: -.04em; }
+h3 { font-size: 18px; line-height: 1.4; font-weight: 600; letter-spacing: -.02em; }
+h4 { font-size: 13px; font-weight: 500; color: var(--ink2); padding: 22px 0 8px; }
+h4 span, time { font-family: var(--mono); font-size: 12px; color: var(--ink3); font-weight: 400; }
+small { font-size: 13px; color: var(--ink3); font-weight: 400; }
+code, pre { font: 400 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: square; stroke-linejoin: miter; display: block; }
+
+.board { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; max-width: 1200px; margin: auto; padding: 32px 24px 8px; }
+.board h1 { font-size: 24px; letter-spacing: -.04em; font-weight: 650; }
+.board button { background: var(--raised); padding: 10px 16px; border-radius: 3px; border: 1px solid var(--line2); box-shadow: inset 0 1px 0 var(--key-top), inset 0 -2px 0 var(--key-edge); }
+main { display: flex; flex-wrap: wrap; gap: 40px; justify-content: center; padding: 24px 16px 64px; }
+figcaption { padding: 0 0 12px; font-weight: 600; }
+.phone { position: relative; width: 360px; height: 780px; overflow: hidden; display: flex; flex-direction: column; background: var(--pane); border-radius: 28px; box-shadow: 0 0 0 1px var(--line2); }
+
+.status { position: relative; display: flex; justify-content: space-between; padding: 12px 24px 4px; font: 500 12px/1.6 var(--mono); }
+.top { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 12px 10px 16px; min-height: 64px; }
+.top > h2, .title { flex: 1; min-width: 0; }
+.pi { color: var(--omp); }
+.top:has(.title) { padding-left: 8px; border-bottom: 1px solid var(--line); }
+.title h2 { font-size: 16px; font-weight: 600; letter-spacing: -.02em; }
+.title small, .title b { display: block; }
+.title small { font-family: var(--mono); font-size: 12px; }
+.title b { font-weight: 600; letter-spacing: -.02em; }
+.control .title small { font: 400 13px/1.5 var(--sans); }
+.field { position: absolute; left: 0; top: 0; width: 360px; height: 174px; image-rendering: pixelated; }
+.field ~ .scroll { padding-top: 92px; }
+.icon { width: 44px; height: 44px; display: grid; place-items: center; flex: none; border-radius: 3px; }
+.scroll { position: relative; flex: 1; overflow-y: auto; padding: 4px 16px 24px; scrollbar-width: none; }
+.row { display: flex; align-items: center; gap: 8px; }
+
+/* 작업 자취: 픽셀 하나가 도구 실행 하나 */
+.trace { display: flex; flex-wrap: wrap; gap: 2px; flex: 1; padding: 4px 0; }
+.trace i { width: 7px; height: 7px; background: var(--ink3); }
+.trace .run { background: var(--run); animation: blink 1.2s steps(2, jump-none) infinite; }
+.trace .wait { background: var(--ompfill); }
+.trace .fail { background: var(--red); }
+.trace .todo { background: none; box-shadow: inset 0 0 0 1px var(--line2); }
+@keyframes blink { from { opacity: 1; } to { opacity: .25; } }
+
+.needs { background: var(--pane); border: 1px solid var(--ompfill); border-radius: 2px; padding: 14px; }
+.needs code { display: block; padding: 4px 0 12px; color: var(--ink2); }
+.tag { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 500; color: var(--omp); padding-bottom: 6px; }
+.tag::before { content: ""; width: 7px; height: 7px; background: var(--ompfill); }
+.task { display: block; padding: 12px 14px; border: 1px solid var(--line); border-radius: 2px; margin-top: -1px; }
+.task b { font-weight: 600; letter-spacing: -.02em; }
+.now { font-size: 13px; color: var(--ink3); }
+.now.run { color: var(--run); }
+.line { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+
+/* 버튼은 눌리는 키처럼: 위쪽 밝은 선, 아래쪽 두꺼운 어두운 선 */
+.button { display: inline-block; min-height: 44px; padding: 10px 18px 12px; border-radius: 3px; background: var(--ink); color: var(--pane); font-weight: 600; line-height: 22px; text-align: center; letter-spacing: -.01em; box-shadow: inset 0 -3px 0 #80808080; transition: transform .11s; }
+.button:active { transform: translateY(1px); box-shadow: none; }
+.button.quiet { background: var(--raised); color: var(--ink); border: 1px solid var(--line2); box-shadow: inset 0 1px 0 var(--key-top), inset 0 -2px 0 var(--key-edge); font-weight: 500; padding-inline: 8px; }
+.button.stop { background: var(--red); color: var(--pane); }
+.wide { width: 100%; min-height: 50px; padding-block: 13px 15px; }
+.pair { display: grid; grid-template-columns: 1.6fr 1fr; gap: 8px; }
+
+/* 입력창과 조작 창만 둥글다. 떠 있는 것이라는 표시다 */
+.composer { position: relative; margin: 0 10px 18px; padding: 14px 8px 8px 16px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line2); }
+.composer p { color: var(--ink3); padding-bottom: 10px; }
+.composer .row { gap: 6px; margin-left: -6px; }
+.talkbar .row { gap: 0; margin-left: -12px; }
+.chip { min-height: 32px; padding: 0 10px; border-radius: 3px; border: 1px solid var(--line2); font: 400 12px var(--mono); white-space: nowrap; }
+.send { margin-left: auto; width: 44px; height: 44px; border-radius: 3px; background: var(--ink); color: var(--pane); display: grid; place-items: center; flex: none; box-shadow: inset 0 -3px 0 #80808080; }
+
+.talk { display: grid; gap: 16px; align-content: start; padding-top: 16px; }
+.me { justify-self: end; max-width: 284px; padding: 10px 14px; border-radius: 10px 10px 2px 10px; background: var(--raised); }
+:root[data-theme="light"] .me { background: var(--wall); }
+.steps { list-style: none; padding: 0; font-size: 14px; }
+.steps li { position: relative; padding: 0 0 14px 22px; }
+.steps li::before { content: ""; position: absolute; left: 0; top: 7px; width: 7px; height: 7px; background: var(--ink3); }
+.steps li:not(:last-child)::after { content: ""; position: absolute; left: 3px; top: 18px; bottom: -3px; width: 1px; background: var(--line2); }
+.steps li:last-child { padding-bottom: 0; }
+.steps .wait { color: var(--omp); font-weight: 600; }
+.steps .wait::before { background: var(--ompfill); }
+.steps pre { margin-top: 6px; padding: 10px 12px; border-radius: 2px; border: 1px solid var(--line); background: var(--wall); }
+del { color: var(--red); text-decoration: none; } ins { color: var(--add); text-decoration: none; }
+.sheet { border-top: 1px solid var(--ompfill); padding: 18px 16px 26px; display: grid; gap: 10px; background: var(--pane); }
+.sheet pre { background: var(--wall); border: 1px solid var(--line2); padding: 14px; border-radius: 2px; font-size: 14px; }
+[data-state="approval"] .talkbar, [data-state="talk"] .sheet { display: none; }
+
+/* 다른 앱의 화면이라 omp의 색을 쓰지 않는다 */
+.other { background: #f7f7f9; color: #1b1b1f; }
+.app { padding: 40px 24px; flex: 1; font-family: Pretendard, sans-serif; }
+.app h2 { font-size: 32px; padding-bottom: 20px; font-weight: 500; }
+.app p { display: flex; justify-content: space-between; align-items: center; height: 64px; font-size: 17px; }
+.app i { position: relative; width: 46px; height: 26px; border-radius: 13px; background: #c9c9d1; }
+.app i::after { content: ""; position: absolute; width: 20px; height: 20px; border-radius: 50%; background: #fff; left: 3px; top: 3px; }
+.app .on { background: #6b6b78; } .app .on::after { left: 23px; }
+.target::before { content: ""; position: absolute; inset: -11px; border-radius: 2px; border: 2px solid #cd1aa5; }
+.control { position: absolute; left: 10px; right: 10px; bottom: 26px; padding: 12px 12px 10px 16px; border-radius: 10px; background: var(--raised); color: var(--ink); border: 1px solid var(--line2); box-shadow: 0 14px 36px -10px #0008; display: grid; gap: 6px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

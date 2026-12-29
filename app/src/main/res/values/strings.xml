@@ -1,0 +1,3 @@
+<resources>
+    <string name="screen_service_description">omp 에이전트가 화면 내용을 읽고 탭, 스크롤, 입력을 실행할 때 사용합니다. 앱의 화면 탭에서 조작을 켠 동안에만 동작하며, 읽은 화면은 선택한 AI 모델 제공사로 전송됩니다.</string>
+</resources>

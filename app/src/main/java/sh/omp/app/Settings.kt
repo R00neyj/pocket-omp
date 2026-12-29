@@ -1,0 +1,32 @@
+package sh.omp.app
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+class Settings(context: Context) {
+    private val store = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    var project: String?
+        get() = store.getString("project", null)
+        set(value) = store.edit().putString("project", value).apply()
+
+    /** Environment variables for the agent, such as provider API keys. */
+    private val _variables = MutableStateFlow(
+        store.getString("variables", null)
+            ?.let { Json.parseToJsonElement(it).jsonObject.mapValues { entry -> entry.value.jsonPrimitive.content } }
+            .orEmpty(),
+    )
+    val variables: StateFlow<Map<String, String>> = _variables
+
+    fun setVariable(name: String, value: String?) {
+        val next = if (value == null) _variables.value - name else _variables.value + (name to value)
+        _variables.value = next
+        store.edit().putString("variables", JsonObject(next.mapValues { JsonPrimitive(it.value) }).toString()).apply()
+    }
+}
