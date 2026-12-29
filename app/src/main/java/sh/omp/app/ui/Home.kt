@@ -281,7 +281,7 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
     val name by app.settings.companionName.collectAsState()
     val assistant = HubState.Assistant(
         name = name ?: t("omp.name"),
-        last = if (freshNews) newest!!.title else ((said as? Entry.Agent)?.text ?: (said as? Entry.User)?.text)?.let { Format.title(it) },
+        last = if (freshNews) newest!!.title else ((said as? Entry.Agent)?.text?.let(::plainText) ?: (said as? Entry.User)?.text)?.let { Format.title(it) },
         time = (if (freshNews) newest!!.at else at?.let(Instant::ofEpochMilli))?.let { Format.moment(it.toString(), language) },
         news = news.count { it.at.toEpochMilli() > seen }, running = chat?.running == true,
     ) { agent.openCompanion(); onOpen(agent) }

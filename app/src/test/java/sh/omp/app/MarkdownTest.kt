@@ -7,6 +7,7 @@ import sh.omp.app.ui.Block.Align.Center
 import sh.omp.app.ui.Block.Align.End
 import sh.omp.app.ui.Block.Align.Start
 import sh.omp.app.ui.parseMarkdown
+import sh.omp.app.ui.plainText
 
 class MarkdownTest {
     private fun table(source: String) = parseMarkdown(source).single() as Block.Table
@@ -49,5 +50,10 @@ class MarkdownTest {
     fun theTableEndsBeforeTheNextBlock() {
         val blocks = parseMarkdown("앞 글\n|a|b|\n|-|-|\n|1|2|\n- c | d\n\n뒤")
         assertEquals(listOf(Block.Paragraph("앞 글"), table("|a|b|\n|-|-|\n|1|2|"), Block.Item("•", 0, "c | d"), Block.Paragraph("뒤")), blocks)
+    }
+
+    @Test fun previewsHaveNoMarks() {
+        assertEquals("docs and code, bold 2 * 3 * 4", plainText("[docs](https://omp.sh/?a=1) and `code`, **bold** 2 * 3 * 4"))
+        assertEquals("Title\nfirst\n-5 degrees", plainText("## Title\n- first\n-5 degrees"))
     }
 }

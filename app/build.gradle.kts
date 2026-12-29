@@ -4,7 +4,7 @@ plugins {
 }
 
 // The release tag is this with a "v" in front; see docs/release.md.
-val appVersion = "0.1.0"
+val appVersion = "0.1.1"
 val releaseKeystore: String? = System.getenv("OMP_KEYSTORE_FILE")?.takeIf { it.isNotEmpty() }
 
 android {

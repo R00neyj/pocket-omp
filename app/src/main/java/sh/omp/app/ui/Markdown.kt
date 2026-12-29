@@ -125,6 +125,14 @@ private fun alignments(line: String): List<Block.Align>? {
 
 private fun startsBlock(line: String) = line.trimStart().startsWith("```") || HEADER.containsMatchIn(line) || ITEM.containsMatchIn(line)
 
+/** For one line in a list, where the marks would only be noise. */
+internal fun plainText(source: String): String = INLINE.replace(source.lineSequence().joinToString("\n") { it.replace(LEADING, "") }) { match ->
+    val (code, bold, label, _, italic) = match.destructured
+    code.ifEmpty { bold.ifEmpty { label.ifEmpty { italic } } }
+}
+
+private val LEADING = Regex("^\\s*(#{1,6}\\s+|[-*+]\\s+|>\\s?)")
+
 fun parseMarkdown(source: String): List<Block> {
     val blocks = ArrayList<Block>()
     val paragraph = ArrayList<String>()
