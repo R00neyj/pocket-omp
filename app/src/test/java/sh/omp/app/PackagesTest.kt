@@ -48,4 +48,13 @@ class PackagesTest {
     fun missingDependencyFailsTheInstall() {
         assertThrows(InstallException::class.java) { index(entry("app", "Depends: gone\n")).closure(listOf("app")) }
     }
+
+    @Test
+    fun aSecondRepositoryAddsPackagesButReplacesNone() {
+        val own = PackageIndex.parse((entry("bash", "") + "\n" + entry("omp", "Provides: curl\n")).reader().buffered(), "https://other/")
+        val merged = index(entry("bash", "") + "\n" + entry("curl", "")) + own
+        assertEquals("https://host/bash.deb", merged["bash"]!!.url)
+        assertEquals("https://host/curl.deb", merged["curl"]!!.url)
+        assertEquals("https://other/omp.deb", merged["omp"]!!.url)
+    }
 }

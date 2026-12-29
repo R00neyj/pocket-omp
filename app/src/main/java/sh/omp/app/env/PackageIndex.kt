@@ -37,8 +37,9 @@ class PackageIndex(packages: List<DebPackage>, private val providers: Map<String
         return done.values.toList()
     }
 
+    /** Adds packages this index lacks. [other] cannot replace any: it is trusted less. */
     operator fun plus(other: PackageIndex) =
-        PackageIndex(byName.values + other.byName.values, providers + other.providers)
+        PackageIndex(other.byName.values + byName.values, other.providers + providers)
 
     companion object {
         fun parse(reader: BufferedReader, baseUrl: String): PackageIndex {
