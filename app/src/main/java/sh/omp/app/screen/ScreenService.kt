@@ -42,6 +42,8 @@ class ScreenService : AccessibilityService() {
     @Volatile
     private var elements = emptyList<Element>()
     private var badge: TextView? = null
+    /** The app driven last. */
+    private var target: String? = null
     private val windowManager get() = getSystemService(WindowManager::class.java)
 
     private val scale: Float
@@ -95,6 +97,7 @@ class ScreenService : AccessibilityService() {
         // Split screen, pop-up and picture-in-picture put other apps within reach of a tap or a screenshot.
         val visible = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.mapNotNull { it.root?.packageName }
         (visible + root.packageName).forEach { requireAllowed(it.toString()) }
+        target = root.packageName.toString()
         return root
     }
 
@@ -163,7 +166,25 @@ class ScreenService : AccessibilityService() {
         return element.node
     }
 
+    /** Presses several elements of one screen in order; stops at the first that changed. */
+    suspend fun tapAll(ids: List<Int>): String {
+        ids.forEachIndexed { done, id ->
+            try {
+                press(id, null, null, long = false)
+            } catch (e: ScreenException) {
+                throw ScreenException("Tapped $done of ${ids.size}. ${e.message}")
+            }
+            delay(120)
+        }
+        return after()
+    }
+
     suspend fun tap(id: Int?, x: Int?, y: Int?, long: Boolean): String {
+        press(id, x, y, long)
+        return after()
+    }
+
+    private suspend fun press(id: Int?, x: Int?, y: Int?, long: Boolean) {
         root()
         if (id != null) {
             val node = element(id)
@@ -177,7 +198,6 @@ class ScreenService : AccessibilityService() {
             if (x == null || y == null) throw ScreenException("Give an id, or x and y.")
             gesture(x / scale, y / scale, x / scale, y / scale, if (long) 700 else 60)
         }
-        return after()
     }
 
     suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int): String {
@@ -281,6 +301,13 @@ class ScreenService : AccessibilityService() {
             val target = service ?: return
             _control.value = on
             target.showBadge(on)
+        }
+
+        /** Approving brings this app to the front, where the agent can do nothing; this goes back to its work. */
+        fun returnToTarget() {
+            val current = service?.takeIf { _control.value } ?: return
+            val intent = current.target?.let(current.packageManager::getLaunchIntentForPackage) ?: return
+            current.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
 
         fun active(): ScreenService {

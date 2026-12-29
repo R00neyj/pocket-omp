@@ -3,6 +3,8 @@ package sh.omp.app.mcp
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
@@ -20,6 +22,9 @@ import sh.omp.app.screen.ScreenService
 
 /** What the agent can do on this phone beyond its own shell and file tools. */
 class DeviceTools(private val context: Context, private val environment: Environment) {
+    /** Ids belong to the latest screen_read, so calls from several conversations must not interleave. */
+    private val screen = Mutex()
+
     val all = listOf(
         tool("screen_read", "List the visible elements of the app on the phone's screen, with ids to act on. Prefer this to screen_shot; use that when the layout or a picture matters.") {
             ToolResult(ScreenService.active().read())
@@ -29,10 +34,19 @@ class DeviceTools(private val context: Context, private val environment: Environ
         },
         tool("screen_tap", "Tap an element by its id from the latest screen_read, or a point. Returns the screen afterwards.", {
             field("id", "integer", "Element id from screen_read")
+            putJsonObject("ids") {
+                put("type", "array")
+                put("description", "Several ids to tap in order, for example the keys of a keypad. Faster than one call each")
+                putJsonObject("items") { put("type", "integer") }
+            }
             field("x", "integer", "Used with y when no id fits")
             field("y", "integer", "")
             field("long", "boolean", "Press and hold")
-        }) { ToolResult(ScreenService.active().tap(it.int("id"), it.int("x"), it.int("y"), it.bool("long") == true)) },
+        }) {
+            val ids = it.array("ids").map { id -> (id as JsonPrimitive).content.toInt() }
+            val service = ScreenService.active()
+            ToolResult(if (ids.isNotEmpty()) service.tapAll(ids) else service.tap(it.int("id"), it.int("x"), it.int("y"), it.bool("long") == true))
+        },
         tool("screen_swipe", "Drag from one point to another; to see further down a list, drag upwards. Returns the screen afterwards.", {
             listOf("x1", "y1", "x2", "y2").forEach { field(it, "integer", "") }
         }, listOf("x1", "y1", "x2", "y2")) {
@@ -97,7 +111,7 @@ class DeviceTools(private val context: Context, private val environment: Environ
         put("type", "object")
         putJsonObject("properties", properties)
         putJsonArray("required") { required.forEach { add(it) } }
-    }, call)
+    }, if (name.startsWith("screen_") || name == "app_open") { arguments -> screen.withLock { call(arguments) } } else call)
 
     private fun JsonObjectBuilder.field(name: String, type: String, description: String) = putJsonObject(name) {
         put("type", type)
