@@ -47,6 +47,15 @@ Chunks arrive in uneven bursts, which made text jump.
 
 제목은 훅이 검사한다. 레포를 받은 뒤 한 번 실행한다: `git config core.hooksPath .githooks`
 
+## 브랜치와 배포
+
+혼자 개발하므로 `main` 하나만 쓴다. PR은 만들지 않는다.
+
+- `main`에 바로 커밋하고 푸시한다. 앱 코드를 바꿨으면 푸시하기 전에 빌드와 테스트가 통과해야 한다.
+- 버릴 수도 있는 실험이나 며칠 동안 앱이 깨지는 작업만 `try/이름` 브랜치에서 한다. 끝나면 `main`에 합치고 지운다.
+- 푸시한 커밋은 고쳐 쓰지 않는다. 잘못된 커밋은 `git revert`로 되돌린다.
+- 폰에서 확인한 버전에만 `v0.1.0` 같은 태그를 붙이고, GitHub Releases에 APK를 올린다.
+
 ## 바꾸면 안 되는 것
 
 - `applicationId`는 `com.termux`와 같은 10글자여야 한다. 실행 파일 안의 경로를 같은 길이로 치환하기 때문이다.
