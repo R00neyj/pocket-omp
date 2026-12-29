@@ -2,10 +2,19 @@ package sh.omp.app
 
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import sh.omp.app.acp.Choice
 import sh.omp.app.env.OmpSetting
+import sh.omp.app.i18n.Brightness
+import sh.omp.app.ui.LanguagePage
+import sh.omp.app.ui.LanguageView
+import sh.omp.app.ui.PickedPack
 import sh.omp.app.ui.AboutPage
 import sh.omp.app.ui.AdvancedPage
 import sh.omp.app.ui.AdvancedView
@@ -31,6 +40,10 @@ private val advanced = listOf(
     setting("tui.hyperlinks", "enum", null, "appearance", choices = listOf("off", "auto", "always")),
     setting("searxng.token", "string", null, "appearance").copy(hidden = true),
     setting("compaction.thresholdTokens", "number", JsonPrimitive(-1), "appearance", ""),
+    // Real omp keys, which the Korean texts know.
+    setting("tools.artifactSpillThreshold", "number", JsonPrimitive(50), "tools", "Tool output above this size is saved as an artifact"),
+    setting("tools.approvalMode", "enum", JsonPrimitive("yolo"), "tools", "Approval mode", listOf("always-ask", "write", "yolo")),
+    setting("startup.quiet", "boolean", JsonPrimitive(false), "interaction", "Skip the welcome screen and startup messages"),
 ) + List(1000) { setting("internal.item$it", "boolean", null, "internal") }
 
 @Composable
@@ -51,8 +64,27 @@ fun SettingsSample(name: String) {
             failed = false, retry = {}, choose = { _, _ -> },
         ),
     ) {}
+    else if (name == "settings-language") LanguageSample()
     else SettingsList(
-        SettingsValues(LONG, "$LONG · high", "자동", "접근성을 켜야 해요", "omp 19.8.16", "0.1.0"),
-        rememberScrollState(), {}, {}, {}, {}, {}, {}, {}, {},
+        SettingsValues(LONG, "$LONG · high", "자동", "접근성을 켜야 해요", "omp 19.8.16", "한국어", "0.1.0"),
+        rememberScrollState(), {}, {}, {}, {}, {}, {}, {}, {}, {},
     )
+}
+
+private val PACK = """{"format":1,"id":"ja","name":"日本語","version":"1.0.0","author":"$LONG",
+    "strings":{"common.back":"戻る","hub.settings":"{x}"},"omp":{"settings":{"startup.quiet":{"label":"静かに起動"}}}}""".encodeToByteArray()
+
+/** The page with one added pack and the sheet that asks before adding it. */
+@Composable
+private fun LanguageSample() {
+    val languages = (LocalContext.current.applicationContext as App).languages
+    val pack = remember { languages.read(PACK) }
+    var picked by remember { mutableStateOf<PickedPack?>(PickedPack(pack, PACK)) }
+    LanguagePage(
+        LanguageView(
+            languages.all + pack, chosen = "ja", Brightness.System, picked, "language.error.not_json",
+            choose = {}, setBrightness = {}, pick = { picked = PickedPack(pack, PACK) },
+            confirm = { picked = null }, cancel = { picked = null }, remove = {},
+        ),
+    ) {}
 }

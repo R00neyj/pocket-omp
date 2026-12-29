@@ -37,6 +37,9 @@ class PackageIndex(packages: List<DebPackage>, private val providers: Map<String
         return done.values.toList()
     }
 
+    /** The package [name] alone, without the virtual names it claims to provide. */
+    fun only(name: String) = PackageIndex(listOfNotNull(byName[name]), emptyMap())
+
     /** Adds packages this index lacks. [other] cannot replace any: it is trusted less. */
     operator fun plus(other: PackageIndex) =
         PackageIndex(other.byName.values + byName.values, other.providers + providers)

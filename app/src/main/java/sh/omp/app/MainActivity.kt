@@ -4,8 +4,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import sh.omp.app.i18n.Appearance
 import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.screen.ScreenService
 import sh.omp.app.ui.Home
@@ -17,7 +20,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { CompositionLocalProvider(LocalLanguage provides remember { app.languages.select(null) }) { OmpTheme { Home(app) } } }
+        val appearance = Appearance.of(app).apply { refresh() }
+        setContent {
+            val language by appearance.current.collectAsState()
+            val brightness by appearance.brightness.collectAsState()
+            CompositionLocalProvider(LocalLanguage provides language) {
+                OmpTheme(brightness.dark ?: isSystemInDarkTheme()) { Home(app) }
+            }
+        }
     }
 
     override fun onStart() {

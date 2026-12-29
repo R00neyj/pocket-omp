@@ -24,6 +24,7 @@ import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /** [title] and [detail] are keys of the language files. */
@@ -43,6 +44,10 @@ class Environment(context: Context) {
     private val shims = File(files, "shims")
     private val ompConfig = File(home, ".omp/agent/config.yml")
     private val record = File(prefix, "var/lib/omp-mobile/installed.json")
+
+    /** Date of the newest Termux package list accepted, so that an older one cannot be replayed. */
+    private val releaseDate = File(record.parentFile, "release-date")
+    private val assets = context.assets
 
     private val lock = Mutex()
     private var index: PackageIndex? = null
@@ -85,6 +90,12 @@ class Environment(context: Context) {
             setExecutable(true)
         }
         return ProcessBuilder(command).directory(directory).apply { environment() += variables() + extra }
+    }
+
+    /** The extension that reports to the app and guards what leaves the phone. Rewritten at every start, like the policy. */
+    fun writeExtension(): File = File(files, "mobile.ts").apply {
+        parentFile!!.mkdirs()
+        assets.open("omp/mobile.ts").use { source -> outputStream().use { source.copyTo(it) } }
     }
 
     /** What omp must ask about. Rewritten at every start, because the agent can edit any file of this app. */
@@ -155,10 +166,28 @@ class Environment(context: Context) {
 
     private fun loadIndex(refresh: Boolean): PackageIndex {
         index?.takeIf { !refresh }?.let { return it }
-        return REPOSITORIES.map { repo ->
-            retry { open(repo.index).run { inputStream.bufferedReader().use { PackageIndex.parse(it, repo.base) } } }
-        }.reduce(PackageIndex::plus).also { index = it }
+        // omp's repository is not signed, so it is trusted for omp alone.
+        val omp = retry { PackageIndex.parse(fetch("${OMP}Packages").inputStream().bufferedReader(), OMP) }.only("omp")
+        return (termuxIndex() + omp).also { index = it }
     }
+
+    /** Termux's package list, checked against the InRelease file its build key signs. */
+    private fun termuxIndex(): PackageIndex {
+        val keys = listOf(OpenPgp.publicKey(assets.open(TERMUX_KEY).use { it.readBytes() }))
+        val last = if (releaseDate.exists()) Instant.parse(releaseDate.readText()) else Instant.MIN
+        val (release, packages) = retry {
+            val inRelease = fetch("${TERMUX}dists/stable/InRelease").decodeToString()
+            val release = AptRelease.verify(inRelease, keys, "stable", Instant.now(), last)
+            val packages = fetch("${TERMUX}dists/stable/$TERMUX_PACKAGES")
+            release.check(TERMUX_PACKAGES, packages)
+            release to packages
+        }
+        releaseDate.parentFile!!.mkdirs()
+        releaseDate.writeText(release.date.toString())
+        return PackageIndex.parse(packages.inputStream().bufferedReader(), TERMUX)
+    }
+
+    private fun fetch(url: String): ByteArray = open(url).inputStream.use { it.readBytes() }
 
     private suspend fun download(pkg: DebPackage, onProgress: (Long) -> Unit): File {
         val target = File(cache, "${pkg.name}.deb")
@@ -234,8 +263,6 @@ class Environment(context: Context) {
         Files.move(next.toPath(), record.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }
 
-    private class Repository(val index: String, val base: String)
-
     companion object {
         private const val MB = 1024 * 1024
 
@@ -269,10 +296,14 @@ class Environment(context: Context) {
 
         private const val TERMUX = "https://packages.termux.dev/apt/termux-main/"
         private const val OMP = "https://github.com/jamesandrs/omp-termux/releases/latest/download/"
-        private val REPOSITORIES = listOf(
-            Repository("${TERMUX}dists/stable/main/binary-aarch64/Packages", TERMUX),
-            Repository("${OMP}Packages", OMP),
-        )
+        private const val TERMUX_PACKAGES = "main/binary-aarch64/Packages"
+
+        /**
+         * The key of Termux's automatic builds, which signs the stable repository:
+         * CC72CF8BA7DBFA0182877D045A897D96E57CF20C. From `packages/termux-keyring/termux-autobuilds.gpg`
+         * of github.com/termux/termux-packages; the same bytes ship in the termux-keyring 3.15 package.
+         */
+        internal const val TERMUX_KEY = "keys/termux-autobuilds.gpg"
 
         private val REQUIRED = listOf(
             "bash", "coreutils", "termux-exec", "ca-certificates", "curl", "git", "ripgrep", "fd", "grep", "sed", "gawk",

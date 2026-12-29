@@ -59,6 +59,7 @@ class Colors(
     val run: Color,
     val red: Color,
     val add: Color,
+    val fire: Color,
     val scrim: Color,
     val isLight: Boolean,
 )
@@ -67,14 +68,14 @@ val DarkColors = Colors(
     pane = Color(0xFF0B0B0D), card = Color(0xFF18181C), raised = Color(0xFF26262C),
     ink = Color(0xFFF4F4F6), ink2 = Color(0xFFC6C6CC), ink3 = Color(0xFF96969F), line = Color(0xFF2C2C33),
     omp = Color(0xFFFA8CD7), ompfill = Color(0xFFFF62CF), run = Color(0xFF2FD3DC), red = Color(0xFFFF7C6F),
-    add = Color(0xFF6FD384), scrim = Color.Black.copy(alpha = 0.6f), isLight = false,
+    add = Color(0xFF6FD384), fire = Color(0xFFFF9A3D), scrim = Color.Black.copy(alpha = 0.6f), isLight = false,
 )
 
 val LightColors = Colors(
     pane = Color(0xFFF5F6F8), card = Color(0xFFFFFFFF), raised = Color(0xFFE4E6EB),
     ink = Color(0xFF101116), ink2 = Color(0xFF43454E), ink3 = Color(0xFF62656F), line = Color(0xFFDFE1E6),
     omp = Color(0xFFAC0089), ompfill = Color(0xFFCD1AA5), run = Color(0xFF006D76), red = Color(0xFFC4271C),
-    add = Color(0xFF1B7337), scrim = Color(0xFF101116).copy(alpha = 0.4f), isLight = true,
+    add = Color(0xFF1B7337), fire = Color(0xFFB45309), scrim = Color(0xFF101116).copy(alpha = 0.4f), isLight = true,
 )
 
 internal val LocalColors = staticCompositionLocalOf { DarkColors }
@@ -173,8 +174,8 @@ private fun materialColors(c: Colors) = (if (c.isLight) lightColorScheme() else 
 )
 
 @Composable
-fun OmpTheme(content: @Composable () -> Unit) {
-    val colors = if (isSystemInDarkTheme()) DarkColors else LightColors
+fun OmpTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val colors = if (dark) DarkColors else LightColors
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect

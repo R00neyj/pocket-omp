@@ -13,6 +13,7 @@ sealed interface Entry {
     data class Agent(val text: String, val messageId: String?) : Entry
     data class Thought(val text: String, val messageId: String?) : Entry
     data class Notice(val text: String, val error: Boolean = false) : Entry
+    data class Compacted(val before: Int?) : Entry
     data class Tool(
         val id: String,
         val title: String,
@@ -28,6 +29,7 @@ sealed interface Entry {
     }
 }
 
+data class Chore(val key: String, val args: List<Pair<String, Any>> = emptyList())
 data class PlanStep(val text: String, val status: String)
 data class Choice(val value: String, val name: String, val description: String?)
 data class ConfigOption(val id: String, val name: String, val category: String?, val current: String, val choices: List<Choice>) {
@@ -47,6 +49,15 @@ class Transcript {
     var usage by mutableStateOf<Usage?>(null)
         private set
     var title by mutableStateOf<String?>(null)
+    /** Null while unknown or switched off. */
+    var compaction by mutableStateOf<Compaction?>(null)
+    /** What omp itself is busy with between steps: a string key with its arguments. */
+    var chore by mutableStateOf<Chore?>(null)
+
+    /** ACP reports usage only when a turn ends; this fills in a conversation that was just opened. */
+    fun measured(used: Int, size: Int) {
+        if (size > 0) usage = Usage(used, size, usage?.cost)
+    }
 
     fun clear() {
         entries.clear()

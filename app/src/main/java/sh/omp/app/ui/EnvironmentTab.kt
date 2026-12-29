@@ -16,6 +16,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -29,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +43,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import sh.omp.app.App
 import sh.omp.app.acp.OmpLogin
+import sh.omp.app.acp.providerName
 import sh.omp.app.env.Bundle
 import sh.omp.app.env.Environment
 import sh.omp.app.env.InstallException
@@ -120,9 +128,31 @@ fun ToolsSettings(app: App) {
 }
 
 @Composable
-fun AiSettings(app: App) {
-    LoginPanel(app)
+fun AiSettings(app: App, onAdd: () -> Unit) {
+    val models = modelChoices(app).groupingBy { it.value.substringBefore('/') }.eachCount()
+    Card(Modifier.fillMaxWidth()) {
+        Heading(t("ai.accounts"))
+        if (models.isEmpty()) Muted(t("ai.none"))
+        models.forEach { (name, count) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = space8), Arrangement.spacedBy(space12), Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(providerName(name), style = Type.body, color = colors.ink)
+                    Text(t("ai.count", "count" to count), style = Type.caption, color = colors.ink3)
+                }
+                Icon(Icons.Outlined.Check, null, Modifier.size(22.dp), tint = colors.ink3)
+            }
+        }
+        NavRow(t("ai.add_ai"), t("ai.add_help"), onAdd)
+    }
     KeysPanel(app)
+}
+
+/** A page of its own, so that the list of providers opens and closes like every other page. */
+@Composable
+fun AddAi(app: App, onDone: () -> Unit) {
+    val login = rememberLogin(app) { app.agent.restart(); onDone() }
+    LaunchedEffect(login) { login.open() }
+    LoginFlow(login)
 }
 
 /** An `omp login` that opens sign-in pages in the browser and ends with the screen that asked for it. */
@@ -187,20 +217,6 @@ internal fun ProviderList(providers: List<String>, onPick: (Int, String) -> Unit
     val shown = providers.withIndex().filter { it.value.contains(query.trim(), true) }
     if (shown.isEmpty()) Muted(t("field.no_match", "query" to query.trim()))
     shown.forEach { (index, name) -> NavRow(name, null, { onPick(index, name) }) }
-}
-
-@Composable
-private fun LoginPanel(app: App) {
-    val login = rememberLogin(app) { app.agent.restart() }
-    var open by remember { mutableStateOf(false) }
-    val models = modelChoices(app)
-    Card(Modifier.fillMaxWidth()) {
-        Heading(t("ai.login"))
-        val names = models.map { it.value.substringBefore('/') }.distinct()
-        Muted(if (names.isEmpty()) t("ai.none") else t("ai.connected", "names" to names.joinToString(), "count" to models.size))
-        OmpButton(t(if (open) "ai.close" else "ai.open"), { open = !open; if (open) login.open() else login.close() }, kind = ButtonKind.Quiet)
-        if (open) LoginFlow(login)
-    }
 }
 
 @Composable

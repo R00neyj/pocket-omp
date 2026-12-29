@@ -49,8 +49,15 @@ omp는 명령을 실행하고, 파일을 고치고, 다른 앱을 누를 수 있
 | 화면을 만지거나 omp를 열면 멈추기 | 있음 |
 | 동시에 온 누르기 막기 | 있음. 순서가 섞여 엉뚱한 것을 누르지 않게 하나씩만 실행한다 |
 | 누르는 횟수 제한 | 없음 |
-| Termux 패키지 목록의 서명 확인 | 없음. 지금은 HTTPS와 SHA-256만 확인 |
+| Termux 패키지 목록의 서명 확인 | 있음. 아래 "패키지 목록의 서명"에 적었다 |
 | release 빌드와 서명 | 없음. 첫 배포 전에 |
+
+## 패키지 목록의 서명
+
+- Termux 저장소는 `dists/stable/InRelease`의 서명을 확인하고, 거기 적힌 크기와 SHA-256이 `Packages`와 같을 때만 쓴다. 유효 기간(`Valid-Until`, 지금 Termux는 적지 않는다)이 지났거나 전에 받은 것보다 날짜가 오래된 목록은 거절한다. 실패하면 설치를 멈추고 다른 방법으로 넘어가지 않는다.
+- 믿는 키는 Termux 자동 빌드 키 하나다: `CC72CF8BA7DBFA0182877D045A897D96E57CF20C` (RSA 4096, `app/src/main/assets/keys/termux-autobuilds.gpg`). Termux가 서명 키를 바꾸면 앱을 고쳐야 한다.
+- 키 출처: [termux-packages의 `packages/termux-keyring`](https://github.com/termux/termux-packages/tree/master/packages/termux-keyring). `packages.termux.dev`의 `termux-keyring` 3.15 패키지에 든 파일과 바이트까지 같고, `keyserver.ubuntu.com`의 지문도 같다(2026-12-30 확인).
+- omp를 받는 저장소(`jamesandrs/omp-termux`의 GitHub 릴리스)는 서명이 없다. HTTPS와 SHA-256만 확인하며, 그 목록에서는 `omp` 패키지만 가져온다.
 
 ## 하지 않기로 한 것
 

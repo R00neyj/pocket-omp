@@ -3,6 +3,7 @@ package sh.omp.app.ui
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -58,6 +59,8 @@ import sh.omp.app.App
 import sh.omp.app.env.OmpConfig
 import sh.omp.app.env.OmpSetting
 import sh.omp.app.env.parseInput
+import sh.omp.app.i18n.LocalLanguage
+import sh.omp.app.i18n.SettingText
 import sh.omp.app.i18n.t
 import java.io.IOException
 
@@ -150,21 +153,26 @@ fun AdvancedPage(view: AdvancedView, onBack: () -> Unit) {
     var group by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    val language = LocalLanguage.current
     val toGroups = { group = null }
     BackHandler(group != null, toGroups)
 
     val settings = view.settings
     val groups = remember(settings) { settings.orEmpty().groupBy { it.group } }
-    val found = remember(settings, query) {
+    val found = remember(settings, query, language) {
         val words = query.split(' ').filter { it.isNotBlank() }
         if (words.isEmpty()) null else settings.orEmpty().filter { setting ->
-            words.all { setting.key.contains(it, true) || setting.description.contains(it, true) }
+            val text = language.setting(setting.key)
+            words.all {
+                setting.key.contains(it, true) || setting.description.contains(it, true) ||
+                    text?.label?.contains(it, true) == true || text?.description?.contains(it, true) == true
+            }
         }
     }
     // The group list keeps its place while a sub list is open.
     val groupsState = rememberLazyListState()
 
-    Framed(group ?: t("settings.advanced"), if (group == null) onBack else toGroups) {
+    Framed(group?.let { groupName(it) } ?: t("settings.advanced"), if (group == null) onBack else toGroups) {
         if (settings == null) {
             val failure = view.failure
             if (failure == null) Empty(t("advanced.loading"))
@@ -185,7 +193,7 @@ fun AdvancedPage(view: AdvancedView, onBack: () -> Unit) {
             else key(query) { Settings(view, found, rememberLazyListState()) { editing = it } }
         } else LazyColumn(Modifier.fillMaxSize(), groupsState, PaddingValues(horizontal = space16, vertical = space8)) {
             items(groups.keys.toList(), key = { it }) { name ->
-                NavRow(name, Format.count(groups.getValue(name).size), { group = name })
+                NavRow(groupName(name), Format.count(groups.getValue(name).size), { group = name })
             }
         }
     }
@@ -197,6 +205,17 @@ fun AdvancedPage(view: AdvancedView, onBack: () -> Unit) {
         else key(edited.key) { ValueSheet(view, edited, close) }
     }
 }
+
+/** omp may add a group the language files do not know yet. */
+@Composable
+private fun groupName(group: String): String {
+    val key = "advanced.group.$group"
+    return t(key).let { if (it == key) group else it }
+}
+
+/** The key of a translated setting, small under its label. */
+@Composable
+private fun Key(key: String) = Text(wrapsAtDots(key), style = Type.code, color = colors.ink3)
 
 @Composable
 private fun Settings(view: AdvancedView, settings: List<OmpSetting>, state: LazyListState, onOpen: (String) -> Unit) =
@@ -220,6 +239,9 @@ private fun SettingRow(view: AdvancedView, setting: OmpSetting, onOpen: (String)
             view.write(setting, JsonPrimitive(!on), null)
         } else onOpen(setting.key)
     }
+    val language = LocalLanguage.current
+    val text = language.setting(setting.key)
+    val label = text?.label
     Row(
         Modifier.fillMaxWidth()
             .pressable(click, enabled = enabled, shape = RowShape, role = if (toggle) Role.Switch else Role.Button)
@@ -228,16 +250,24 @@ private fun SettingRow(view: AdvancedView, setting: OmpSetting, onOpen: (String)
         Arrangement.spacedBy(space12), Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(wrapsAtDots(setting.key), style = Type.code, color = if (policy) colors.ink3 else colors.ink)
-            if (setting.description.isNotEmpty()) {
-                Text(setting.description, style = Type.caption, color = colors.ink3, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                label ?: wrapsAtDots(setting.key), style = if (label != null) Type.body else Type.code,
+                color = if (policy) colors.ink3 else colors.ink,
+            )
+            if (label != null) Key(setting.key)
+            val description = text?.description ?: setting.description
+            if (description.isNotEmpty()) {
+                Text(description, style = Type.caption, color = colors.ink3, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (text?.description != null && setting.description.isNotEmpty() && language.showsOriginalSetting(setting.key)) {
+                Text(setting.description, style = Type.caption, color = colors.ink3)
             }
             val status = when {
                 policy -> t("advanced.policy")
                 pending -> t("advanced.saving")
                 error != null -> error.message
                 toggle -> if (setting.value == null) t("advanced.default") else null
-                else -> shownValue(setting)
+                else -> shownValue(setting, text)
             }
             if (status != null) Text(
                 status, style = Type.caption, color = if (error != null && !policy && !pending) colors.red else colors.ink2,
@@ -252,9 +282,11 @@ private fun SettingRow(view: AdvancedView, setting: OmpSetting, onOpen: (String)
 private fun wrapsAtDots(key: String) = key.replace(".", ".\u200B")
 
 @Composable
-private fun shownValue(setting: OmpSetting): String {
+private fun shownValue(setting: OmpSetting, text: SettingText?): String {
     val value = setting.value
+    val option = if (setting.type == "enum") (value as? JsonPrimitive)?.content?.let { text?.options?.get(it)?.label } else null
     return when {
+        option != null -> "$option · ${(value as JsonPrimitive).content}"
         setting.hidden -> "••••••"
         value == null -> t("advanced.default")
         // One line is shown, so the rest of a huge value need not be laid out.
@@ -267,9 +299,14 @@ private fun shownValue(setting: OmpSetting): String {
 private fun ChoiceSheet(view: AdvancedView, setting: OmpSetting, onDismiss: () -> Unit) {
     val current = (setting.value as? JsonPrimitive)?.content
     val reset = t("advanced.reset")
-    PickSheet(wrapsAtDots(setting.key), onDismiss) {
+    val text = LocalLanguage.current.setting(setting.key)
+    PickSheet(text?.label ?: wrapsAtDots(setting.key), onDismiss) {
+        if (text?.label != null) item(key = "\u0000key") { Box(Modifier.padding(horizontal = space12)) { Key(setting.key) } }
         items(setting.choices, key = { it }) {
-            Choose(it, null, null, it == current) {
+            val option = text?.options?.get(it)
+            val label = option?.label
+            val detail = listOfNotNull(it.takeIf { _ -> label != null }, option?.description).joinToString(" · ")
+            Choose(label ?: it, detail, null, it == current) {
                 view.write(setting, JsonPrimitive(it), null)
                 onDismiss()
             }
@@ -316,8 +353,15 @@ private fun ValueSheet(view: AdvancedView, setting: OmpSetting, onDismiss: () ->
             Modifier.imePadding().verticalScroll(rememberScrollState()).padding(start = space16, end = space16, bottom = space12),
             Arrangement.spacedBy(space12),
         ) {
-            Text(wrapsAtDots(setting.key), Modifier.semantics { heading() }, style = Type.heading, color = colors.ink)
-            if (setting.description.isNotEmpty()) Text(setting.description, style = Type.caption, color = colors.ink3)
+            val language = LocalLanguage.current
+            val translated = language.setting(setting.key)
+            Text(translated?.label ?: wrapsAtDots(setting.key), Modifier.semantics { heading() }, style = Type.heading, color = colors.ink)
+            if (translated?.label != null) Key(setting.key)
+            val description = translated?.description ?: setting.description
+            if (description.isNotEmpty()) Text(description, style = Type.caption, color = colors.ink3)
+            if (translated?.description != null && setting.description.isNotEmpty() && language.showsOriginalSetting(setting.key)) {
+                Text(setting.description, style = Type.caption, color = colors.ink3)
+            }
             CompositionLocalProvider(LocalOnCard provides true) {
                 Field(
                     text, { text = it }, t("advanced.value"),

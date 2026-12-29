@@ -3,8 +3,9 @@ package sh.omp.app.i18n
 import java.io.File
 import java.io.InputStream
 import java.util.Locale
+import kotlinx.serialization.json.Json
 
-private const val MAX_BYTES = 1024 * 1024
+internal const val MAX_PACK_BYTES = 1024 * 1024
 
 /**
  * The built-in Korean and English plus the packs the user added to [directory].
@@ -20,12 +21,18 @@ class Languages(
         Pack.parse(asset("i18n/$id.json").use { it.readBytes().decodeToString() })
 
     private val english = builtIn(asset, "en")
-    private val korean = builtIn(asset, "ko")
+    // Read on first use: it is large and only the settings and command lists need it.
+    private val korean = builtIn(asset, "ko").with(
+        lazy {
+            val json = asset("i18n/omp-ko.json").use { it.readBytes().decodeToString() }
+            OmpTexts.parse(Json.parseToJsonElement(json), HashSet())
+        },
+    )
     private val added = LinkedHashMap<String, Pair<Pack, Set<String>>>()
 
     init {
         directory.listFiles { file -> file.extension == "json" }?.sorted()?.forEach { file ->
-            if (file.length() > MAX_BYTES) return@forEach
+            if (file.length() > MAX_PACK_BYTES) return@forEach
             try {
                 val checked = check(file.readBytes())
                 added[checked.first.id] = checked
@@ -39,8 +46,14 @@ class Languages(
     val all: List<Language>
         get() = listOf(builtInLanguage(korean), builtInLanguage(english)) + added.values.map(::packLanguage)
 
-    /** The chosen language, or the phone's when [id] is null or no longer installed. */
+    /** The language the user chose, set by [Appearance]; null follows the phone. */
+    @Volatile
+    var choice: String? = null
+
+    /** [id], or else the [choice]; the phone's language when neither is installed. */
     fun select(id: String?, phone: Locale = Locale.getDefault()): Language {
+        @Suppress("NAME_SHADOWING")
+        val id = id ?: choice
         added[id]?.let { return packLanguage(it) }
         val builtInId = if (id == korean.id || id == english.id) id else phone.language
         return builtInLanguage(if (builtInId == korean.id) korean else english)
@@ -64,14 +77,14 @@ class Languages(
 
     /** The pack with only its usable sentences, and the keys that were dropped. */
     private fun check(bytes: ByteArray): Pair<Pack, Set<String>> {
-        if (bytes.size > MAX_BYTES) throw PackException(PackProblem.TooLarge)
+        if (bytes.size > MAX_PACK_BYTES) throw PackException(PackProblem.TooLarge)
         val pack = Pack.parse(bytes.decodeToString())
         // Taking a built-in id would replace approval wording without the English beside it.
         if (pack.locale.language == korean.id || pack.locale.language == english.id) {
             throw PackException(PackProblem.BuiltInId)
         }
         val good = HashMap<String, String>()
-        val rejected = HashSet<String>()
+        val rejected = HashSet(pack.ompRejected)
         for ((key, pattern) in pack.strings) {
             val expected = messageArguments(english.strings[key] ?: continue)!!
             if (usable(pattern, pack.locale, expected)) good[key] = pattern else rejected += key

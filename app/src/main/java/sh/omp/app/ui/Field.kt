@@ -49,6 +49,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import sh.omp.app.i18n.t
 
@@ -215,7 +217,10 @@ fun SearchField(value: String, onValueChange: (String) -> Unit, label: String, m
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Outlined.Search, label, Modifier.padding(end = space8).size(22.dp), tint = c.ink3)
-                Box(Modifier.weight(1f).padding(vertical = space4)) { input() }
+                Box(Modifier.weight(1f).padding(vertical = space4)) {
+                    if (value.isEmpty()) Text(label, Modifier.clearAndSetSemantics {}, style = Type.body, color = c.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    input()
+                }
                 if (value.isNotEmpty()) OmpIconButton(Icons.Outlined.Close, t("field.clear"), { onValueChange("") })
             }
         },

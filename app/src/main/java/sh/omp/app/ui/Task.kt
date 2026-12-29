@@ -133,6 +133,17 @@ import sh.omp.app.acp.Transcript
 import sh.omp.app.acp.Usage
 import sh.omp.app.i18n.Language
 import sh.omp.app.i18n.LocalLanguage
+import sh.omp.app.acp.ModelInfo
+import sh.omp.app.acp.Compaction
+import sh.omp.app.acp.shortModel
+import androidx.compose.material.icons.outlined.Compress
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.text.style.TextAlign
+import kotlin.math.abs
 import sh.omp.app.i18n.t
 
 
@@ -164,6 +175,7 @@ class TaskView(
     val draft: String?,
     /** Screen control waits because the user opened this app; calling this goes on. */
     val resume: (() -> Unit)? = null,
+    val catalog: Map<String, ModelInfo> = emptyMap(),
 )
 
 class TaskActions(
@@ -184,7 +196,7 @@ fun TaskScreen(view: TaskView, actions: TaskActions) {
             if (view.running && view.resume != null) Banner(t("screen_control.paused_here"), t("screen_control.resume"), view.resume)
             Talk(view, Modifier.weight(1f))
             if (view.running) Live(view)
-            if (view.draft != null) Composer(view.transcript, view.running, view.draft, t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing)
+            if (view.draft != null) Composer(view.transcript, view.running, view.draft, t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, catalog = view.catalog)
         }
         Approval(view.prompts) { typing.requestFocus() }
     }
@@ -220,6 +232,10 @@ private fun Talk(view: TaskView, modifier: Modifier) {
                     is Entry.User -> Mine(entry)
                     is Entry.Agent -> SelectionContainer { Reply(entry.text, live = i == 0 && view.running, animate) }
                     is Entry.Notice -> Remark(entry)
+                is Entry.Compacted -> Text(
+                    entry.before?.let { t("conversation.compacted_from", "before" to Format.tokens(it)) } ?: t("conversation.compacted"),
+                    Modifier.fillMaxWidth(), style = Type.caption, color = colors.ink3, textAlign = TextAlign.Center,
+                )
                     else -> Steps(line.entries, last = i <= 1)
                 }
             }
@@ -381,7 +397,7 @@ private fun Live(view: TaskView) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             MiniPlanet(if (view.prompts.isEmpty()) PlanetState.Run else PlanetState.Wait, colors.isLight)
             Text(
-                tools.singleOrNull()?.let(LocalLanguage.current::toolName) ?: t("hub.activity.thinking").takeIf { tools.isEmpty() } ?: t("conversation.steps_now", "count" to tools.size),
+                transcript.chore?.let { t(it.key, *it.args.toTypedArray()) } ?: tools.singleOrNull()?.let(LocalLanguage.current::toolName) ?: t("hub.activity.thinking").takeIf { tools.isEmpty() } ?: t("conversation.steps_now", "count" to tools.size),
                 Modifier.weight(1f).padding(horizontal = space8), style = Type.caption, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             val todos = if (plan.isEmpty()) "" else " · " + t("conversation.todos", "done" to plan.count { it.status == "completed" }, "total" to plan.size)
@@ -422,10 +438,12 @@ private fun Branch(text: String, agent: Boolean, last: Boolean) {
 internal fun Composer(
     transcript: Transcript, running: Boolean, draft: String, hint: String, onDraft: (String) -> Unit, onSend: (String, List<Attachment>) -> Unit,
     onStop: () -> Unit, onOption: (ConfigOption, String) -> Unit, typing: FocusRequester = remember { FocusRequester() }, projects: Projects? = null,
+    catalog: Map<String, ModelInfo> = emptyMap(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
+    var explaining by remember { mutableStateOf(false) }
     var choosingProject by remember { mutableStateOf(false) }
     var images by remember(if (projects == null) transcript else Unit) { mutableStateOf(emptyList<Attachment>()) }
     var choosing by remember { mutableStateOf(false) }
@@ -435,7 +453,8 @@ internal fun Composer(
     fun pickImage() = photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     if (draft.startsWith("/") && ' ' !in draft && '\n' !in draft) Commands(transcript.commands, draft.drop(1)) { onDraft("/$it ") }
     Column(Modifier.padding(start = space12, end = space12, top = space4, bottom = space12)) {
-        Gauge(transcript.usage)
+        // A session that has not begun holds only omp's own instructions.
+        Gauge(transcript.usage.takeIf { projects == null }, transcript.compaction) { explaining = true }
         Column(Modifier.fillMaxWidth().background(colors.raised, RoundedCornerShape(24.dp))) {
             BasicTextField(
                 draft, onDraft, Modifier.fillMaxWidth().focusRequester(typing).padding(start = space16, end = space16, top = space12),
@@ -453,15 +472,17 @@ internal fun Composer(
                     t("conversation.images", "count" to images.size) + " ✕",
                     Modifier.pressable({ images = emptyList() }, shape = RoundedCornerShape(8.dp), role = Role.Button).padding(space8), style = Type.caption, color = colors.ink2, softWrap = false,
                 )
-                Row(
-                    Modifier.weight(1f).pressable({ choosing = true }, enabled = transcript.options.isNotEmpty(), shape = RoundedCornerShape(8.dp), role = Role.Button).heightIn(min = 48.dp),
-                    Arrangement.spacedBy(space4), Alignment.CenterVertically,
-                ) {
-                    transcript.options.firstOrNull { it.category == "model" }?.let {
-                        Text(it.currentName, Modifier.weight(1f, fill = false), style = Type.captionStrong, color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val model = transcript.options.firstOrNull { it.category == "model" }
+                val thinking = transcript.options.firstOrNull { it.category == "thought_level" }
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.weight(1f, fill = false).pressable({ choosing = true }, enabled = transcript.options.isNotEmpty(), shape = RoundedCornerShape(8.dp), role = Role.Button).heightIn(min = 48.dp),
+                        Arrangement.spacedBy(space4), Alignment.CenterVertically,
+                    ) {
+                        if (model != null) Text(shortModel(model.currentName), Modifier.weight(1f, fill = false), style = Type.captionStrong, color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (transcript.options.isNotEmpty()) Icon(Icons.Outlined.ExpandMore, null, Modifier.size(16.dp), tint = colors.ink3)
                     }
-                    transcript.options.firstOrNull { it.category == "thought_level" }?.let { Text(effort(it.current, it.currentName), style = Type.caption, color = colors.ink2, softWrap = false) }
-                    if (transcript.options.isNotEmpty()) Icon(Icons.Outlined.ExpandMore, null, Modifier.size(16.dp), tint = colors.ink3)
+                    if (thinking != null) EffortButton(thinking.current, thinking.choices.map { it.value }, { onOption(thinking, it) }) { choosing = true }
                 }
                 transcript.usage?.cost?.takeIf { it > 0 }?.let { Text(Format.cost(it), Modifier.padding(horizontal = space4), style = Type.captionNumber, color = colors.ink2, softWrap = false) }
                 val ready = draft.isNotBlank() || images.isNotEmpty()
@@ -476,33 +497,54 @@ internal fun Composer(
             }
         }
     }
+    transcript.usage?.takeIf { explaining }?.let { usage ->
+        val compact = "compact".takeIf { name -> !running && transcript.commands.any { it.name == name } }
+        UsageSheet(usage, transcript.compaction, compact?.let { { onSend("/$it", emptyList()) } }) { explaining = false }
+    }
     if (adding && projects != null) PickSheet(t("composer.add"), { adding = false }) {
         item { Choose(t("project.title"), projects.name ?: t("project.none"), null, false) { adding = false; choosingProject = true } }
         item { Choose(t("conversation.attach"), null, null, false) { adding = false; pickImage() } }
     }
     if (choosingProject && projects != null) ProjectSheet(projects) { choosingProject = false }
-    if (choosing) OptionSheet(transcript.options, { choosing = false }, onOption)
+    if (choosing) OptionSheet(transcript.options, catalog, { choosing = false }, onOption)
 }
 
-@Composable
-internal fun effort(id: String, name: String): String = t("effort.$id").takeIf { it != "effort.$id" } ?: name
+/** omp's own words in every language: people know these from the models themselves. */
+internal fun effort(id: String, name: String): String = id.ifBlank { name }
 
-/** The conversation's fill, drawn on the composer's upper edge as omp does. */
+/**
+ * The conversation's fill, drawn on the composer's upper edge as omp does. The two marks are where omp starts to
+ * prepare a summary and where it replaces the older part with it. A tap explains them.
+ */
 @Composable
-private fun Gauge(usage: Usage?) {
+private fun Gauge(usage: Usage?, compaction: Compaction?, onOpen: () -> Unit) {
     val percent = usage?.let { Format.percent(it.used, it.size) } ?: return Spacer(Modifier.height(space4))
-    val full = percent >= 90
+    // omp makes room by itself, so a high fill is a problem only when it does not.
+    val full = compaction == null && percent >= 90
     val ink = if (full) colors.red else colors.ink
     val track = colors.line
+    val mark = colors.ink3
     val size = Format.tokens(usage.size)
     val label = t("conversation.usage", "percent" to percent, "size" to size)
+    val icon = rememberVectorPainter(Icons.Outlined.Compress)
+    val at = compaction?.let { it.at.toFloat() / usage.size }?.takeIf { it in 0f..1f }
+    val prepares = compaction?.let { it.prepares.toFloat() / usage.size }
     if (full) Text(t("conversation.context_full"), Modifier.padding(horizontal = space8, vertical = space4), style = Type.caption, color = colors.red)
     Box(
-        Modifier.fillMaxWidth().padding(horizontal = space24).clearAndSetSemantics { contentDescription = label }.drawBehind {
-            val y = this.size.height - 1.dp.toPx()
-            drawLine(track, Offset(0f, y), Offset(this.size.width, y), 2.dp.toPx(), StrokeCap.Round)
-            if (percent > 0) drawLine(ink, Offset(0f, y), Offset(this.size.width * percent / 100, y), 2.dp.toPx(), StrokeCap.Round)
-        },
+        Modifier.fillMaxWidth().padding(horizontal = space24).pressable(onOpen, shape = RoundedCornerShape(8.dp), role = Role.Button)
+            .clearAndSetSemantics { contentDescription = label; onClick { onOpen(); true } }.drawBehind {
+                val y = this.size.height - 1.dp.toPx()
+                val width = this.size.width
+                drawLine(track, Offset(0f, y), Offset(width, y), 2.dp.toPx(), StrokeCap.Round)
+                if (percent > 0) drawLine(ink, Offset(0f, y), Offset(width * percent / 100, y), 2.dp.toPx(), StrokeCap.Round)
+                if (at != null) {
+                    val tick = 5.dp.toPx()
+                    if (prepares != null) drawLine(mark, Offset(width * prepares, y - tick), Offset(width * prepares, y), 1.5.dp.toPx())
+                    drawLine(mark, Offset(width * at, y - tick), Offset(width * at, y), 1.5.dp.toPx())
+                    // The fill's own number wins the place when the two meet.
+                    if (abs(at * 100 - percent) > 12) translate(width * at - 6.dp.toPx(), y - tick - 13.dp.toPx()) { with(icon) { draw(Size(12.dp.toPx(), 12.dp.toPx()), colorFilter = ColorFilter.tint(mark)) } }
+                }
+            },
     ) {
         Text(
             "$percent%", Modifier.padding(bottom = 2.dp).layout { measurable, constraints ->
@@ -511,36 +553,63 @@ private fun Gauge(usage: Usage?) {
             },
             style = Type.captionNumber, color = if (full) colors.red else colors.ink2, softWrap = false,
         )
-        if (percent <= 85) Text(size, Modifier.align(Alignment.CenterEnd), style = Type.captionNumber, color = colors.ink3, softWrap = false)
+        if (percent <= 80) Text(size, Modifier.align(Alignment.CenterEnd), style = Type.captionNumber, color = colors.ink3, softWrap = false)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UsageSheet(usage: Usage, compaction: Compaction?, onCompact: (() -> Unit)?, onDismiss: () -> Unit) = ModalBottomSheet(
+    onDismiss, containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = space16), Arrangement.spacedBy(space12)) {
+        Text(t("conversation.usage_title"), Modifier.semantics { heading() }, style = Type.heading, color = colors.ink)
+        Text(t("conversation.usage_line", "used" to Format.tokens(usage.used), "size" to Format.tokens(usage.size)), style = Type.body, color = colors.ink)
+        Text(
+            if (compaction == null) t("conversation.compaction_off")
+            else t("conversation.compaction_why", "at" to Format.tokens(compaction.at), "prepares" to Format.tokens(compaction.prepares)),
+            style = Type.body, color = colors.ink2,
+        )
+        usage.cost?.takeIf { it > 0 }?.let {
+            Text(t("conversation.cost", "cost" to Format.cost(it)), style = Type.body, color = colors.ink)
+            Text(t("conversation.cost_note"), style = Type.caption, color = colors.ink3)
+        }
+        if (onCompact != null) OmpButton(t("conversation.compact_now"), { onCompact(); onDismiss() }, kind = ButtonKind.Quiet)
     }
 }
 
 @Composable
 private fun Commands(commands: List<Command>, typed: String, onPick: (String) -> Unit) {
-    val shown = remember(commands, typed) { commands.filter { it.name.contains(typed, ignoreCase = true) || it.description.contains(typed, ignoreCase = true) }.sortedBy { !it.name.startsWith(typed, ignoreCase = true) } }
+    val language = LocalLanguage.current
+    val described = remember(commands, language) { commands.map { it to language.commandText(it.description) } }
+    val shown = remember(described, typed) {
+        described.filter { (command, text) -> command.name.contains(typed, true) || text.contains(typed, true) || command.description.contains(typed, true) }
+            .sortedBy { (command, _) -> !command.name.startsWith(typed, ignoreCase = true) }
+    }
     LazyColumn(Modifier.padding(horizontal = space12).heightIn(max = 320.dp).background(colors.card, RoundedCornerShape(16.dp))) {
         if (shown.isEmpty()) item { Text(t("conversation.no_command"), Modifier.padding(space12), style = Type.caption, color = colors.ink3) }
-        items(shown, key = { it.name }) { command ->
+        items(shown, key = { it.first.name }) { (command, text) ->
             Column(Modifier.fillMaxWidth().pressable({ onPick(command.name) }, shape = RoundedCornerShape(12.dp), role = Role.Button).padding(horizontal = space12, vertical = space8)) {
                 Text("/" + command.name, style = Type.code, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (command.description.isNotBlank()) Text(command.description, style = Type.caption, color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (text.isNotBlank()) Text(text, style = Type.caption, color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
 }
 
 @Composable
-private fun OptionSheet(options: List<ConfigOption>, onDismiss: () -> Unit, onPick: (ConfigOption, String) -> Unit) {
-    var id by remember { mutableStateOf<String?>(null) }
-    var query by remember(id) { mutableStateOf("") }
-    val option = options.firstOrNull { it.id == id }
-    PickSheet(option?.let { optionName(it) } ?: t("conversation.settings"), onDismiss) {
-        if (option == null) items(options, key = { it.id }) {
-            Choose(optionName(it), null, if (it.category == "thought_level") effort(it.current, it.currentName) else it.currentName, false) { id = it.id }
-        } else {
-            if (option.choices.size > SEARCH_FROM) searchRow(query) { query = it }
-            items(option.choices.matching(query), key = { it.value }) {
-                Choose(if (option.category == "thought_level") effort(it.value, it.name) else it.name, it.description, null, it.value == option.current) { onPick(option, it.value); onDismiss() }
+private fun OptionSheet(options: List<ConfigOption>, catalog: Map<String, ModelInfo>, onDismiss: () -> Unit, onPick: (ConfigOption, String) -> Unit) {
+    val model = options.firstOrNull { it.category == "model" }
+    val thinking = options.firstOrNull { it.category == "thought_level" }
+    val others = options.filter { it !== model && it !== thinking && it.choices.size > 1 }
+    ModelPicker(
+        t("option.model"), model?.choices.orEmpty(), catalog, model?.current, thinking?.current, thinking?.choices?.map { it.value }.orEmpty(),
+        { if (model != null && it != null) onPick(model, it) }, { if (thinking != null) onPick(thinking, it) }, onDismiss,
+    ) {
+        Column {
+            for (option in others) {
+                Text(optionName(option), Modifier.padding(start = space12, top = space16, bottom = space4), style = Type.captionStrong, color = colors.ink3)
+                for (choice in option.choices) Choose(choice.name, choice.description, null, choice.value == option.current) { onPick(option, choice.value) }
             }
         }
     }
@@ -644,6 +713,7 @@ private fun ColumnScope.Permission(prompt: PermissionPrompt, waiting: Int, onRed
     }
     val why = if (prompt.kind == PermissionPrompt.Kind.Delete) t("approval.delete_warning") else prompt.why
     if (!why.isNullOrBlank()) Text(why, Modifier.padding(horizontal = space4), style = Type.body, color = colors.ink2, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    if (prompt.guarded) Text(t("approval.guard"), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.ink3)
     SelectionContainer(Modifier.weight(1f, fill = false)) { Code(prompt.detail, Modifier.heightIn(max = 320.dp).verticalScroll(scroll), wrap = true) }
     val below = if (scroll.maxValue == Int.MAX_VALUE) 0 else ceil((scroll.maxValue - scroll.value) / line).toInt()
     if (below > 0) Text(t("approval.more_below", "count" to below), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.omp)

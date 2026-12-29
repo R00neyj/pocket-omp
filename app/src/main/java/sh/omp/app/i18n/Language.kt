@@ -36,10 +36,17 @@ internal class Pack(
     val author: String,
     val fallback: String,
     val strings: Map<String, String>,
+    private val texts: Lazy<OmpTexts> = lazyOf(OmpTexts.NONE),
+    /** Parts of `omp` that were unusable. */
+    val ompRejected: Set<String> = emptySet(),
 ) {
+    val omp: OmpTexts get() = texts.value
+
     val locale: Locale = Locale.forLanguageTag(id)
 
-    fun with(strings: Map<String, String>) = Pack(id, name, version, author, fallback, strings)
+    fun with(strings: Map<String, String>) = Pack(id, name, version, author, fallback, strings, texts, ompRejected)
+
+    fun with(texts: Lazy<OmpTexts>) = Pack(id, name, version, author, fallback, strings, texts, ompRejected)
 
     companion object {
         // Also keeps the id safe to use as a file name.
@@ -49,6 +56,9 @@ internal class Pack(
             val root = try {
                 Json.parseToJsonElement(json) as? JsonObject
             } catch (_: SerializationException) {
+                null
+            } catch (_: StackOverflowError) {
+                // Junk nested deeper than the parser can follow.
                 null
             } ?: throw PackException(PackProblem.NotJson)
             fun text(field: String) = (root[field] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
@@ -63,7 +73,9 @@ internal class Pack(
             for ((key, value) in strings) {
                 if (value is JsonPrimitive && value.isString) sentences[key] = value.content
             }
-            return Pack(id, name, text("version"), text("author"), text("fallback").ifEmpty { "en" }, sentences)
+            val rejected = HashSet<String>()
+            val omp = OmpTexts.parse(root["omp"], rejected)
+            return Pack(id, name, text("version"), text("author"), text("fallback").ifEmpty { "en" }, sentences, lazyOf(omp), rejected)
         }
     }
 }
@@ -73,7 +85,7 @@ internal class Pack(
  *
  * @property rejected keys whose translation was dropped because it is malformed or does not use
  * the same arguments as English; they show the fallback instead.
- * @property translated share of the English keys this language has its own sentence for, 0..1.
+ * @property untranslated number of English keys this language has no sentence of its own for.
  */
 class Language internal constructor(
     private val chain: List<Pack>,
@@ -88,7 +100,41 @@ class Language internal constructor(
     val version: String get() = own.version
     val author: String get() = own.author
     val locale: Locale get() = own.locale
-    val translated: Float get() = english.strings.keys.count { it in own.strings }.toFloat() / english.strings.size
+    val untranslated: Int get() = english.strings.keys.count { it !in own.strings }
+
+    /** Number of app sentences and of omp texts this language brings itself. */
+    val sentences: Int get() = english.strings.size - untranslated
+    val ompTexts: Int get() = own.omp.size
+
+    // What omp says is already English, so nothing past the English pack applies.
+    private val ompChain by lazy { chain.takeWhile { it !== english }.map { it.omp } }
+
+    /** The translation of the omp setting [key], or null when omp's own words are to be shown. */
+    fun setting(key: String): SettingText? {
+        var found: SettingText? = null
+        for (texts in ompChain) {
+            val next = texts.settings[key] ?: continue
+            found = found?.over(next) ?: next
+        }
+        return found
+    }
+
+    /** The translation of a slash command's description: an exact one, then a pattern, else [description]. */
+    fun commandText(description: String): String {
+        for (texts in ompChain) texts.commands[description]?.let { return it }
+        // Bounded, because a pack's pattern may backtrack badly.
+        if (description.length <= 1000) {
+            for (texts in ompChain) for (pattern in texts.patterns) pattern.apply(description)?.let { return it }
+        }
+        return description
+    }
+
+    /**
+     * Whether omp's English belongs beside the translated description of [key]: as with [original],
+     * a user pack must not be the only voice about what may run.
+     */
+    fun showsOriginalSetting(key: String): Boolean =
+        !builtIn && (isProtected(key) || key.startsWith("tools.approval") || key == "tools.commands" || key == "bash.patterns")
 
     fun text(key: String, vararg args: Pair<String, Any>): String {
         for (pack in chain) {

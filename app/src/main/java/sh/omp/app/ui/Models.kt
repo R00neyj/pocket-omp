@@ -20,6 +20,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import sh.omp.app.App
 import sh.omp.app.acp.Choice
+import sh.omp.app.acp.ModelInfo
+import sh.omp.app.acp.shortModel
 import sh.omp.app.env.OmpConfig
 import sh.omp.app.env.Selector
 import sh.omp.app.i18n.t
@@ -58,6 +60,7 @@ class ModelView(
     val failed: Boolean,
     val retry: () -> Unit,
     val choose: (ModelSlot, Selector?) -> Unit,
+    val catalog: Map<String, ModelInfo> = emptyMap(),
 )
 
 internal class ModelSettings(private val app: App, private val notices: Notices) {
@@ -99,7 +102,7 @@ internal class ModelSettings(private val app: App, private val notices: Notices)
         }
     }
 
-    fun view(choices: List<Choice>) = ModelView(choices, roles, agents, failed, { saves.launch { load() } }, ::choose)
+    fun view(choices: List<Choice>) = ModelView(choices, roles, agents, failed, { saves.launch { load() } }, ::choose, app.agent.models)
 }
 
 /** The models omp offers. The last list is kept while omp restarts, when it has none for a moment. */
@@ -119,7 +122,7 @@ internal fun JsonObject.selector(name: String): Selector? =
 internal fun modelLabel(selector: Selector?, choices: List<Choice>): String {
     if (selector == null) return t("effort.auto")
     val role = BACKGROUND.firstOrNull { "@${it.name}" == selector.model }
-    val name = if (role != null) t(role.title) else choices.firstOrNull { it.value == selector.model }?.name ?: selector.model
+    val name = if (role != null) t(role.title) else choices.firstOrNull { it.value == selector.model }?.name?.let(::shortModel) ?: selector.model
     return selector.effort?.let { "$name · ${effort(it, it)}" } ?: name
 }
 
@@ -146,7 +149,7 @@ fun ModelPage(view: ModelView, onBack: () -> Unit) {
     }
     open?.let { slot ->
         val record = if (slot.key == ROLES) view.roles else view.agents
-        ModelSheet(t(slot.title), record?.selector(slot.name), view.choices, { open = null }) { view.choose(slot, it) }
+        ModelSheet(t(slot.title), record?.selector(slot.name), view.choices, view.catalog, { open = null }) { view.choose(slot, it) }
     }
 }
 
@@ -154,32 +157,13 @@ fun ModelPage(view: ModelView, onBack: () -> Unit) {
 private fun Section(name: String) =
     Text(name, Modifier.padding(start = space4, top = space4).semantics { heading() }, style = Type.captionStrong, color = colors.ink3)
 
-/** First the model, then how hard it thinks. */
 @Composable
-private fun ModelSheet(title: String, current: Selector?, choices: List<Choice>, onDismiss: () -> Unit, onPick: (Selector?) -> Unit) {
-    var model by remember { mutableStateOf<Choice?>(null) }
-    var query by remember { mutableStateOf("") }
-    fun pick(selector: Selector?) {
-        onPick(selector)
-        onDismiss()
-    }
-    val chosen = model
-    PickSheet(chosen?.name ?: title, onDismiss) {
-        if (chosen == null) {
-            item(key = "") { Choose(t("effort.auto"), null, null, current == null) { pick(null) } }
-            if (choices.isEmpty()) item {
-                Text(t("models.connect_first"), Modifier.padding(space12), style = Type.caption, color = colors.ink3)
-            }
-            if (choices.size > SEARCH_FROM) searchRow(query) { query = it }
-            items(choices.matching(query), key = { it.value }) {
-                Choose(it.name, it.value, null, it.value == current?.model) { model = it }
-            }
-        } else {
-            val set = current?.takeIf { it.model == chosen.value }
-            item { Choose(t("effort.auto"), null, null, set != null && set.effort == null) { pick(Selector(chosen.value)) } }
-            items(EFFORT_CHOICES) {
-                Choose(effort(it, it), null, null, set?.effort == it) { pick(Selector(chosen.value, it)) }
-            }
-        }
-    }
+private fun ModelSheet(title: String, current: Selector?, choices: List<Choice>, catalog: Map<String, ModelInfo>, onDismiss: () -> Unit, onPick: (Selector?) -> Unit) {
+    val efforts = current?.let { listOf("auto") + (catalog[it.model]?.efforts?.ifEmpty { null } ?: EFFORT_CHOICES) }.orEmpty()
+    ModelPicker(
+        title, choices, catalog, current?.model, current?.effort ?: "auto", efforts,
+        { model -> onPick(model?.let { Selector(it, current?.effort?.takeIf { effort -> catalog[model]?.efforts?.contains(effort) != false }) }) },
+        { effort -> if (current != null) onPick(Selector(current.model, effort.takeIf { it != "auto" })) },
+        onDismiss, automatic = t("effort.auto"),
+    )
 }

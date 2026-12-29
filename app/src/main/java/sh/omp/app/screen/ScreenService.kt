@@ -66,7 +66,7 @@ class ScreenService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
 
-    private val language by lazy { (application as App).languages.select(null) }
+    private val language get() = (application as App).languages.select(null)
     private val settings get() = (application as App).settings
     private val window by lazy { ControlWindow(this, ::onTouch) }
     private val home by lazy {

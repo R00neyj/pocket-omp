@@ -35,6 +35,11 @@ class Tool(
 
 /** MCP over Streamable HTTP on loopback. Other apps can reach the port, so every request needs [token]. */
 class McpServer(private val name: String, tools: List<Tool>) {
+    /** Takes what the extension in assets/omp/mobile.ts reports. Called on a worker thread. */
+    @Volatile
+    var onReport: (JsonObject) -> Unit = {}
+    val reportUrl get() = url.replace("/mcp", REPORT)
+
     private val tools = tools.associateBy { it.name }
     private val socket = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
     private val workers = Executors.newCachedThreadPool { Thread(it, "mcp").apply { isDaemon = true } }
@@ -91,6 +96,10 @@ class McpServer(private val name: String, tools: List<Tool>) {
         } catch (_: SerializationException) {
             null
         } ?: return "400 Bad Request" to ""
+        if (request.getOrNull(1) == REPORT) {
+            onReport(message)
+            return "202 Accepted" to ""
+        }
         val id = message["id"] ?: return "202 Accepted" to ""
         return "200 OK" to handle(id, message.string("method"), message.obj("params") ?: JsonObject(emptyMap())).toString()
     }
@@ -165,5 +174,6 @@ class McpServer(private val name: String, tools: List<Tool>) {
     private companion object {
         const val MAX_BODY = 4 shl 20
         const val MAX_LINE = 16 shl 10
+        const val REPORT = "/report"
     }
 }

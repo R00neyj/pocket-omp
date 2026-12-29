@@ -34,14 +34,25 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import sh.omp.app.App
+import sh.omp.app.acp.providerName
 import sh.omp.app.Settings.Approval
+import sh.omp.app.i18n.Appearance
+import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
 import sh.omp.app.screen.ScreenService
 
-private enum class Sub { List, Ai, Models, Commands, Screen, Tools, Advanced, About }
+private enum class Sub { List, Ai, AddAi, Models, Commands, Screen, Tools, Advanced, Appearance, About }
 
 /** What the settings list shows next to each name; a null value is left out. */
-class SettingsValues(val ai: String?, val model: String?, val commands: String, val screen: String, val tools: String?, val version: String)
+class SettingsValues(
+    val ai: String?,
+    val model: String?,
+    val commands: String,
+    val screen: String,
+    val tools: String?,
+    val language: String,
+    val version: String,
+)
 
 @Composable
 fun SettingsScreen(app: App, onBack: () -> Unit) {
@@ -51,7 +62,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     val models = remember { ModelSettings(app, notices) }
     LaunchedEffect(Unit) { models.load() }
     val toList = { sub = Sub.List }
-    BackHandler(sub != Sub.List, toList)
+    BackHandler(sub != Sub.List) { sub = if (sub == Sub.AddAi) Sub.Ai else Sub.List }
 
     val choices = modelChoices(app)
     val approval by app.settings.approval.collectAsState()
@@ -59,23 +70,26 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     val control by ScreenService.control.collectAsState()
     val installed by app.environment.installed.collectAsState()
     val version = appVersion()
+    val appearance = remember { Appearance.of(app) }
 
     Box(Modifier.fillMaxSize()) {
         when (sub) {
             Sub.List -> SettingsList(
                 SettingsValues(
-                    ai = choices.map { it.value.substringBefore('/') }.distinct().joinToString().ifEmpty { t("settings.ai.none") },
+                    ai = choices.map { it.value.substringBefore('/') }.distinct().joinToString { providerName(it) }.ifEmpty { t("settings.ai.none") },
                     model = models.roles?.let { modelLabel(it.selector("default"), choices) },
                     commands = t(approval.title),
                     screen = t(if (!connected) "settings.screen.needs_access" else if (control) "settings.screen.on" else "settings.screen.off"),
                     tools = installed["omp"]?.let { "omp $it" },
+                    language = LocalLanguage.current.name,
                     version = version,
                 ),
                 scroll, onBack,
                 { sub = Sub.Ai }, { sub = Sub.Models }, { sub = Sub.Commands }, { sub = Sub.Screen }, { sub = Sub.Tools },
-                { sub = Sub.Advanced }, { sub = Sub.About },
+                { sub = Sub.Advanced }, { sub = Sub.Appearance }, { sub = Sub.About },
             )
-            Sub.Ai -> SettingsPage(t("settings.ai"), toList) { AiSettings(app) }
+            Sub.Ai -> SettingsPage(t("settings.ai"), toList) { AiSettings(app) { sub = Sub.AddAi } }
+            Sub.AddAi -> SettingsPage(t("ai.add_ai"), { sub = Sub.Ai }) { AddAi(app) { sub = Sub.Ai } }
             Sub.Models -> ModelPage(models.view(choices), toList)
             Sub.Commands -> SettingsPage(t("settings.commands"), toList) {
                 ApprovalChoices(approval) {
@@ -86,6 +100,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             Sub.Screen -> SettingsPage(t("settings.screen"), toList) { ScreenSettings(app) }
             Sub.Tools -> SettingsPage(t("settings.tools"), toList) { ToolsSettings(app) }
             Sub.Advanced -> AdvancedSettings(app, toList)
+            Sub.Appearance -> LanguageSettings(appearance, toList)
             Sub.About -> AboutPage(version, installed["omp"], toList)
         }
         Notice(notices, Modifier.align(Alignment.BottomCenter).padding(space16))
@@ -110,6 +125,7 @@ fun SettingsList(
     onScreen: () -> Unit,
     onTools: () -> Unit,
     onAdvanced: () -> Unit,
+    onAppearance: () -> Unit,
     onAbout: () -> Unit,
 ) = SettingsPage(t("settings.title"), onBack, scroll) {
     Card(Modifier.fillMaxWidth()) {
@@ -124,6 +140,7 @@ fun SettingsList(
         NavRow(t("settings.tools"), values.tools, onTools)
         NavRow(t("settings.advanced"), t("settings.advanced_detail"), onAdvanced, valueLines = 3)
     }
+    Card(Modifier.fillMaxWidth()) { NavRow(t("settings.appearance"), values.language, onAppearance) }
     Card(Modifier.fillMaxWidth()) { NavRow(t("settings.about"), values.version, onAbout) }
 }
 

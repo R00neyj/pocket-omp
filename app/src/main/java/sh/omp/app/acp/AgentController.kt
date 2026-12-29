@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -61,6 +62,8 @@ class PermissionPrompt(
     val kind: Kind = Kind.Command,
     /** Why the agent wants it, in its own words. */
     val why: String? = null,
+    /** Asked because this conversation has read private and outside text. */
+    val guarded: Boolean = false,
 ) : Prompt<String?>(null) {
     enum class Kind { Command, Delete, Other }
     data class Option(val id: String, val name: String, val kind: String)
@@ -76,6 +79,8 @@ internal fun describeCall(title: String, input: JsonObject?): String {
 }
 
 class FormPrompt(val message: String, val schema: JsonObject) : Prompt<JsonObject?>(null)
+
+private const val GUARD = "omp-mobile/guard\n\n"
 
 /** One conversation. Several can work at the same time in one agent process. */
 class AgentTask(val id: String, val cwd: String) {
@@ -187,20 +192,21 @@ class AgentController(
         try {
             val next = withContext(Dispatchers.IO) { launchProcess() }
             connection = next
-            val updates = Channel<JsonObject>(Channel.UNLIMITED)
+            val updates = Channel<Pair<String, JsonObject>>(Channel.UNLIMITED)
             scope.launch {
-                for (params in updates) {
+                for ((method, params) in updates) {
                     if (connection !== next) break
                     val id = params.string("sessionId") ?: continue
                     // A new session reports its commands before the reply that names it.
-                    params.obj("update")?.let(task(id, project.path).transcript::apply)
+                    if (method == "session/update") params.obj("update")?.let(task(id, project.path).transcript::apply)
+                    else tasks[id]?.transcript?.let { chore(it, method, params) }
                 }
             }
             next.peer = JsonRpcPeer(
                 input = next.process.inputStream,
                 output = next.process.outputStream,
                 scope = scope,
-                onNotification = { method, params -> if (method == "session/update") updates.trySend(params) },
+                onNotification = { method, params -> if (method == "session/update" || method.startsWith("_omp/")) updates.trySend(method to params) },
                 onRequest = ::answer,
                 onClosed = {
                     updates.close()
@@ -231,11 +237,42 @@ class AgentController(
         }
     }
 
+    /** omp's own upkeep between steps, which ACP reports outside the session updates. */
+    private fun chore(transcript: Transcript, method: String, params: JsonObject) {
+        when (method) {
+            "_omp/compaction/start" -> transcript.chore = Chore("conversation.compacting")
+            "_omp/compaction/end" -> {
+                transcript.chore = null
+                if (params.bool("skipped") != true && params.bool("aborted") != true && params.string("errorMessage") == null) {
+                    transcript.entries += Entry.Compacted(params.int("tokensBefore"))
+                }
+            }
+            "_omp/retry/start" -> transcript.chore = Chore("conversation.retrying", listOf("attempt" to (params.int("attempt") ?: 1), "total" to (params.int("maxAttempts") ?: 1)))
+            "_omp/retry/end" -> transcript.chore = null
+        }
+    }
+
+    /** What omp's catalog says about each model, by `provider/model`. */
+    var models by mutableStateOf(emptyMap<String, ModelInfo>())
+        private set
+
+    init {
+        tools.onReport = { report ->
+            scope.launch {
+                if ("models" in report) models = report.objects("models").mapNotNull(ModelInfo::parse).associateBy { it.id }
+                report.string("session")?.let(tasks::get)?.transcript?.run {
+                    compaction = report.int("threshold")?.takeIf { it > 0 }?.let(::Compaction)
+                    measured(report.int("used") ?: 0, report.int("window") ?: 0)
+                }
+            }
+        }
+    }
+
     private fun launchProcess(): Connection {
         val approval = settings.approval.value
         val command = listOf(environment.binary(engine.binary).path) + engine.arguments +
-            listOf("--approval-mode", if (approval == Settings.Approval.All) "yolo" else "write", "--config", environment.writePolicy(approval).path)
-        val process = environment.process(command, project, settings.variables.value).start()
+            listOf("--approval-mode", if (approval == Settings.Approval.All) "yolo" else "write", "--config", environment.writePolicy(approval).path, "-e", environment.writeExtension().path)
+        val process = environment.process(command, project, settings.variables.value + mapOf("OMP_MOBILE_URL" to tools.reportUrl, "OMP_MOBILE_TOKEN" to tools.token)).start()
         val stderr = ArrayDeque<String>()
         Thread({
             try {
@@ -548,7 +585,21 @@ class AgentController(
                 }
             }
         }
-        "elicitation/create" -> {
+        "elicitation/create" -> if (params.string("message")?.startsWith(GUARD) == true) {
+            // Raised by assets/omp/mobile.ts, so it is shown as what it is: a question about one step.
+            val about = Json.parseToJsonElement(params.string("message")!!.removePrefix(GUARD)) as JsonObject
+            val prompt = PermissionPrompt(
+                about.string("tool").orEmpty(), about.string("detail").orEmpty(),
+                listOf(PermissionPrompt.Option("yes", "Allow", "allow_once"), PermissionPrompt.Option("no", "Reject", "reject_once")),
+                if (about.string("tool") == "bash" || about.string("tool") == "eval") PermissionPrompt.Kind.Command else PermissionPrompt.Kind.Other,
+                about.string("why"), guarded = true,
+            )
+            val choice = ask(asking, prompt, prompt.detail)
+            buildJsonObject {
+                put("action", "accept")
+                putJsonObject("content") { put("value", choice == "yes") }
+            }
+        } else {
             val prompt = FormPrompt(params.string("message").orEmpty(), params.obj("requestedSchema") ?: JsonObject(emptyMap()))
             val content = ask(asking, prompt, prompt.message)
             buildJsonObject {

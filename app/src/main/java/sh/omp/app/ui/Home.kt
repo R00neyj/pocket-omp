@@ -70,7 +70,7 @@ fun Home(app: App) {
                 Composer(
                     transcript, running = false, draft, projects.hint(), { draft = it },
                     onSend = { text, images -> agent.begin(text, images); page = Page.Task },
-                    onStop = {}, onOption = { option, value -> agent.setOption(agent.fresh, option, value) }, projects = projects,
+                    onStop = {}, catalog = agent.models, onOption = { option, value -> agent.setOption(agent.fresh, option, value) }, projects = projects,
                 )
             }
             Page.Task -> {
@@ -78,7 +78,7 @@ fun Home(app: App) {
                 val paused by ScreenService.paused.collectAsState()
                 key(task) {
                     TaskScreen(
-                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }),
+                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }, agent.models),
                         TaskActions({ page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, { option, value -> agent.setOption(task, option, value) }) { page = Page.Files },
                     )
                 }

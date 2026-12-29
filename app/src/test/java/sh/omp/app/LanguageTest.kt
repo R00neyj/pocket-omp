@@ -115,4 +115,75 @@ class LanguageTest {
         languages().add(pack(""""hub.input":"新しいタスク""""))
         assertEquals("新しいタスク", languages().select("ja").text("hub.input"))
     }
+
+    private fun ompPack(omp: String, fallback: String = "ko") =
+        """{"format":1,"id":"ja","name":"日本語","fallback":"$fallback","strings":{},"omp":$omp}""".encodeToByteArray()
+
+    @Test
+    fun settingTextFollowsTheLanguage() {
+        val korean = languages().select("ko").setting("tools.artifactSpillThreshold")!!
+        assertEquals("아티팩트 저장 임계값 (KB)", korean.label)
+        assertEquals("약 250 토큰", korean.options.getValue("1").description)
+        assertNull(languages().select("en").setting("tools.artifactSpillThreshold"))
+    }
+
+    @Test
+    fun packSettingTextIsCompletedByItsFallback() {
+        val omp = """{"settings":{"tools.artifactSpillThreshold":{"label":"しきい値","options":{"1":"少"}}}}"""
+        val japanese = languages().add(ompPack(omp)).setting("tools.artifactSpillThreshold")!!
+        val korean = languages().select("ko").setting("tools.artifactSpillThreshold")!!
+        assertEquals("しきい値", japanese.label)
+        assertEquals(korean.description, japanese.description)
+        assertEquals("少", japanese.options.getValue("1").label)
+        // Without Korean as fallback, what the pack lacks stays omp's English.
+        val alone = languages().add(ompPack(omp, "en")).setting("tools.artifactSpillThreshold")!!
+        assertNull(alone.description)
+    }
+
+    @Test
+    fun commandTextPrefersExactThenPatterns() {
+        val omp = """{"commands":{"exact":{"Stop sharing":"共有停止"},"patterns":[
+            {"pattern":"^Stop (.+)$","replacement":"$1停止$7"}]}}"""
+        val japanese = languages().add(ompPack(omp, "en"))
+        assertEquals("共有停止", japanese.commandText("Stop sharing"))
+        assertEquals("loop停止", japanese.commandText("Stop loop"))
+        assertEquals("Please Stop", japanese.commandText("Please Stop"))
+    }
+
+    @Test
+    fun koreanCommandTextsCoverEmbeddedKeys() {
+        val korean = languages().select("ko")
+        assertEquals("공유 중지", korean.commandText("Stop sharing"))
+        assertEquals(
+            "이 세션의 추론(effort) 강도 설정 (thinking level, intelligence); Shift+Tab로 수준 순환",
+            korean.commandText("Set reasoning effort (thinking level, intelligence) for this session; Shift+Tab cycles levels"),
+        )
+        assertEquals("Stop sharing", languages().select("en").commandText("Stop sharing"))
+    }
+
+    @Test
+    fun junkOmpTextsAreLeftOutAndCounted() {
+        val junk = """{"settings":{"a":5,"b":{"label":["x"],"options":[1]},"c":{"label":"C","options":{"v":null}}},
+            "commands":{"exact":{"Stop sharing":{}},"patterns":[{"pattern":"(","replacement":"x"},7]}}"""
+        val japanese = languages().add(ompPack(junk, "en"))
+        assertEquals("C", japanese.setting("c")!!.label)
+        assertNull(japanese.setting("a"))
+        assertNull(japanese.setting("b"))
+        assertEquals("Stop sharing", japanese.commandText("Stop sharing"))
+        assertEquals(1, japanese.ompTexts)
+        assertEquals(7, japanese.rejected.size)
+        for (omp in listOf("5", "[]", "\"x\"", """{"settings":[],"commands":3}""")) {
+            assertEquals(0, languages().read(ompPack(omp)).ompTexts)
+        }
+    }
+
+    @Test
+    fun chosenLanguageAnswersCallersThatAskForNone() {
+        val languages = languages()
+        languages.add(pack(""""hub.input":"新しいタスク""""))
+        languages.choice = "ja"
+        assertEquals("ja", languages.select(null).id)
+        languages.remove("ja")
+        assertEquals("en", languages.select(null, java.util.Locale.ENGLISH).id)
+    }
 }
