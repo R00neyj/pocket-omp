@@ -28,6 +28,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.io.File
 import java.time.Instant
+import kotlinx.coroutines.delay
 import sh.omp.app.App
 import sh.omp.app.acp.AgentController
 import sh.omp.app.acp.AgentStatus
@@ -187,6 +189,7 @@ fun Home(app: App) {
 /** From this width the hub and a page fit side by side (docs/design/foundations/layout.md). */
 private val TWO_PANES = 840.dp
 private val LIST_WIDTH = 400.dp
+private const val MINUTE = 60_000L
 
 /** Why the chosen engine cannot take a session, above the composer. */
 @Composable
@@ -224,6 +227,14 @@ internal fun Framed(title: String, onBack: () -> Unit, content: @Composable Colu
 @Composable
 private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentController) -> Unit): HubState {
     val agent = app.agent
+    // "3 minutes ago" grows old while nothing else changes.
+    val minute by produceState(0L) {
+        while (true) {
+            delay(MINUTE - System.currentTimeMillis() % MINUTE)
+            value = System.currentTimeMillis() / MINUTE
+        }
+    }
+    minute.let {}
     val untitled = t("hub.untitled")
     val answered = t("hub.done.answered")
     val language = LocalLanguage.current

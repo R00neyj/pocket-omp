@@ -116,7 +116,12 @@ export default function (pi: any) {
 			const usage = await ctx.getContextBreakdown?.();
 			const messages = usage?.categories?.find((part: any) => part.id === "messages")?.tokens ?? 0;
 			if (messages < (/[\\/]companion$/.test(ctx.cwd) ? WORTH.companion : WORTH.task)) return;
-			await ctx.compact({ suppressContinuation: true });
+			try {
+				await ctx.compact({ suppressContinuation: true });
+			} catch {
+				return; // Nothing older than the last turns to sum up.
+			}
+			await limits(ctx); // ACP does not tell the app about this one.
 		}, Math.max(0, expires - Math.max(MINUTE, cache.lifetime / 10) - Date.now()));
 		(timer as any).unref?.();
 		timers.set(id, timer);
