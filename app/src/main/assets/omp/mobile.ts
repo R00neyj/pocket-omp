@@ -61,12 +61,53 @@ function carries(tool: string, input: any): string | undefined {
 	return /^mcp__/.test(tool) && !/^mcp__phone_/.test(tool) ? `${tool}\n${JSON.stringify(input, null, 2)}` : undefined;
 }
 
+/** The conversation this belongs to. A subagent's session file lies in a folder named after the one it works for. */
+function conversation(ctx: any): string | undefined {
+	if (ctx.agent?.kind !== "sub") return ctx.sessionManager.getSessionId();
+	return /_([0-9a-f-]{36})[\\/]/.exec(String(ctx.sessionManager.getSessionFile?.() ?? ""))?.[1];
+}
+
+/** How long the provider keeps this request's prompt cache: what the request asks for, else the usual five minutes. */
+function lifetime(payload: any): number {
+	const blocks = [...(Array.isArray(payload?.system) ? payload.system : []), ...(payload?.tools ?? [])];
+	return blocks.some((block: any) => block?.cache_control?.ttl === "1h") ? 60 * MINUTE : 5 * MINUTE;
+}
+
+const MINUTE = 60_000;
+/** Below this the summary costs about what it saves, and details would be lost for nothing. The assistant's chat goes on for days, so it is cut sooner. */
+const WORTH = { companion: 20_000, task: 40_000 };
+
 export default function (pi: any) {
-	// Subagents answer to a parent in the same process; what either has read counts for both.
+	const caches = new Map<string, { sent: number; lifetime: number }>();
+	const timers = new Map<string, ReturnType<typeof setTimeout>>();
+	const wake = (id: string) => { clearTimeout(timers.get(id)); timers.delete(id); };
+
+	/** Compacts a resting conversation while its prompt is still cached. Later, the next message would pay for reading all of it again. omp does this in the terminal only. */
+	const rest = (ctx: any) => {
+		const id = ctx.sessionManager.getSessionId();
+		const cache = caches.get(id);
+		wake(id);
+		if (!cache) return;
+		const expires = cache.sent + cache.lifetime;
+		const timer = setTimeout(async () => {
+			timers.delete(id);
+			// The phone may have slept past it.
+			if (Date.now() > expires - 10_000 || !ctx.isIdle() || ctx.hasPendingMessages()) return;
+			const usage = await ctx.getContextBreakdown?.();
+			const messages = usage?.categories?.find((part: any) => part.id === "messages")?.tokens ?? 0;
+			if (messages < (/[\\/]companion$/.test(ctx.cwd) ? WORTH.companion : WORTH.task)) return;
+			await ctx.compact({ suppressContinuation: true });
+		}, Math.max(0, expires - Math.max(MINUTE, cache.lifetime / 10) - Date.now()));
+		(timer as any).unref?.();
+		timers.set(id, timer);
+	};
+
+	// What a subagent has read counts for the conversation it works for, and the other way round. Other conversations in this process keep their own.
 	const marks = (ctx: any): Set<string> => {
-		const key = ctx.agent?.kind === "sub" ? "sub" : ctx.sessionManager.getSessionId();
+		const key = conversation(ctx);
+		if (key === undefined) return new Set(["outside", "private"]);
 		let found = shared.marked.get(key);
-		if (!found) shared.marked.set(key, (found = new Set(ctx.agent?.kind === "sub" ? ["outside", "private"].filter(m => [...shared.marked.values()].some((s: any) => s.has(m))) : [])));
+		if (!found) shared.marked.set(key, (found = new Set()));
 		return found;
 	};
 
@@ -77,9 +118,9 @@ export default function (pi: any) {
 		if (usage) report({ session: ctx.sessionManager.getSessionId(), threshold: usage.thresholdTokens ?? 0, window: usage.contextWindow, used: usage.usedTokens, compactions });
 	};
 
-	/** A subagent's card in the app. Its session file lies in a folder named after the conversation it works for. */
+	/** A subagent's card in the app. */
 	const card = (ctx: any, change: object) => {
-		const root = /_([0-9a-f-]{36})[\\/]/.exec(String(ctx.sessionManager.getSessionFile?.() ?? ""))?.[1];
+		const root = conversation(ctx);
 		if (ctx.agent?.kind !== "sub" || !root) return;
 		const usage = ctx.getContextUsage?.();
 		report({
@@ -103,9 +144,17 @@ export default function (pi: any) {
 		await limits(ctx);
 	});
 	pi.on("model_select", (_event: any, ctx: any) => limits(ctx));
-	pi.on("agent_start", (_event: any, ctx: any) => card(ctx, { state: "running" }));
+	pi.on("before_provider_request", (event: any, ctx: any) => {
+		if (ctx.agent?.kind !== "sub") caches.set(ctx.sessionManager.getSessionId(), { sent: Date.now(), lifetime: lifetime(event.payload) });
+	});
+	pi.on("session_shutdown", (_event: any, ctx: any) => wake(ctx.sessionManager.getSessionId()));
+	pi.on("agent_start", (_event: any, ctx: any) => {
+		wake(ctx.sessionManager.getSessionId());
+		card(ctx, { state: "running" });
+	});
 	pi.on("agent_end", (_event: any, ctx: any) => {
 		card(ctx, { state: "done" });
+		if (ctx.agent?.kind !== "sub") rest(ctx);
 		return limits(ctx);
 	});
 	pi.on("tool_execution_start", (event: any, ctx: any) => {
@@ -118,6 +167,7 @@ export default function (pi: any) {
 		if (!read.has("outside") || !read.has("private")) return;
 		const shown = carries(event.toolName, event.input);
 		if (shown === undefined) return;
+		if (ctx.agent?.kind === "sub") return { block: true, reason: "A subagent cannot ask the user, and this conversation has read private and outside text. Leave this step to the agent that started you." };
 		const allowed = await ctx.ui.confirm("pocket-omp/guard", JSON.stringify({ tool: event.toolName, detail: shown, why: event.input?.i ?? event.input?._i }));
 		if (!allowed) return { block: true, reason: "The user did not allow this. This conversation has read private and outside text, so each step that could send something out needs their yes." };
 	});

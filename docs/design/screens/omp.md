@@ -103,3 +103,16 @@ omp는 지금이 언제인지, 마지막 대화에서 얼마나 지났는지 알
 ## 필요한 부품
 
 [planet](../components/planet.md), [card](../components/card.md), [input](../components/input.md), [button](../components/button.md), [sheet](../components/sheet.md)
+
+## 쉬는 동안의 압축
+
+대화는 끝나지 않고 이어진다. 1시간 넘게 쉬면 AI 회사의 캐시가 만료돼 다음 말에 전체를 다시 읽는 값을 낸다. 그래서 만료되기 조금 전에 캐시가 살아 있을 때 압축한다(`assets/omp/mobile.ts`).
+
+| 캐시 | 압축하는 때 |
+|---|---|
+| 1시간(Claude 구독 로그인) | 마지막 요청에서 54분 뒤 |
+| 5분(API 키) | 4분 뒤 |
+
+- 비서는 대화가 2만 토큰, 작업은 4만 토큰부터 한다. 더 짧으면 요약 값이 아끼는 값과 비슷하고 내용만 잃는다.
+- 기기가 잠들어 만료된 뒤에 깨어나면 하지 않는다. 그때는 압축도 비싸다.
+- omp의 유휴 압축(`compaction.idleEnabled`)은 터미널에서만 돌아서 앱이 따로 한다.
