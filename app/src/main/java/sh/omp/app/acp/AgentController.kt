@@ -3,6 +3,7 @@ package sh.omp.app.acp
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
@@ -27,6 +28,7 @@ import sh.omp.app.KeepAliveService
 import sh.omp.app.Settings
 import sh.omp.app.env.Environment
 import sh.omp.app.mcp.McpServer
+import sh.omp.app.ui.Format
 import java.io.File
 import java.io.IOException
 import java.util.Base64
@@ -63,7 +65,21 @@ internal fun describeCall(title: String, input: JsonObject?): String {
 
 class FormPrompt(val message: String, val schema: JsonObject) : Prompt<JsonObject?>(null)
 
-/** Runs the agent process and holds the open conversation. State is confined to the main thread. */
+/** One conversation. Several can work at the same time in one agent process. */
+class AgentTask(val id: String, val cwd: String) {
+    val transcript = Transcript()
+    val prompts = mutableStateListOf<Prompt<*>>()
+    var running by mutableStateOf(false)
+        internal set
+
+    internal fun settle() {
+        prompts.toList().forEach { it.cancel() }
+        running = false
+        transcript.finishTurn()
+    }
+}
+
+/** Runs the agent process and holds its conversations. State is confined to the main thread. */
 class AgentController(
     private val context: Context,
     private val environment: Environment,
@@ -73,11 +89,20 @@ class AgentController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val engine = AgentEngine.OMP
 
-    val transcript = Transcript()
-    val prompts = mutableStateListOf<Prompt<*>>()
+    /** Conversations open in the process, by session id. */
+    private val tasks = mutableStateMapOf<String, AgentTask>()
+    private var current by mutableStateOf<AgentTask?>(null)
+    private val empty = Transcript()
+
+    val transcript get() = current?.transcript ?: empty
+    val prompts: List<Prompt<*>> get() = current?.prompts.orEmpty()
+    val running get() = current?.running == true
+    /** Some conversation is working, not necessarily the one on screen. */
+    val busy get() = tasks.values.any { it.running }
+    fun isRunning(session: String) = tasks[session]?.running == true
+    fun isWaiting(session: String) = tasks[session]?.prompts?.isNotEmpty() == true
+
     var status by mutableStateOf<AgentStatus>(AgentStatus.Stopped)
-        private set
-    var running by mutableStateOf(false)
         private set
     var sessions by mutableStateOf(emptyList<SessionInfo>())
         private set
@@ -95,8 +120,7 @@ class AgentController(
     }
 
     private var connection: Connection? = null
-    private var sessionId by mutableStateOf<String?>(null)
-    val currentSession get() = sessionId
+    val currentSession get() = current?.id
 
     fun start() {
         if (connection != null || !environment.ready) return
@@ -105,7 +129,7 @@ class AgentController(
 
     /** Applies new credentials or a new binary. */
     fun restart() {
-        val open = sessionId.takeIf { transcript.entries.isNotEmpty() }
+        val open = currentSession.takeIf { transcript.entries.isNotEmpty() }
         stop()
         if (!environment.ready) return
         scope.launch { connect(resume = open) }
@@ -114,7 +138,6 @@ class AgentController(
     fun stop() {
         val old = connection ?: return
         connection = null
-        sessionId = null
         settle()
         status = AgentStatus.Stopped
         KeepAliveService.stop(context)
@@ -130,7 +153,10 @@ class AgentController(
             val updates = Channel<JsonObject>(Channel.UNLIMITED)
             scope.launch {
                 for (params in updates) {
-                    if (params.string("sessionId") == sessionId) params.obj("update")?.let(transcript::apply)
+                    if (connection !== next) break
+                    val id = params.string("sessionId") ?: continue
+                    // A new session reports its commands before the reply that names it.
+                    params.obj("update")?.let(task(id, project.path).transcript::apply)
                 }
             }
             next.peer = JsonRpcPeer(
@@ -194,7 +220,6 @@ class AgentController(
     private fun fail(cause: Exception) {
         val old = connection
         connection = null
-        sessionId = null
         settle()
         old?.process?.destroy()
         KeepAliveService.stop(context)
@@ -202,10 +227,12 @@ class AgentController(
         status = AgentStatus.Failed(listOf(cause.message.orEmpty(), log).filter { it.isNotBlank() }.joinToString("\n\n"))
     }
 
+    private fun task(id: String, cwd: String) = tasks.getOrPut(id) { AgentTask(id, cwd) }
+
+    /** The process is gone, and its conversations with it. The one on screen stays readable. */
     private fun settle() {
-        prompts.toList().forEach { it.cancel() }
-        running = false
-        transcript.finishTurn()
+        tasks.values.forEach { it.settle() }
+        tasks.clear()
     }
 
     fun openProject(directory: File) = act {
@@ -225,24 +252,30 @@ class AgentController(
     fun loadSessions() = act { refreshSessions() }
 
     private suspend fun create() {
-        transcript.clear()
-        sessionId = null
-        val result = request("session/new") { session(project.path) }
-        sessionId = result.string("sessionId")
-        transcript.options = Transcript.parseOptions(result)
+        val cwd = project.path
+        val result = request("session/new") { session(cwd) }
+        val id = result.string("sessionId") ?: throw IOException("omp가 대화 번호를 보내지 않았습니다")
+        current = task(id, cwd).also { it.transcript.options = Transcript.parseOptions(result) }
     }
 
     private suspend fun load(info: SessionInfo) {
-        transcript.clear()
+        tasks[info.id]?.let { current = it; return }
         // History is replayed before the reply arrives.
-        sessionId = info.id
-        val result = request("session/load") {
-            put("sessionId", info.id)
-            session(info.cwd)
+        val opened = task(info.id, info.cwd)
+        current = opened
+        try {
+            val result = request("session/load") {
+                put("sessionId", info.id)
+                session(info.cwd)
+            }
+            opened.transcript.options = Transcript.parseOptions(result)
+        } catch (e: Exception) {
+            // Half a history must not pass for the conversation the next time it is opened.
+            tasks -= info.id
+            throw e
         }
-        transcript.options = Transcript.parseOptions(result)
-        if (transcript.title == null) transcript.title = info.title
-        transcript.finishTurn()
+        if (opened.transcript.title == null) opened.transcript.title = info.title
+        opened.transcript.finishTurn()
     }
 
     private fun JsonObjectBuilder.session(cwd: String) {
@@ -261,32 +294,38 @@ class AgentController(
 
     private suspend fun refreshSessions() {
         sessions = request("session/list") {}.objects("sessions").map {
+            val id = it.string("sessionId").orEmpty()
             SessionInfo(
-                id = it.string("sessionId").orEmpty(),
+                id = id,
                 cwd = it.string("cwd").orEmpty(),
-                title = it.string("title")?.ifBlank { null } ?: "이름 없는 대화",
+                title = it.string("title")?.ifBlank { null } ?: settings.title(id) ?: "이름 없는 대화",
                 updatedAt = it.string("updatedAt").orEmpty(),
             )
         }
     }
 
     fun setOption(option: ConfigOption, value: String) = act {
+        val target = current ?: return@act
         val result = request("session/set_config_option") {
-            put("sessionId", sessionId)
+            put("sessionId", target.id)
             put("configId", option.id)
             put("value", value)
         }
-        transcript.options = Transcript.parseOptions(result)
+        target.transcript.options = Transcript.parseOptions(result)
     }
 
     fun send(text: String, images: List<Attachment> = emptyList()) {
-        val target = sessionId ?: return
-        val steer = running
-        transcript.entries += Entry.User(text, images.size)
-        act {
+        val target = current ?: return
+        val steer = target.running
+        if (target.transcript.title == null) Format.title(text)?.let {
+            target.transcript.title = it
+            settings.setTitle(target.id, it)
+        }
+        target.transcript.entries += Entry.User(text, images.size)
+        act(target) {
             val steering = steer && connection?.canSteer == true
             if (steering) {
-                val outcome = request("_session/steering") { message(target, text, images) }
+                val outcome = request("_session/steering") { message(target.id, text, images) }
                 when (outcome.string("outcome")) {
                     "injected" -> return@act
                     "failed" -> throw IOException(outcome.string("reason") ?: "메시지를 전달하지 못했습니다")
@@ -296,27 +335,27 @@ class AgentController(
         }
     }
 
-    private suspend fun turn(target: String, text: String, images: List<Attachment>) {
-        markRunning(true)
+    private suspend fun turn(target: AgentTask, text: String, images: List<Attachment>) {
+        markRunning(target, true)
         try {
-            val result = request("session/prompt") { message(target, text, images) }
+            val result = request("session/prompt") { message(target.id, text, images) }
             when (val reason = result.string("stopReason")) {
-                "end_turn" -> if (!visible) KeepAliveService.alert(context, "작업 완료", transcript.title ?: text.take(80))
-                "cancelled" -> transcript.entries += Entry.Notice("중지했습니다.")
-                else -> transcript.entries += Entry.Notice("작업이 멈췄습니다: $reason", error = true)
+                "end_turn" -> if (!visible) KeepAliveService.alert(context, "작업 완료", target.transcript.title ?: text.take(80))
+                "cancelled" -> target.transcript.entries += Entry.Notice("중지했습니다.")
+                else -> target.transcript.entries += Entry.Notice("작업이 멈췄습니다: $reason", error = true)
             }
         } finally {
-            if (sessionId == target) {
-                transcript.finishTurn()
-                markRunning(false)
+            if (tasks[target.id] === target) {
+                target.transcript.finishTurn()
+                markRunning(target, false)
             }
         }
         refreshSessions()
     }
 
-    private fun markRunning(value: Boolean) {
-        running = value
-        if (connection != null) KeepAliveService.update(context, busy = value)
+    private fun markRunning(target: AgentTask, value: Boolean) {
+        target.running = value
+        if (connection != null) KeepAliveService.update(context, busy)
     }
 
     private fun JsonObjectBuilder.message(target: String, text: String, images: List<Attachment>) {
@@ -334,12 +373,17 @@ class AgentController(
     }
 
     fun cancel() {
-        val target = sessionId ?: return
+        current?.let(::cancel)
+    }
+
+    fun cancelAll() = tasks.values.filter { it.running }.forEach(::cancel)
+
+    private fun cancel(target: AgentTask) {
         val peer = connection?.peer ?: return
-        prompts.toList().forEach { it.cancel() }
+        target.prompts.toList().forEach { it.cancel() }
         scope.launch(Dispatchers.IO) {
             try {
-                peer.notify("session/cancel", buildJsonObject { put("sessionId", target) })
+                peer.notify("session/cancel", buildJsonObject { put("sessionId", target.id) })
             } catch (_: IOException) {
                 // Already exiting; the reader reports it.
             }
@@ -352,24 +396,31 @@ class AgentController(
     }
 
     /** Runs a user action; a failure shows in the conversation. */
-    private fun act(block: suspend () -> Unit) {
+    /** Failures are reported in [about], which may no longer be the conversation on screen. */
+    private fun act(about: AgentTask? = null, block: suspend () -> Unit) {
         scope.launch {
             try {
                 block()
             } catch (e: RpcException) {
-                transcript.entries += Entry.Notice(e.message.orEmpty(), error = true)
+                (about?.transcript ?: transcript).entries += Entry.Notice(e.message.orEmpty(), error = true)
             } catch (e: IOException) {
-                transcript.entries += Entry.Notice(e.message.orEmpty(), error = true)
+                (about?.transcript ?: transcript).entries += Entry.Notice(e.message.orEmpty(), error = true)
             }
         }
     }
 
-    private suspend fun answer(method: String, params: JsonObject): JsonElement = when (method) {
+    private suspend fun answer(method: String, params: JsonObject): JsonElement {
+        val asking = withContext(Dispatchers.Main) { params.string("sessionId")?.let(tasks::get) ?: current }
+            ?: throw RpcException(-32602, "Unknown session")
+        return answer(asking, method, params)
+    }
+
+    private suspend fun answer(asking: AgentTask, method: String, params: JsonObject): JsonElement = when (method) {
         "session/request_permission" -> {
             val call = params.obj("toolCall")
             // A request may name the call only by its id.
             val title = call?.string("title")?.ifBlank { null } ?: withContext(Dispatchers.Main) {
-                transcript.entries.filterIsInstance<Entry.Tool>().lastOrNull { it.id == call?.string("toolCallId") }?.title.orEmpty()
+                asking.transcript.entries.filterIsInstance<Entry.Tool>().lastOrNull { it.id == call?.string("toolCallId") }?.title.orEmpty()
             }
             val prompt = PermissionPrompt(
                 title = title,
@@ -378,7 +429,7 @@ class AgentController(
                     PermissionPrompt.Option(it.string("optionId").orEmpty(), it.string("name").orEmpty(), it.string("kind").orEmpty())
                 },
             )
-            val choice = ask(prompt, prompt.title)
+            val choice = ask(asking, prompt, prompt.title)
             buildJsonObject {
                 putJsonObject("outcome") {
                     put("outcome", if (choice == null) "cancelled" else "selected")
@@ -388,7 +439,7 @@ class AgentController(
         }
         "elicitation/create" -> {
             val prompt = FormPrompt(params.string("message").orEmpty(), params.obj("requestedSchema") ?: JsonObject(emptyMap()))
-            val content = ask(prompt, prompt.message)
+            val content = ask(asking, prompt, prompt.message)
             buildJsonObject {
                 put("action", if (content == null) "cancel" else "accept")
                 if (content != null) put("content", content)
@@ -397,13 +448,13 @@ class AgentController(
         else -> throw RpcException(-32601, "Method not found: $method")
     }
 
-    private suspend fun <T> ask(prompt: Prompt<T>, summary: String): T = withContext(Dispatchers.Main) {
-        prompts += prompt
+    private suspend fun <T> ask(asking: AgentTask, prompt: Prompt<T>, summary: String): T = withContext(Dispatchers.Main) {
+        asking.prompts += prompt
         if (!visible) KeepAliveService.alert(context, "확인이 필요합니다", summary.take(120))
         try {
             prompt.answer.await()
         } finally {
-            prompts -= prompt
+            asking.prompts -= prompt
         }
     }
 }

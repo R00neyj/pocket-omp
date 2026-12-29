@@ -16,6 +16,10 @@ class Settings(context: Context) {
         get() = store.getString("project", null)
         set(value) = store.edit().putString("project", value).apply()
 
+    /** Names for conversations omp has not titled, by session id. */
+    fun title(session: String): String? = store.getString("title.$session", null)
+    fun setTitle(session: String, title: String) = store.edit().putString("title.$session", title).apply()
+
     /** Environment variables for the agent, such as provider API keys. */
     private val _variables = MutableStateFlow(
         store.getString("variables", null)

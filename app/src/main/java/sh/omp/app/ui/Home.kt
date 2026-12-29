@@ -89,7 +89,7 @@ private fun Workspace(app: App, tab: Int, onTab: (Int) -> Unit) {
                     Text(agent.transcript.title ?: "새 대화", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
                     Text(short(app, agent.project), style = Mono, color = Palette.muted, maxLines = 1, overflow = TextOverflow.StartEllipsis)
                 }
-                IconButton({ agent.newSession(); onTab(0) }, enabled = !agent.running) { Icon(Icons.Default.Add, "새 대화") }
+                IconButton({ agent.newSession(); onTab(0) }) { Icon(Icons.Default.Add, "새 대화") }
             }
             PrimaryTabRow(tab, containerColor = Palette.background) {
                 TABS.forEachIndexed { i, name -> Tab(tab == i, { onTab(i) }, text = { Text(name, fontSize = 13.sp) }, unselectedContentColor = Palette.muted) }
@@ -120,12 +120,11 @@ private fun Sessions(app: App, onDone: () -> Unit) {
         item {
             Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Heading("프로젝트", Modifier.weight(1f))
-                TextButton({ naming = true }, enabled = !agent.running) { Text("새 프로젝트") }
+                TextButton({ naming = true }) { Text("새 프로젝트") }
             }
-            if (agent.running) Muted("작업 중에는 다른 대화로 전환할 수 없습니다.")
         }
         items(listOf(app.environment.projects) + projects) { directory ->
-            Entry(if (directory == app.environment.projects) "전체 프로젝트 폴더" else directory.name, null, directory == agent.project, !agent.running) {
+            Entry(if (directory == app.environment.projects) "전체 프로젝트 폴더" else directory.name, null, directory == agent.project) {
                 agent.openProject(directory)
                 onDone()
             }
@@ -136,8 +135,9 @@ private fun Sessions(app: App, onDone: () -> Unit) {
             if (agent.sessions.isEmpty()) Muted("아직 대화 기록이 없습니다.")
         }
         items(agent.sessions, key = { it.id }) { session ->
-            val detail = "${short(app, File(session.cwd))} · ${session.updatedAt.take(16).replace('T', ' ')}"
-            Entry(session.title, detail, session.id == agent.currentSession, !agent.running) {
+            val state = if (agent.isWaiting(session.id)) "확인 필요 · " else if (agent.isRunning(session.id)) "작업 중 · " else ""
+            val detail = "$state${short(app, File(session.cwd))} · ${Format.moment(session.updatedAt)}"
+            Entry(session.title, detail, session.id == agent.currentSession) {
                 agent.openSession(session)
                 onDone()
             }
@@ -166,10 +166,10 @@ private fun Sessions(app: App, onDone: () -> Unit) {
 }
 
 @Composable
-private fun Entry(title: String, detail: String?, selected: Boolean, enabled: Boolean, onClick: () -> Unit) = Surface(
+private fun Entry(title: String, detail: String?, selected: Boolean, onClick: () -> Unit) = Surface(
     color = if (selected) Palette.raised else Palette.panel,
     shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-    modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick),
+    modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
 ) {
     Column(Modifier.padding(10.dp)) {
         Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)

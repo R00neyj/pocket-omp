@@ -75,7 +75,7 @@ class ScreenService : AccessibilityService() {
             background = GradientDrawable().apply { setColor(0xFFE8A15B.toInt()); cornerRadius = 16 * density }
             setOnClickListener {
                 setControl(false)
-                (application as App).agent.cancel()
+                (application as App).agent.cancelAll()
             }
         }
         windowManager.addView(view, WindowManager.LayoutParams(

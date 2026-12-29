@@ -133,8 +133,8 @@ fun EnvironmentTab(app: App) {
             Heading("omp ${installed["omp"].orEmpty()}")
             Muted("업데이트하면 omp가 다시 시작됩니다.", Modifier.padding(vertical = 6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ installer.install(installed.keys.toList(), refresh = true, restart = true) }, enabled = progress == null && !app.agent.running) { Text("모두 업데이트") }
-                OutlinedButton({ app.agent.restart() }, enabled = !app.agent.running) { Text("omp 재시작") }
+                OutlinedButton({ installer.install(installed.keys.toList(), refresh = true, restart = true) }, enabled = progress == null && !app.agent.busy) { Text("모두 업데이트") }
+                OutlinedButton({ app.agent.restart() }, enabled = !app.agent.busy) { Text("omp 재시작") }
             }
         }
         Panel(Modifier.fillMaxWidth()) {
@@ -249,10 +249,10 @@ private fun KeysPanel(app: App) {
                 }
             },
             confirmButton = {
-                TextButton({ save(value.trim()) }, enabled = value.isNotBlank() && ENV_NAME.matches(name) && !app.agent.running) { Text("저장") }
+                TextButton({ save(value.trim()) }, enabled = value.isNotBlank() && ENV_NAME.matches(name) && !app.agent.busy) { Text("저장") }
             },
             dismissButton = {
-                if (name in variables) TextButton({ save(null) }, enabled = !app.agent.running) { Text("삭제") }
+                if (name in variables) TextButton({ save(null) }, enabled = !app.agent.busy) { Text("삭제") }
                 else TextButton({ editing = null }) { Text("취소") }
             },
         )

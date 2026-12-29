@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -137,8 +137,8 @@ fun Chat(agent: AgentController, draft: String, onDraft: (String) -> Unit, openE
 @Composable
 private fun Conversation(agent: AgentController, openEnvironment: () -> Unit) {
     val transcript = agent.transcript
-    val rows by remember { derivedStateOf { rows(transcript.entries).asReversed() } }
-    val list = rememberLazyListState()
+    val rows by remember(transcript) { derivedStateOf { rows(transcript.entries).asReversed() } }
+    val list = remember(transcript) { LazyListState() }
     LaunchedEffect(rows.firstOrNull()?.start) { if (list.firstVisibleItemIndex <= 1) list.scrollToItem(0) }
     if (rows.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
