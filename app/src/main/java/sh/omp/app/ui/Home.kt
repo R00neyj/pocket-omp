@@ -145,14 +145,16 @@ private fun Sessions(app: App, onDone: () -> Unit) {
     }
     if (naming) {
         var name by remember { mutableStateOf("") }
-        val valid = name.isNotBlank() && '/' !in name && !name.startsWith(".")
+        // Trimmed here, not while typing: rewriting the field would break Hangul composition.
+        val folder = name.trim()
+        val valid = folder.isNotEmpty() && '/' !in folder && !folder.startsWith(".")
         AlertDialog(
             onDismissRequest = { naming = false },
             title = { Text("새 프로젝트") },
-            text = { OutlinedTextField(name, { name = it.trim() }, label = { Text("폴더 이름") }, singleLine = true) },
+            text = { OutlinedTextField(name, { name = it }, label = { Text("폴더 이름") }, singleLine = true) },
             confirmButton = {
                 TextButton(enabled = valid, onClick = {
-                    val directory = File(app.environment.projects, name).apply { mkdirs() }
+                    val directory = File(app.environment.projects, folder).apply { mkdirs() }
                     naming = false
                     agent.openProject(directory)
                     onDone()

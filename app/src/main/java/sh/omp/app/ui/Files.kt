@@ -85,7 +85,7 @@ private fun preview(file: File): String = try {
     }
     when {
         bytes.any { it == 0.toByte() } -> "텍스트 파일이 아닙니다 (${size(file.length())})"
-        file.length() > MAX_VIEW -> String(bytes) + "\n\n… 앞부분만 표시했습니다."
+        file.length() > MAX_VIEW -> String(bytes).trimEnd('\uFFFD') + "\n\n… 앞부분만 표시했습니다."
         else -> String(bytes)
     }
 } catch (e: IOException) {
