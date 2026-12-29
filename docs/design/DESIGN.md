@@ -11,6 +11,7 @@
 | 간격, 모서리, 그림자를 정한다 | [foundations/layout.md](foundations/layout.md) |
 | 애니메이션, 화면 전환, 진동을 넣는다 | [foundations/motion.md](foundations/motion.md) |
 | 글을 번역하거나 언어팩을 다룬다 | [foundations/i18n.md](foundations/i18n.md) |
+| **화면을 만든다.** 개수, 길이, 숫자가 달라질 때를 정한다 | [foundations/data.md](foundations/data.md) |
 | 한글 입력, 줄바꿈, 검색, 조사를 다룬다 | [foundations/korean.md](foundations/korean.md) |
 | 누름, 길게 누름, 초점, 쓸 수 없음, 진동 같은 상태를 만든다 | [components/states.md](components/states.md) |
 | 버튼, 아이콘 버튼 | [components/button.md](components/button.md) |
@@ -31,7 +32,7 @@
 | 화면에 글을 쓴다 | [writing.md](writing.md) |
 | 이 디자인이 어디서 왔는지 본다 | [references.md](references.md) |
 
-화면을 만들 때는 그 화면 문서와 거기 적힌 부품 문서를 연다. 누를 수 있는 것이 있으면 `components/states.md`도, 화면에 글이 들어가면 `writing.md`도, 글을 입력받거나 자르면 `foundations/korean.md`도 연다.
+화면을 만들 때는 그 화면 문서와 거기 적힌 부품 문서, 그리고 `foundations/data.md`를 연다. 누를 수 있는 것이 있으면 `components/states.md`도, 화면에 글이 들어가면 `writing.md`도, 글을 입력받거나 자르면 `foundations/korean.md`도 연다.
 
 눈으로 볼 때는 [index.html](index.html)을 브라우저로 연다. 정확한 값은 [style.css](style.css)에 있다. 문서와 값이 다르면 `style.css`를 따르고 문서를 고친다.
 
