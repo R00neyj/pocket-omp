@@ -19,6 +19,7 @@
 안드로이드 11 이상, 64비트(arm64) 기기와 사용할 AI의 구독 또는 API 키가 필요합니다.
 
 1. [릴리즈](https://github.com/R00neyj/pocket-omp/releases/latest)에서 APK를 받아 설치합니다
+   - Google Play 프로텍트가 앱 검사를 권할 수 있습니다. 처음 보는 앱을 Google에 보내 검사하는 기능이며, 검사하면 설치가 이어집니다
 2. 앱의 안내에 따라 omp와 도구를 설치하고 AI를 연결합니다
 
 새 버전은 설정 > 앱 정보에서 받습니다.
