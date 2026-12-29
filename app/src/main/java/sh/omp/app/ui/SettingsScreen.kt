@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import sh.omp.app.App
 import sh.omp.app.acp.providerName
 import sh.omp.app.Settings.Approval
+import sh.omp.app.env.Environment
 import sh.omp.app.i18n.Appearance
 import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
@@ -43,7 +44,36 @@ import sh.omp.app.screen.ScreenService
 import sh.omp.app.update.Updates
 import sh.omp.app.update.compareVersions
 
-private enum class Sub { List, Ai, AddAi, Models, Commands, Screen, Companion, Tools, Advanced, Appearance, About }
+internal enum class Sub { List, Ai, AddAi, Models, Commands, Screen, Companion, Tools, Advanced, Appearance, About, Notice }
+
+/** A page the search finds and the rows on it, by title key. The first row is the page itself, listed [under] another. */
+internal class PageRows(val page: Sub, val rows: List<String>, val under: String = "settings.title")
+
+/** Add a row here together with the row on its page, or the search does not find it. */
+internal val SETTINGS_INDEX: List<PageRows> by lazy {
+    listOf(
+        PageRows(Sub.Ai, listOf("settings.ai", "ai.accounts", "ai.add_ai", "agy.login", "ai.keys")),
+        PageRows(Sub.Models, listOf("settings.models") + MODEL_SLOTS.map { it.title }),
+        PageRows(Sub.Commands, listOf("settings.commands") + Approval.entries.map { it.title }),
+        PageRows(Sub.Screen, listOf("settings.screen", "screen_control.access_title", "screen_control.allowed", "screen_control.notes")),
+        PageRows(
+            Sub.Companion,
+            listOf(
+                "settings.companion", "companion.name", "companion.morning", "companion.morning_time", "companion.calendar",
+                "companion.notices", "companion.apps", "companion.notices_forget", "companion.planned", "companion.memories",
+            ),
+        ),
+        PageRows(
+            Sub.Tools,
+            listOf("settings.tools") + Environment.BUNDLES.filterNot { it.required }.map { it.title } +
+                listOf("agy.name", "tools.update", "tools.restart", "tools.storage"),
+        ),
+        PageRows(Sub.Advanced, listOf("settings.advanced")),
+        PageRows(Sub.Appearance, listOf("settings.appearance", "language.title", "brightness.title", "language.add")),
+        PageRows(Sub.About, listOf("settings.about", "update.app", "update.omp", "update.update", "about.licenses")),
+        PageRows(Sub.Notice, listOf("notice.title"), under = "settings.about"),
+    )
+}
 
 /** What the settings list shows next to each name; a null value is left out. */
 class SettingsValues(
@@ -79,6 +109,11 @@ fun SettingsScreen(app: App, ai: Boolean = false, onBack: () -> Unit) {
     LaunchedEffect(Unit) { updates.check(force = false) }
     val newer = found.app?.takeIf { compareVersions(it, version) > 0 }
     val appearance = remember { Appearance.of(app) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var advancedQuery by rememberSaveable { mutableStateOf("") }
+    // Read for the search only, at the first query; the advanced page reads its own each visit.
+    val searched = remember { AdvancedSettingsModel(app) }
+    LaunchedEffect(query.isNotBlank()) { if (query.isNotBlank() && searched.view().settings == null) searched.load() }
 
     Box(Modifier.fillMaxSize()) {
         when (sub) {
@@ -93,10 +128,11 @@ fun SettingsScreen(app: App, ai: Boolean = false, onBack: () -> Unit) {
                     version = newer?.let { t("update.new_version", "version" to it) } ?: version,
                     companion = name ?: t("omp.name"),
                 ),
-                scroll, onBack,
-                { sub = Sub.Ai }, { sub = Sub.Models }, { sub = Sub.Commands }, { sub = Sub.Screen }, { sub = Sub.Companion }, { sub = Sub.Tools },
-                { sub = Sub.Advanced }, { sub = Sub.Appearance }, { sub = Sub.About },
-            )
+                scroll, query, { query = it }, searched.view(), onBack,
+            ) { page, prefill ->
+                advancedQuery = prefill
+                sub = page
+            }
             Sub.Ai -> SettingsPage(t("settings.ai"), toList) { AiSettings(app) { sub = Sub.AddAi } }
             Sub.AddAi -> SettingsPage(t("ai.add_ai"), { sub = Sub.Ai }) { AddAi(app) { sub = Sub.Ai } }
             Sub.Models -> ModelPage(models.view(choices), toList)
@@ -109,9 +145,10 @@ fun SettingsScreen(app: App, ai: Boolean = false, onBack: () -> Unit) {
             Sub.Screen -> SettingsPage(t("settings.screen"), toList) { ScreenSettings(app) }
             Sub.Companion -> CompanionSettings(app, toList)
             Sub.Tools -> SettingsPage(t("settings.tools"), toList) { ToolsSettings(app) }
-            Sub.Advanced -> AdvancedSettings(app, toList)
+            Sub.Advanced -> AdvancedSettings(app, toList, advancedQuery)
             Sub.Appearance -> LanguageSettings(appearance, toList)
             Sub.About -> AboutPage(version, installed["omp"], toList)
+            Sub.Notice -> NoticePage(toList)
         }
         Notice(notices, Modifier.align(Alignment.BottomCenter).padding(space16))
     }
@@ -124,36 +161,43 @@ internal fun SettingsPage(title: String, onBack: () -> Unit, scroll: ScrollState
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(space16), Arrangement.spacedBy(space12), content = content)
     }
 
+/** The search field over the list of pages, or over the results once something is typed. */
 @Composable
-fun SettingsList(
+internal fun SettingsList(
     values: SettingsValues,
     scroll: ScrollState,
+    query: String,
+    onQuery: (String) -> Unit,
+    advanced: AdvancedView,
     onBack: () -> Unit,
-    onAi: () -> Unit,
-    onModels: () -> Unit,
-    onCommands: () -> Unit,
-    onScreen: () -> Unit,
-    onCompanion: () -> Unit,
-    onTools: () -> Unit,
-    onAdvanced: () -> Unit,
-    onAppearance: () -> Unit,
-    onAbout: () -> Unit,
-) = SettingsPage(t("settings.title"), onBack, scroll) {
-    Card(Modifier.fillMaxWidth()) {
-        NavRow(t("settings.ai"), values.ai, onAi)
-        NavRow(t("settings.models"), values.model, onModels)
+    onOpen: (Sub, query: String) -> Unit,
+) {
+    val clear = { onQuery("") }
+    BackHandler(query.isNotEmpty(), clear)
+    Framed(t("settings.title"), if (query.isEmpty()) onBack else clear) {
+        SearchField(query, onQuery, t("advanced.search"), Modifier.padding(horizontal = space16, vertical = space8))
+        if (query.isBlank()) Column(
+            Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = space16, vertical = space8),
+            Arrangement.spacedBy(space12),
+        ) {
+            fun open(page: Sub) = { onOpen(page, "") }
+            Card(Modifier.fillMaxWidth()) {
+                NavRow(t("settings.ai"), values.ai, open(Sub.Ai))
+                NavRow(t("settings.models"), values.model, open(Sub.Models))
+            }
+            Card(Modifier.fillMaxWidth()) {
+                NavRow(t("settings.commands"), values.commands, open(Sub.Commands))
+                NavRow(t("settings.screen"), values.screen, open(Sub.Screen))
+            }
+            Card(Modifier.fillMaxWidth()) { NavRow(t("settings.companion", "name" to values.companion), t("settings.companion_detail"), open(Sub.Companion)) }
+            Card(Modifier.fillMaxWidth()) {
+                NavRow(t("settings.tools"), values.tools, open(Sub.Tools))
+                NavRow(t("settings.advanced"), t("settings.advanced_detail"), open(Sub.Advanced), valueLines = 3)
+            }
+            Card(Modifier.fillMaxWidth()) { NavRow(t("settings.appearance"), values.language, open(Sub.Appearance)) }
+            Card(Modifier.fillMaxWidth()) { NavRow(t("settings.about"), values.version, open(Sub.About)) }
+        } else SearchResults(query, values.companion, advanced) { onOpen(it.page, it.query) }
     }
-    Card(Modifier.fillMaxWidth()) {
-        NavRow(t("settings.commands"), values.commands, onCommands)
-        NavRow(t("settings.screen"), values.screen, onScreen)
-    }
-    Card(Modifier.fillMaxWidth()) { NavRow(t("settings.companion", "name" to values.companion), t("settings.companion_detail"), onCompanion) }
-    Card(Modifier.fillMaxWidth()) {
-        NavRow(t("settings.tools"), values.tools, onTools)
-        NavRow(t("settings.advanced"), t("settings.advanced_detail"), onAdvanced, valueLines = 3)
-    }
-    Card(Modifier.fillMaxWidth()) { NavRow(t("settings.appearance"), values.language, onAppearance) }
-    Card(Modifier.fillMaxWidth()) { NavRow(t("settings.about"), values.version, onAbout) }
 }
 
 /** A name, the current value under it and a chevron; the whole row opens something. */

@@ -21,7 +21,7 @@
 | 표 | [typography](../foundations/typography.md#표) | `Markdown.kt` | 대화, 파일 |
 | 붙인 파일과 이미지 | [input](input.md) | 개수만 | 대화 |
 | 화면 조작 창 | [screen-control](../screens/screen-control.md) | 옛 배지 | 다른 앱 위 |
-| 시간과 요일 고르기 | 정하지 않음 | 아직 | 예약(omp와 대화) |
+| 시간과 요일 고르기 | 정하지 않음 | 아직 | 예약(비서와 대화) |
 | 파일 고르기 | 정하지 않음 | 옛 화면 | 파일 |
 
 "아직"과 "정하지 않음"은 그 부품이 필요한 화면을 만들 때 먼저 끝낸다.

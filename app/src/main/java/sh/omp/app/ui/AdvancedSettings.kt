@@ -142,16 +142,16 @@ class AdvancedSettingsModel(private val app: App) {
 }
 
 @Composable
-fun AdvancedSettings(app: App, onBack: () -> Unit) {
+fun AdvancedSettings(app: App, onBack: () -> Unit, query: String = "") {
     val model = remember { AdvancedSettingsModel(app).also { it.load() } }
     DisposableEffect(model) { onDispose { model.leave() } }
-    AdvancedPage(model.view(), onBack)
+    AdvancedPage(model.view(), onBack, query)
 }
 
 @Composable
-fun AdvancedPage(view: AdvancedView, onBack: () -> Unit) {
+fun AdvancedPage(view: AdvancedView, onBack: () -> Unit, initialQuery: String = "") {
     var group by rememberSaveable { mutableStateOf<String?>(null) }
-    var query by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf(initialQuery) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     val language = LocalLanguage.current
     val toGroups = { group = null }

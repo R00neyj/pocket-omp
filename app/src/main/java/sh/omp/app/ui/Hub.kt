@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
@@ -89,8 +92,11 @@ fun Hub(state: HubState, onSettings: () -> Unit, onRetry: () -> Unit, composer: 
                 drawContent()
                 // The planet thins out under the clock by itself; rows would run into it.
                 if (list.firstVisibleItemIndex > 0) drawRect(pane, size = Size(size.width, bar))
+                // Rows thin out above the composer instead of being cut by its edge.
+                val fade = space24.toPx()
+                drawRect(Brush.verticalGradient(listOf(pane.copy(alpha = 0f), pane), size.height - fade, size.height), Offset(0f, size.height - fade), Size(size.width, fade))
             },
-            list,
+            list, contentPadding = PaddingValues(bottom = space24),
         ) {
             item(key = "planet") { HeroPlanet(state.planet, colors.isLight) }
             item(key = "title") {

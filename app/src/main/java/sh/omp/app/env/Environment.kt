@@ -288,6 +288,7 @@ class Environment(context: Context) {
 
         /** Laid over the user's omp settings. `url_open` can carry data away in its address, so only [Settings.Approval.All] skips it. */
         internal fun policy(approval: Settings.Approval): String = buildString {
+            append("mcp:\n  evalNamespaces: false\n  namespaceThreshold: 0\n") // Else a phone tool is called through Python, and the user is asked about code.
             append("tools:\n  commands: false\n")
             if (approval == Settings.Approval.All) return@buildString
             val usual = if (approval == Settings.Approval.Auto) "allow" else "prompt"

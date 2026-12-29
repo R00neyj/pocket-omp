@@ -232,7 +232,7 @@ private fun Talk(view: TaskView, modifier: Modifier) {
         )
         if (lines.isEmpty() && view.draft == null) Text(t("conversation.preparing"), Modifier.align(Alignment.Center), style = Type.body, color = colors.ink3)
         LazyColumn(
-            Modifier.fillMaxSize().fadingEdges(), list, reverseLayout = true, contentPadding = PaddingValues(horizontal = space16, vertical = space12),
+            Modifier.fillMaxSize().fadingEdges(), list, reverseLayout = true, contentPadding = PaddingValues(start = space16, end = space16, top = space12, bottom = space24),
             verticalArrangement = Arrangement.spacedBy(space12, Alignment.Bottom),
         ) {
             itemsIndexed(lines, key = { _, it -> it.start }) { i, line ->
@@ -274,8 +274,9 @@ private fun Remark(entry: Entry.Notice) {
 
 /** Text thins out at both ends instead of being cut. */
 private fun Modifier.fadingEdges() = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithCache {
-    val edge = space12.toPx() / size.height
-    val mask = Brush.verticalGradient(0f to Color.Transparent, edge to Color.Black, 1 - edge to Color.Black, 1f to Color.Transparent)
+    val top = space12.toPx() / size.height
+    val bottom = 1 - space24.toPx() / size.height
+    val mask = Brush.verticalGradient(0f to Color.Transparent, top to Color.Black, bottom to Color.Black, 1f to Color.Transparent)
     onDrawWithContent {
         drawContent()
         drawRect(mask, blendMode = BlendMode.DstIn)

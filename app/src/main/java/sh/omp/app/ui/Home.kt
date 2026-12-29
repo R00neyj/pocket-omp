@@ -1,7 +1,10 @@
 package sh.omp.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -10,19 +13,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Surface
 import androidx.compose.material.icons.outlined.Login
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import sh.omp.app.screen.ScreenService
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.LaunchedEffect
-import sh.omp.app.acp.Transcript
 import androidx.compose.runtime.DisposableEffect
-import sh.omp.app.acp.Entry
-import sh.omp.app.companion.Shared
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -31,18 +32,24 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import java.io.File
+import java.time.Instant
 import sh.omp.app.App
 import sh.omp.app.acp.AgentController
 import sh.omp.app.acp.AgentStatus
 import sh.omp.app.acp.AgentTask
+import sh.omp.app.acp.Entry
 import sh.omp.app.acp.FormPrompt
 import sh.omp.app.acp.PermissionPrompt
+import sh.omp.app.acp.Transcript
 import sh.omp.app.acp.mergeSessions
+import sh.omp.app.companion.Shared
 import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
-import java.io.File
-import java.time.Instant
+import sh.omp.app.screen.ScreenService
 
 private enum class Page { Hub, Task, Files, Settings }
 
@@ -70,23 +77,30 @@ fun Home(app: App) {
             page = Page.Task
         }
     }
+    val agreed by app.settings.noticeAgreed.collectAsState()
+    if (!agreed) {
+        val activity = LocalActivity.current
+        Readable { WelcomeScreen(app::agreeToNotice) { activity?.finish() } }
+        return
+    }
     val setupDone by app.settings.setupDone.collectAsState()
     if (!setupDone || !remember(installed) { app.environment.ready }) {
-        Surface(Modifier.fillMaxSize(), color = Palette.background) { SetupScreen(app) }
+        Surface(Modifier.fillMaxSize(), color = Palette.background) { Readable { SetupScreen(app) } }
         return
     }
     fun openOn(agent: AgentController) {
         shownEngine = agent.engine.id
         page = Page.Task
     }
-    Box {
-        when (page) {
+    // Kept here, so that it survives a turn between one column and two.
+    var draft by rememberSaveable { mutableStateOf("") }
+    val show: @Composable (Page) -> Unit = { shown ->
+        when (shown) {
             Page.Hub -> Hub(
                 hubState(app, if (agyVersion != null) listOf(omp, app.agy) else listOf(omp), ::openOn), onSettings = { page = Page.Settings },
                 onRetry = { omp.restart() },
             ) {
                 val agent = controller(engine)
-                var draft by rememberSaveable { mutableStateOf("") }
                 val projects = Projects(app.environment.projects, agent.project, agent::chooseProject)
                 LaunchedEffect(agent, agent.status, agent.project, agent.fresh == null) { if (agent.status == AgentStatus.Ready && !agent.signedOut) agent.prepare() }
                 val shared by Shared.draft.collectAsState()
@@ -119,7 +133,7 @@ fun Home(app: App) {
                 val assistant = if (task?.companion != true) null else Assistant(
                     name ?: t("omp.name"),
                     schedules, agent.working.map { (it.transcript.title ?: "") to { agent.show(it) } }, app.schedules::remove,
-                    { item -> item.proposals.filterNot { it.done }.forEach { agent.hand(it.prompt) }; app.news.add(item.copy(proposals = item.proposals.map { it.copy(done = true) })) },
+                    { item -> item.proposals.filterNot { it.done }.forEach { omp.hand(it.prompt) }; app.news.add(item.copy(proposals = item.proposals.map { it.copy(done = true) })) },
                     { page = Page.Settings },
                 )
                 if (assistant != null) DisposableEffect(task) {
@@ -145,9 +159,26 @@ fun Home(app: App) {
                 page = Page.Hub
             }
         }
-        if (launching) LaunchOverlay(heroPlanet, LAUNCH_FROM, colors.isLight, onContent = {}, onDone = { launching = false; launched = true })
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().background(colors.pane)) {
+        if (maxWidth < TWO_PANES) Readable {
+            show(page)
+            if (launching) LaunchOverlay(heroPlanet, LAUNCH_FROM, colors.isLight, onContent = {}, onDone = { launching = false; launched = true })
+        } else Row {
+            // The list stays while its tasks are opened beside it. The launch animation is drawn for one column, so it is left out.
+            Box(Modifier.width(LIST_WIDTH)) { show(Page.Hub) }
+            VerticalDivider(color = colors.line)
+            Box(Modifier.weight(1f)) {
+                if (page != Page.Hub) Readable { show(page) }
+                else Text(t("hub.pick"), Modifier.align(Alignment.Center), style = Type.body, color = colors.ink3, textAlign = TextAlign.Center)
+            }
+        }
     }
 }
+
+/** From this width the hub and a page fit side by side (docs/design/foundations/layout.md). */
+private val TWO_PANES = 840.dp
+private val LIST_WIDTH = 400.dp
 
 /** Why the chosen engine cannot take a session, above the composer. */
 @Composable

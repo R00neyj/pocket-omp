@@ -139,7 +139,7 @@ internal fun AiStep(
 
 /** The hub's planet, a title and a sentence over [content]; [footer] stays at the bottom while they scroll. */
 @Composable
-private fun SetupPage(
+internal fun SetupPage(
     planet: PlanetState,
     title: String,
     body: String,

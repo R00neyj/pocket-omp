@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import sh.omp.app.acp.describeCall
+import sh.omp.app.acp.plainInput
 import sh.omp.app.env.Environment
 import sh.omp.app.screen.BlockedApps
 
@@ -41,5 +42,13 @@ class SafetyTest {
         val ask = Environment.policy(Settings.Approval.Ask)
         assertFalse("allow" in ask)
         for (policy in listOf(auto, ask, Environment.policy(Settings.Approval.All))) assertTrue("commands: false" in policy)
+    }
+
+    @Test fun agyCallsShowOnlyWhatWouldHappen() {
+        fun shown(json: String) = describeCall("title", plainInput(kotlinx.serialization.json.Json.parseToJsonElement(json) as kotlinx.serialization.json.JsonObject))
+        assertEquals("rm a\ncwd: /b", shown("""{"CommandLine":"rm a","Cwd":"/b","WaitMsBeforeAsync":5000}"""))
+        assertEquals("title\nurl: https://a.b", shown("""{"ServerName":"phone","ToolName":"url_open","Arguments":{"url":"https://a.b"}}"""))
+        assertEquals("title\nurl: https://a.b", shown("""{"ServerName":"phone","ToolName":"url_open","Arguments":"{\"url\":\"https://a.b\"}"}"""))
+        assertEquals("title\nToolName: x\nArguments: broken", shown("""{"ToolName":"x","Arguments":"broken"}"""))
     }
 }

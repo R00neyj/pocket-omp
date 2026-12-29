@@ -115,6 +115,18 @@ internal fun describeCall(title: String, input: JsonObject?): String {
     return (listOf(head) + rest).filter { it.isNotBlank() }.joinToString("\n")
 }
 
+/** agy's own names for a call, turned into the ones omp uses; its bookkeeping (waits, summaries) is left out. */
+internal fun plainInput(input: JsonObject?): JsonObject? = when {
+    input == null -> null
+    "CommandLine" in input -> JsonObject(listOf("CommandLine" to "command", "Cwd" to "cwd").mapNotNull { (from, to) -> input[from]?.let { to to it } }.toMap())
+    "ToolName" in input && "Arguments" in input -> when (val given = input.getValue("Arguments")) {
+        is JsonObject -> given
+        is JsonPrimitive -> runCatching { Json.parseToJsonElement(given.content) as JsonObject }.getOrDefault(input)
+        else -> input
+    }
+    else -> input
+}
+
 class FormPrompt(val message: String, val schema: JsonObject) : Prompt<JsonObject?>(null)
 
 private const val GUARD = "omp-mobile/guard\n\n"
@@ -250,7 +262,7 @@ class AgentController(
     }
 
     private suspend fun connect(resume: String? = null) {
-        if (connection != null) return
+        if (connection != null || !settings.noticeAgreed.value) return
         status = AgentStatus.Starting
         signedOut = false
         try {
@@ -716,14 +728,16 @@ class AgentController(
             val title = call?.string("title")?.ifBlank { null } ?: withContext(Dispatchers.Main) {
                 asking.transcript.entries.filterIsInstance<Entry.Tool>().lastOrNull { it.id == call?.string("toolCallId") }?.title.orEmpty()
             }
-            val input = call?.obj("rawInput")
+            val raw = call?.obj("rawInput")
+            val tool = raw?.string("ToolName")
+            val input = plainInput(raw)
             val prompt = PermissionPrompt(
-                title = title,
-                detail = describeCall(title, input),
+                title = tool ?: title,
+                detail = describeCall(tool ?: title, input),
                 kind = when {
                     call?.string("kind") == "delete" -> PermissionPrompt.Kind.Delete
                     input != null && ("command" in input || "code" in input) -> PermissionPrompt.Kind.Command
-                    !engine.extras && call?.string("kind") == "execute" -> PermissionPrompt.Kind.Command
+                    !engine.extras && tool == null && call?.string("kind") == "execute" -> PermissionPrompt.Kind.Command
                     else -> PermissionPrompt.Kind.Other
                 },
                 why = input?.string("i") ?: input?.string("_i"),

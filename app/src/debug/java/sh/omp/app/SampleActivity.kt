@@ -18,6 +18,7 @@ import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.ui.Hub
 import sh.omp.app.ui.HubState
 import sh.omp.app.ui.OmpTheme
+import sh.omp.app.ui.WelcomeScreen
 
 /** Shows screens with the values of docs/design/foundations/data.md: `am start -n sh.omp.app/.SampleActivity -e sample long -e language en -e font 2 -e theme light -e width 360`. */
 class SampleActivity : ComponentActivity() {
@@ -40,6 +41,7 @@ class SampleActivity : ComponentActivity() {
                 OmpTheme { Box(if (width != null) Modifier.width(width.dp) else Modifier) {
                     when {
                         sample == "parts" -> PartsSample()
+                        sample == "notice" -> WelcomeScreen({}, {})
                         sample.startsWith("task") -> TaskSample(sample)
                         sample.startsWith("settings") -> SettingsSample(sample)
                         sample.startsWith("setup") -> SetupSample(sample)

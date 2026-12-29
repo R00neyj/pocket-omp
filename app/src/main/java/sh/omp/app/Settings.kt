@@ -9,12 +9,24 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+/** Raise it when the notice changes, to show it again. */
+private const val NOTICE_VERSION = 1
+
 class Settings(context: Context) {
     private val store = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     var project: String?
         get() = store.getString("project", null)
         set(value) = store.edit().putString("project", value).apply()
+
+    /** False until the first-start notice is agreed to. No agent process starts before that. */
+    private val _noticeAgreed = MutableStateFlow(store.getInt("notice_version", 0) >= NOTICE_VERSION)
+    val noticeAgreed: StateFlow<Boolean> = _noticeAgreed
+
+    fun agreeToNotice() {
+        _noticeAgreed.value = true
+        store.edit().putInt("notice_version", NOTICE_VERSION).apply()
+    }
 
     /** False until the AI step of the first setup is passed. An install from before that step counts as past it once used. */
     private val _setupDone = MutableStateFlow(

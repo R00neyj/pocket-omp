@@ -44,9 +44,11 @@ private enum class License(val title: String, val kind: String, val file: String
     Pretendard("Pretendard", "OFL", "Pretendard-OFL.txt"),
     JetBrainsMono("JetBrains Mono", "OFL", "JetBrainsMono-OFL.txt"),
     OmpKorean("omp-i18n-ko", "MIT", "omp-i18n-ko-MIT.txt"),
+    Libraries("AndroidX, Kotlin, Commons Compress", "Apache 2.0", "Apache-2.0.txt"),
+    Xz("XZ for Java", "0BSD", "XZ-0BSD.txt"),
 }
 
-private enum class AboutSub { Info, Licenses }
+private enum class AboutSub { Info, Notice, Licenses }
 
 @Composable
 fun appVersion(): String {
@@ -64,6 +66,7 @@ fun AboutPage(app: String, omp: String?, onBack: () -> Unit) {
     val shown = license
     when {
         shown != null -> LicenseText(shown, up)
+        sub == AboutSub.Notice -> NoticePage(up)
         sub == AboutSub.Licenses -> SettingsPage(t("about.licenses"), up) {
             Card(Modifier.fillMaxWidth()) {
                 License.entries.forEach { NavRow(it.title, it.kind, { license = it }) }
@@ -74,7 +77,10 @@ fun AboutPage(app: String, omp: String?, onBack: () -> Unit) {
             UpdateCards(app, omp)
             Text(t("about.unofficial"), Modifier.padding(horizontal = space4), style = Type.body, color = colors.ink2)
             Pair("omp.sh ↗", { open.openUri("https://omp.sh") }, "stencil.so ↗", { open.openUri("https://stencil.so") }, endKind = ButtonKind.Quiet)
-            Card(Modifier.fillMaxWidth()) { NavRow(t("about.licenses"), null, { sub = AboutSub.Licenses }) }
+            Card(Modifier.fillMaxWidth()) { 
+                NavRow(t("notice.title"), null, { sub = AboutSub.Notice })
+                NavRow(t("about.licenses"), null, { sub = AboutSub.Licenses })
+            }
         }
     }
 }

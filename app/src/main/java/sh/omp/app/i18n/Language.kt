@@ -144,6 +144,10 @@ class Language internal constructor(
         return key
     }
 
+    /** [key] in English, whatever the language. */
+    fun englishText(key: String, vararg args: Pair<String, Any>): String =
+        english.strings[key]?.let { fill(it, english.locale, args) } ?: key
+
     /**
      * The English sentence to show in small type under [text], or null when none is needed.
      * A user pack could swap "allow" and "deny", so approval wording is never shown on its own.

@@ -2,6 +2,15 @@
 
 가장 먼저 보여야 하는 것은 **지금 해야 할 한 가지**다. 도구를 설치한 뒤 AI를 연결한다. 화면 조작은 첫 설치에서 묻지 않고 [설정](settings.md)에서 켠다.
 
+## 시작하기 전에
+
+처음 켜면 설치보다 먼저 안내 화면을 한 번 보여 준다. 동의한 안내의 번호(`notice_version`, 지금 1)를 저장하고, 안내가 바뀌어 번호를 올리면 다시 보여 준다. 이 안내가 생기기 전에 쓰던 사람에게도 한 번 나온다. 동의하기 전에는 omp와 agy 프로세스를 띄우지 않고, 예정한 소식도 실행하지 않는다.
+
+- 모양은 아래 첫 설치 화면과 같다. 행성부터 내용까지 스크롤하고 버튼은 아래에 고정한다.
+- 내용: 공식 앱이 아니라는 문장, "고마운 곳"(omp, omp-termux, Termux와 링크), "알아둘 점"(AI로 보내는 것, AI의 잘못과 실제 명령 실행, 약관과 요금, 보증 없음).
+- 버튼: "동의하고 시작"(주요), "앱 닫기"(글자만, 앱을 끝낸다).
+- 이 안내가 법적인 권리를 정한다고 쓰지 않는다.
+
 ## 모양
 
 - 맨 위에 허브와 같은 큰 [행성](../components/planet.md)이 있다. 설치하는 동안만 작업 중 상태다.
@@ -38,4 +47,4 @@
 
 [planet](../components/planet.md), [selection](../components/selection.md), [button](../components/button.md), [field](../components/field.md)
 
-디버그 빌드의 `setup`, `setup-installing`, `setup-ai` 예시로 확인한다.
+디버그 빌드의 `notice`, `setup`, `setup-installing`, `setup-ai` 예시로 확인한다.

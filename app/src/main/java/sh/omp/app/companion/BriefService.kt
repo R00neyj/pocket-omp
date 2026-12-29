@@ -56,6 +56,8 @@ class BriefService : Service() {
 
     private suspend fun runDue() {
         val app = application as App
+        // The plan is left as it is; agreeing arms the alarm again.
+        if (!app.settings.noticeAgreed.value) return
         val schedules = Schedules(app)
         val briefing = Briefing(app)
         val tried = HashSet<String>()

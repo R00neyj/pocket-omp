@@ -46,6 +46,7 @@ private val BACKGROUND = listOf(
     ModelSlot(ROLES, "slow", "models.slow"),
     ModelSlot(ROLES, "plan", "models.plan"),
 )
+internal val MODEL_SLOTS = listOf(NEW_CHAT) + SUBAGENTS + BACKGROUND
 
 private val EFFORT_CHOICES = listOf("minimal", "low", "medium", "high", "xhigh")
 

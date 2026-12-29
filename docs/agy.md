@@ -2,6 +2,13 @@
 
 omp 옆의 두 번째 엔진. `agy acp`가 ACP v1을 말하고, Google이 Android arm64 빌드를 직접 배포한다.
 
+## 지켜야 할 선
+
+- 고치지 않은 agy를 ACP로 다른 화면에 붙이는 것, `agy -p`, 다른 에이전트가 agy에 일을 맡기는 것은 허용이다([약관 6조](https://antigravity.google/terms/), 2026-12-01 개정). Google은 이 개정이 그전 답변(#1493)을 대체한다고 밝혔다([#2065](https://github.com/google-antigravity/antigravity-cli/issues/2065)).
+- 금지: 로그인 토큰을 agy 밖에서 쓰기, agy를 고치거나 우회하기, 모델 중계로 쓰기, 한 계정을 여러 사람이 쓰기. 앱에 agy를 넣어 배포하지도 않는다.
+- 자동 차단의 기준은 공개되지 않는다. 대화 내용을 매번 새 프로세스에 다시 넣는 식으로 부르지 않고 한 세션을 이어 쓴다.
+- 대화는 Google의 제품 개선에 쓰일 수 있다(약관 5조). 설치 카드에서 알린다.
+
 ## 설치와 로그인
 
 - 설정 > 개발 도구에서 설치한다. [업데이트 목록](https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/android_arm64.json)의 SHA-512를 확인하고 `<files>/agy/agy`에 둔다. 비공개 소스라 APK에 넣지 않는다([약관](https://antigravity.google/terms)). `agy update`는 쓰지 않는다.
@@ -26,6 +33,6 @@ omp 옆의 두 번째 엔진. `agy acp`가 ACP v1을 말하고, Google이 Androi
 - 하위 에이전트를 시작하기 전에 묻는 규칙이 없다.
 - 프로젝트의 `.agents/hooks.json`과 `~/.gemini/config/hooks.json`의 훅은 agy가 그대로 실행한다. 앱은 이 파일을 지우지 않는다.
 
-## 폰에서 확인하지 않은 것
+## 확인한 것과 남은 것
 
-규칙 문법은 문서를 따랐고, PC의 1.6.4에서는 `session/new`까지만 시험했다. 규칙이 실제로 묻는지, 폰 MCP 도구가 `mcp(phone/...)`에 맞는지는 폰에서 확인한다.
+폰(Galaxy S24)에서 1.6.5 설치, 로그인, `session/new`, 모델 목록까지 확인했다. 규칙이 실제로 묻는지와 폰 MCP 도구가 `mcp(phone/...)`에 맞는지는 폰에서 확인한다.

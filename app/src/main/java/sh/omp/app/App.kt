@@ -54,6 +54,13 @@ class App : Application() {
     /** Where an intent asked the app to open; taken by the first screen that sees it. */
     val route = MutableStateFlow<String?>(null)
 
+    /** Starts what waited for the first-start notice. */
+    fun agreeToNotice() {
+        settings.agreeToNotice()
+        schedules.arm(retry = true)
+        agents.forEach { it.start() }
+    }
+
     override fun onCreate() {
         super.onCreate()
         environment = Environment(this)
