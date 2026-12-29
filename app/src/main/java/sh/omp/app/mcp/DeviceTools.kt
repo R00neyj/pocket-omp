@@ -107,11 +107,7 @@ class DeviceTools(private val context: Context, private val environment: Environ
         properties: JsonObjectBuilder.() -> Unit = {},
         required: List<String> = emptyList(),
         call: suspend (JsonObject) -> ToolResult,
-    ) = Tool(name, description, buildJsonObject {
-        put("type", "object")
-        putJsonObject("properties", properties)
-        putJsonArray("required") { required.forEach { add(it) } }
-    }, if (name.startsWith("screen_") || name == "app_open") { arguments ->
+    ) = phoneTool(name, description, properties, required, call = if (name.startsWith("screen_") || name == "app_open") { arguments ->
         // Calls sent together arrive in any order, so only the first runs; the rest would press the wrong things.
         if (!screen.tryLock()) throw ScreenException("Not done: another screen call is still running. Send screen calls one at a time and wait for each result, or give screen_tap several ids.")
         try {

@@ -3,7 +3,6 @@ package sh.omp.app.ui
 import android.graphics.ImageDecoder
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -255,7 +254,7 @@ private fun Lines(lines: List<String>) = BoxWithConstraints(Modifier.fillMaxSize
         maxOf(view, with(density) { longest.toDp() } + space32)
     }
     SelectionContainer {
-        LazyColumn(Modifier.horizontalScroll(rememberScrollState()).width(width).fillMaxHeight()) {
+        LazyColumn(Modifier.sideScroll().width(width).fillMaxHeight()) {
             items(lines.size) { Text(lines[it], Modifier.padding(horizontal = space16), style = style, softWrap = false) }
         }
     }

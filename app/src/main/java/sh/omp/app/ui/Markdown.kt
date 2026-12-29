@@ -1,14 +1,12 @@
 package sh.omp.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -295,7 +293,7 @@ private fun Table(table: Block.Table, modifier: Modifier, fresh: Int) {
             }
         },
         // The scroll keeps the minimum width, which tells the layout how much room there is to fill.
-        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        modifier = modifier.fillMaxWidth().sideScroll(),
     ) { measurables, constraints ->
         val cap = TableColumnMax.roundToPx()
         val widths = IntArray(columns)
@@ -335,7 +333,7 @@ private fun Table(table: Block.Table, modifier: Modifier, fresh: Int) {
 fun Code(text: String, modifier: Modifier = Modifier, wrap: Boolean = false, color: Color = colors.pane) = Text(
     text,
     modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(color)
-        .then(if (wrap) Modifier else Modifier.horizontalScroll(rememberScrollState()))
+        .then(if (wrap) Modifier else Modifier.sideScroll())
         .padding(horizontal = space12, vertical = space8),
     style = Type.code,
     softWrap = wrap,

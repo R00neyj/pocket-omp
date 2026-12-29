@@ -55,7 +55,10 @@ import sh.omp.app.i18n.t
 
 /** What the hub shows, free of the agent so that extreme values can be tried. */
 @Immutable
-class HubState(val waiting: List<Waiting>, val running: List<Running>, val done: List<Done>, val problem: String? = null) {
+class HubState(val waiting: List<Waiting>, val running: List<Running>, val done: List<Done>, val problem: String? = null, val assistant: Assistant? = null, /** Set while the phone shows none of the app's notifications: turns them on. */ val notifications: (() -> Unit)? = null) {
+    /** The lasting chat. [news] counts cards the user has not seen. */
+    class Assistant(val name: String, val last: String?, val time: String?, val news: Int, val running: Boolean, val open: () -> Unit)
+
     /** [approve] is null when the request needs more than a yes. */
     class Waiting(val key: String, val title: String, val command: String, val approve: (() -> Unit)?, val open: () -> Unit)
     class Running(val key: String, val title: String, val activity: String?, val startedAt: Long, val done: Int, val total: Int, val open: () -> Unit)
@@ -95,6 +98,7 @@ fun Hub(state: HubState, onSettings: () -> Unit, onRetry: () -> Unit, composer: 
                         when {
                             state.waiting.isNotEmpty() -> t("hub.title.waiting", "count" to state.waiting.size)
                             state.running.isNotEmpty() -> t("hub.title.running", "count" to state.running.size)
+                            (state.assistant?.news ?: 0) > 0 -> t("hub.title.news", "count" to state.assistant!!.news)
                             else -> t("hub.title.idle")
                         },
                         Modifier.weight(1f).semantics { heading() }, style = Type.title, color = colors.ink,
@@ -111,12 +115,22 @@ fun Hub(state: HubState, onSettings: () -> Unit, onRetry: () -> Unit, composer: 
                     }
                 }
             }
+            state.notifications?.let { turnOn ->
+                item(key = "notifications") {
+                    Card(Modifier.section(space4)) {
+                        Text(t("notifications.off"), style = Type.heading, color = colors.ink)
+                        Text(t("notifications.off_why"), style = Type.body, color = colors.ink2)
+                        OmpButton(t("notifications.turn_on"), turnOn, Modifier.padding(top = space8))
+                    }
+                }
+            }
             val asked = if (allWaiting) state.waiting else state.waiting.take(WAITING_SHOWN)
             itemsIndexed(asked, key = { _, it -> "ask " + it.key }) { i, it -> Ask(it, Modifier.section(if (i == 0) space4 else space8).animateItem()) }
             if (asked.size < state.waiting.size) item(key = "more") {
                 val rest = t("hub.more", "count" to state.waiting.size - asked.size)
                 OmpButton(rest, { allWaiting = true }, Modifier.section(space4), ButtonKind.Text)
             }
+            state.assistant?.let { item(key = "omp") { AssistantRow(it, Modifier.section(space8)) } }
             if (state.running.isNotEmpty()) {
                 section("running") { t("hub.section.running") }
                 rows(state.running, { it.key }) { RunningRow(it) }
@@ -168,6 +182,28 @@ private fun Ask(item: HubState.Waiting, modifier: Modifier) = Card(modifier.fill
     val approve = item.approve
     if (whole && approve != null) Pair(t("approval.view"), item.open, t("approval.allow_once"), { if (armed) approve() })
     else OmpButton(t("approval.view"), item.open)
+}
+
+@Composable
+private fun AssistantRow(item: HubState.Assistant, modifier: Modifier) = Row(
+    modifier.fillMaxWidth().pressable(item.open, shape = RoundedCornerShape(16.dp), role = Role.Button).background(colors.card, RoundedCornerShape(16.dp))
+        .heightIn(min = 64.dp).padding(horizontal = space12, vertical = space8).semantics(mergeDescendants = true) {},
+    Arrangement.spacedBy(space12), Alignment.CenterVertically,
+) {
+    MiniPlanet(if (item.news > 0) PlanetState.Wait else if (item.running) PlanetState.Run else PlanetState.Idle, colors.isLight)
+    Column(Modifier.weight(1f)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(space8)) {
+            Row(Modifier.weight(1f).alignByBaseline(), Arrangement.spacedBy(space8)) {
+                Text(item.name, Modifier.weight(1f, fill = false).alignByBaseline(), style = Type.bodyStrong, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(t("hub.omp.label"), Modifier.alignByBaseline(), style = Type.caption, color = colors.ink3, softWrap = false)
+            }
+            item.time?.let { Text(it, Modifier.alignByBaseline(), style = Type.captionNumber, color = colors.ink3, softWrap = false) }
+        }
+        Text(
+            if (item.running) t("hub.activity.thinking") else item.last ?: t("omp.start"), style = Type.caption,
+            color = if (item.running) colors.run else if (item.news > 0) colors.omp else colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable

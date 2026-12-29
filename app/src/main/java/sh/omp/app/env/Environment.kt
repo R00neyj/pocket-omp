@@ -1,5 +1,6 @@
 package sh.omp.app.env
 
+import sh.omp.app.i18n.say
 import sh.omp.app.Settings
 import android.content.Context
 import android.system.Os
@@ -106,26 +107,29 @@ class Environment(context: Context) {
 
     suspend fun search(query: String): List<DebPackage> = lock.withLock { loadIndex(refresh = false) }.search(query)
 
+    /** The omp version its repository offers now; only that small list is fetched. */
+    suspend fun latestOmp(): String? = withContext(Dispatchers.IO) { ompIndex()["omp"]?.version }
+
     /** Installs [names] with their dependencies; packages whose recorded version is current are skipped. */
     suspend fun install(names: Collection<String>, refresh: Boolean = false): List<String> = withContext(Dispatchers.IO) {
         lock.withLock {
             try {
-                _progress.value = Progress("패키지 목록 확인 중", 0f)
+                _progress.value = Progress(say("install.listing"), 0f)
                 val current = _installed.value
                 val wanted = loadIndex(refresh).closure(names).filter { current[it.name] != it.version }
                 val total = wanted.sumOf { it.size }.coerceAtLeast(1)
                 val needed = wanted.sumOf { it.size + it.installedKb * 1024 }
                 files.mkdirs()
                 if (files.usableSpace < needed) {
-                    throw InstallException("저장 공간이 부족합니다. ${needed / MB}MB가 필요하지만 ${files.usableSpace / MB}MB만 남아 있습니다.")
+                    throw InstallException(say("install.space", "needed" to "${needed / MB}MB", "free" to "${files.usableSpace / MB}MB"))
                 }
                 listOf(home, projects, File(prefix, "tmp"), cache).forEach { it.mkdirs() }
 
                 val scripts = ArrayList<Pair<DebPackage, String>>()
                 var done = 0L
                 for (pkg in wanted) {
-                    val deb = download(pkg) { got -> _progress.value = Progress("${pkg.name} 내려받는 중", (done + got).toFloat() / total) }
-                    _progress.value = Progress("${pkg.name} 설치 중", (done + pkg.size).toFloat() / total)
+                    val deb = download(pkg) { got -> _progress.value = Progress(say("install.downloading", "name" to pkg.name), (done + got).toFloat() / total) }
+                    _progress.value = Progress(say("install.installing", "name" to pkg.name), (done + pkg.size).toFloat() / total)
                     val sink = PrefixSink(prefix)
                     DebArchive.unpack(deb, sink)?.let { scripts += pkg to it }
                     // Maintainer scripts look here to see whether a sibling package is installed.
@@ -135,7 +139,7 @@ class Environment(context: Context) {
                 }
                 val failed = ArrayList<String>()
                 for ((pkg, script) in scripts) {
-                    _progress.value = Progress("${pkg.name} 설정 중", 1f)
+                    _progress.value = Progress(say("install.configuring", "name" to pkg.name), 1f)
                     if (!configure(pkg, script)) failed += pkg.name
                 }
                 // Recorded last: an interrupted install runs again from the start.
@@ -166,10 +170,12 @@ class Environment(context: Context) {
 
     private fun loadIndex(refresh: Boolean): PackageIndex {
         index?.takeIf { !refresh }?.let { return it }
-        // omp's repository is not signed, so it is trusted for omp alone.
-        val omp = retry { PackageIndex.parse(fetch("${OMP}Packages").inputStream().bufferedReader(), OMP) }.only("omp")
+        val omp = ompIndex()
         return (termuxIndex() + omp).also { index = it }
     }
+
+    /** omp's repository is not signed, so it is trusted for omp alone. */
+    private fun ompIndex() = retry { PackageIndex.parse(fetch("${OMP}Packages").inputStream().bufferedReader(), OMP) }.only("omp")
 
     /** Termux's package list, checked against the InRelease file its build key signs. */
     private fun termuxIndex(): PackageIndex {
@@ -211,7 +217,7 @@ class Environment(context: Context) {
                     }
                 }
             }
-            if (hex(digest) != pkg.sha256) throw IOException("${pkg.name} 파일이 손상되었습니다")
+            if (hex(digest) != pkg.sha256) throw IOException(say("install.damaged", "name" to pkg.name))
             target
         }
     }
@@ -241,7 +247,7 @@ class Environment(context: Context) {
                 Thread.sleep(1000L * (attempt + 1))
             }
         }
-        throw InstallException("내려받지 못했습니다: ${last?.message}", last)
+        throw InstallException(say("install.failed", "why" to last?.message.orEmpty()), last)
     }
 
     private fun open(url: String): HttpURLConnection {
@@ -287,7 +293,7 @@ class Environment(context: Context) {
             val usual = if (approval == Settings.Approval.Auto) "allow" else "prompt"
             append("  approval:\n")
             for (tool in listOf("bash", "eval", "task", "mcp__phone_package_install")) append("    $tool: $usual\n")
-            append("    mcp__phone_url_open: prompt\n")
+            append("    mcp__phone_url_open: prompt\n    mcp__phone_calendar_add: prompt\n")
             if (approval == Settings.Approval.Auto) {
                 append("bash:\n  patterns:\n")
                 for (command in HARD_TO_UNDO) append("    - match: \"$command\"\n      approval: prompt\n")

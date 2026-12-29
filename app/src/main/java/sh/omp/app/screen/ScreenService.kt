@@ -80,6 +80,8 @@ class ScreenService : AccessibilityService() {
     /** The user changed something since the agent last looked. */
     @Volatile
     private var touched = false
+    /** Since the user last looked, touched the phone or gave a task. A loop gone wrong ends here. */
+    private var actions = 0
     /** Touches before this moment are the agent's own gestures. */
     @Volatile
     private var ownTouchUntil = 0L
@@ -92,11 +94,16 @@ class ScreenService : AccessibilityService() {
 
     private fun onTouch() {
         if (question != null || waiting || paused.value || SystemClock.uptimeMillis() < ownTouchUntil || (application as App).agent.visible) return
+        pause(text("paused"), text("paused_why"))
+    }
+
+    private fun pause(title: String, why: String) {
         _paused.value = true
         touched = true
+        actions = 0
         elements = emptyList()
         window.unmark()
-        window.show(text("paused"), text("paused_why"), PlanetState.Wait, listOf(stopAction, ControlWindow.Action(text("resume"), primary = true) {
+        window.show(title, why, PlanetState.Wait, listOf(stopAction, ControlWindow.Action(text("resume"), primary = true) {
             _paused.value = false
             window.show(text("resuming"), text("caption"), PlanetState.Run, listOf(stopAction))
         }))
@@ -104,6 +111,7 @@ class ScreenService : AccessibilityService() {
 
     /** Clears every open state; what still waits for the user gets no answer. */
     private fun dismiss() {
+        actions = 0
         _paused.value = false
         waiting = false
         question?.complete(null)
@@ -116,7 +124,13 @@ class ScreenService : AccessibilityService() {
             withTimeoutOrNull(PAUSE_MS) { paused.first { !it } } ?: throw ScreenException("The user is using the phone; nothing was done. Stop here and tell them how to go on.")
             active()
         }
-        if (looks) touched = false else requireUntouched()
+        if (looks) touched = false else {
+            requireUntouched()
+            if (++actions > MAX_ACTIONS) {
+                withContext(Dispatchers.Main) { pause(text("many", "count" to MAX_ACTIONS), text("many_why")) }
+                throw ScreenException("$MAX_ACTIONS actions in a row; the user was asked whether to go on. Call screen_read, which waits for them.")
+            }
+        }
         val root = root()
         visibleApps(root).forEach { permit(it) }
         announce(doing, root.packageName.toString())
@@ -406,6 +420,7 @@ class ScreenService : AccessibilityService() {
     companion object {
         private const val LONG_SIDE = 1280f
         private const val MAX_ELEMENTS = 500
+        private const val MAX_ACTIONS = 100
         private const val MARK_MS = 280L
         private const val PAUSE_MS = 5 * 60_000L
         private const val QUESTION_MS = 2 * 60_000L

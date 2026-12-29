@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The release tag is this with a "v" in front; see docs/release.md.
+val appVersion = "0.1.0"
+val releaseKeystore: String? = System.getenv("OMP_KEYSTORE_FILE")?.takeIf { it.isNotEmpty() }
+
 android {
     namespace = "sh.omp.app"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -12,9 +16,26 @@ android {
         minSdk = 30
         // 29+ forbids exec() of files in the app data directory, which is where omp lives.
         targetSdk = 28
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersion.split('.').map { it.toInt() }.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
+        versionName = appVersion
         ndk { abiFilters += "arm64-v8a" }
+    }
+    signingConfigs {
+        if (releaseKeystore != null) create("release") {
+            storeFile = file(releaseKeystore)
+            storePassword = System.getenv("OMP_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("OMP_KEY_ALIAS")
+            keyPassword = System.getenv("OMP_KEY_PASSWORD")
+        }
+    }
+    buildTypes {
+        release {
+            // Without the key the APK is built unsigned, which cannot be installed.
+            signingConfig = signingConfigs.findByName("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
     }
     buildFeatures { compose = true }
     compileOptions {

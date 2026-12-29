@@ -1,5 +1,6 @@
 package sh.omp.app.env
 
+import sh.omp.app.i18n.say
 import java.io.IOException
 import java.security.MessageDigest
 import java.time.Instant
@@ -11,10 +12,10 @@ import java.util.Locale
 class AptRelease private constructor(val date: Instant, private val files: Map<String, Pair<Long, String>>) {
     /** Throws unless [content] is the file listed at [path]. */
     fun check(path: String, content: ByteArray) {
-        val (size, sha256) = files[path] ?: throw InstallException("서명된 목록에 $path 파일이 없어요")
+        val (size, sha256) = files[path] ?: throw InstallException(say("install.list_missing", "path" to path))
         val actual = MessageDigest.getInstance("SHA-256").digest(content).joinToString("") { "%02x".format(it) }
         // An IOException: a mirror caught between two publications serves a mismatched pair for a moment.
-        if (content.size.toLong() != size || actual != sha256) throw IOException("패키지 목록이 서명된 내용과 달라요")
+        if (content.size.toLong() != size || actual != sha256) throw IOException(say("install.list_changed"))
     }
 
     companion object {
@@ -26,7 +27,7 @@ class AptRelease private constructor(val date: Instant, private val files: Map<S
          */
         fun verify(inRelease: String, keys: List<OpenPgpKey>, codename: String, now: Instant, notBefore: Instant): AptRelease {
             val text = OpenPgp.verifyCleartext(inRelease, keys)
-                ?: throw InstallException("패키지 목록의 서명이 올바르지 않아서 설치를 멈췄어요")
+                ?: throw InstallException(say("install.list_signature"))
             val fields = HashMap<String, String>()
             val files = HashMap<String, Pair<Long, String>>()
             var section = ""
@@ -43,11 +44,11 @@ class AptRelease private constructor(val date: Instant, private val files: Map<S
             fun time(field: String) = fields[field]?.let { ZonedDateTime.parse(it, DATE).toInstant() }
 
             // The same key signs Termux's other repositories.
-            if (fields["Codename"] != codename) throw InstallException("다른 저장소의 패키지 목록이에요")
-            val date = time("Date") ?: throw InstallException("패키지 목록에 날짜가 없어요")
-            if (time("Valid-Until")?.isBefore(now) == true) throw InstallException("패키지 목록의 유효 기간이 지났어요")
+            if (fields["Codename"] != codename) throw InstallException(say("install.list_other"))
+            val date = time("Date") ?: throw InstallException(say("install.list_undated"))
+            if (time("Valid-Until")?.isBefore(now) == true) throw InstallException(say("install.list_expired"))
             // Retried like a mismatch: a stale mirror may answer once.
-            if (date < notBefore) throw IOException("전에 받은 것보다 오래된 패키지 목록이에요")
+            if (date < notBefore) throw IOException(say("install.list_older"))
             return AptRelease(date, files)
         }
     }

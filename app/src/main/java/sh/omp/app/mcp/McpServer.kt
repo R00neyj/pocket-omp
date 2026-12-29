@@ -5,6 +5,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -30,14 +31,26 @@ class Tool(
     val name: String,
     val description: String,
     val schema: JsonObject,
+    /** The one kind of conversation it is offered to; every kind when null. */
+    val only: String? = null,
     val call: suspend (JsonObject) -> ToolResult,
 )
+
+internal fun phoneTool(
+    name: String, description: String, properties: JsonObjectBuilder.() -> Unit, required: List<String>, only: String? = null, call: suspend (JsonObject) -> ToolResult,
+) = Tool(name, description, buildJsonObject {
+    put("type", "object")
+    putJsonObject("properties", properties)
+    putJsonArray("required") { required.forEach { add(it) } }
+}, only, call)
 
 /** MCP over Streamable HTTP on loopback. Other apps can reach the port, so every request needs [token]. */
 class McpServer(private val name: String, tools: List<Tool>) {
     /** Takes what the extension in assets/omp/mobile.ts reports. Called on a worker thread. */
     @Volatile
     var onReport: (JsonObject) -> Unit = {}
+    /** The address for one kind of conversation, which decides the tools it is offered. */
+    fun urlFor(kind: String?) = if (kind == null) url else "$url?as=$kind"
     val reportUrl get() = url.replace("/mcp", REPORT)
 
     private val tools = tools.associateBy { it.name }
@@ -101,10 +114,10 @@ class McpServer(private val name: String, tools: List<Tool>) {
             return "202 Accepted" to ""
         }
         val id = message["id"] ?: return "202 Accepted" to ""
-        return "200 OK" to handle(id, message.string("method"), message.obj("params") ?: JsonObject(emptyMap())).toString()
+        return "200 OK" to handle(request.getOrNull(1).orEmpty().substringAfter("?as=", ""), id, message.string("method"), message.obj("params") ?: JsonObject(emptyMap())).toString()
     }
 
-    private fun handle(id: JsonElement, method: String?, params: JsonObject): JsonObject {
+    private fun handle(kind: String, id: JsonElement, method: String?, params: JsonObject): JsonObject {
         val result = when (method) {
             "initialize" -> buildJsonObject {
                 put("protocolVersion", params.string("protocolVersion") ?: "2025-06-18")
@@ -114,7 +127,7 @@ class McpServer(private val name: String, tools: List<Tool>) {
             "ping" -> JsonObject(emptyMap())
             "tools/list" -> buildJsonObject {
                 putJsonArray("tools") {
-                    tools.values.forEach { tool ->
+                    tools.values.filter { it.only == null || it.only == kind }.forEach { tool ->
                         addJsonObject {
                             put("name", tool.name)
                             put("description", tool.description)
@@ -124,7 +137,7 @@ class McpServer(private val name: String, tools: List<Tool>) {
                 }
             }
             "tools/call" -> {
-                val tool = tools[params.string("name")] ?: return error(id, -32602, "Unknown tool: ${params.string("name")}")
+                val tool = tools[params.string("name")]?.takeIf { it.only == null || it.only == kind } ?: return error(id, -32602, "Unknown tool: ${params.string("name")}")
                 call(tool, params.obj("arguments") ?: JsonObject(emptyMap()))
             }
             else -> return error(id, -32601, "Method not found: $method")

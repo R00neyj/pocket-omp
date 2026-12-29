@@ -1,5 +1,6 @@
 package sh.omp.app.acp
 
+import sh.omp.app.i18n.say
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -148,7 +149,7 @@ class OmpLogin(
             val name = chosen
             close()
             if (ok) {
-                message = "$name 로그인이 완료되었습니다."
+                message = say("ai.done", "name" to name.orEmpty())
                 onSignedIn()
             }
         }

@@ -1,5 +1,6 @@
 package sh.omp.app.env
 
+import sh.omp.app.i18n.say
 import java.io.BufferedReader
 
 data class DebPackage(
@@ -28,7 +29,7 @@ class PackageIndex(packages: List<DebPackage>, private val providers: Map<String
         val done = LinkedHashMap<String, DebPackage>()
         val visiting = HashSet<String>()
         fun visit(name: String) {
-            val pkg = this[name] ?: throw InstallException("패키지를 찾을 수 없습니다: $name")
+            val pkg = this[name] ?: throw InstallException(say("install.unknown", "name" to name))
             if (!visiting.add(pkg.name)) return
             pkg.depends.forEach(::visit)
             done[pkg.name] = pkg

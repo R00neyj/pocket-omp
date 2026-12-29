@@ -1,5 +1,6 @@
 package sh.omp.app.acp
 
+import sh.omp.app.i18n.say
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -30,12 +31,20 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import sh.omp.app.KeepAliveService
 import sh.omp.app.Settings
+import sh.omp.app.companion.AppContext
+import sh.omp.app.companion.COMPANION
+import sh.omp.app.companion.Memories
+import sh.omp.app.companion.News
+import sh.omp.app.companion.NewsStore
+import sh.omp.app.companion.writeInstructions
 import sh.omp.app.env.Environment
 import sh.omp.app.mcp.McpServer
 import sh.omp.app.screen.ScreenService
 import sh.omp.app.ui.Format
 import java.io.File
 import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Base64
 
 sealed interface AgentStatus {
@@ -83,7 +92,7 @@ class FormPrompt(val message: String, val schema: JsonObject) : Prompt<JsonObjec
 private const val GUARD = "omp-mobile/guard\n\n"
 
 /** One conversation. Several can work at the same time in one agent process. */
-class AgentTask(val id: String, val cwd: String) {
+class AgentTask(val id: String, val cwd: String, /** The one lasting chat with the assistant. */ val companion: Boolean = false) {
     val transcript = Transcript()
     val prompts = mutableStateListOf<Prompt<*>>()
     var running by mutableStateOf(false)
@@ -115,6 +124,8 @@ class AgentController(
     private val environment: Environment,
     private val settings: Settings,
     private val tools: McpServer,
+    private val memories: Memories,
+    private val news: NewsStore,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val engine = AgentEngine.OMP
@@ -131,7 +142,7 @@ class AgentController(
     /** Some conversation is working, not necessarily the one on screen. */
     val busy get() = tasks.values.any { it.running }
     val waiting: List<AgentTask> get() = tasks.values.filter { it.prompts.isNotEmpty() }.sortedBy { it.waitingSince }
-    val working: List<AgentTask> get() = tasks.values.filter { it.running && it.prompts.isEmpty() }.sortedByDescending { it.startedAt }
+    val working: List<AgentTask> get() = tasks.values.filter { it.running && it.prompts.isEmpty() && !it.companion }.sortedByDescending { it.startedAt }
     fun task(session: String) = tasks[session]
     fun isRunning(session: String) = tasks[session]?.running == true
     fun isWaiting(session: String) = tasks[session]?.prompts?.isNotEmpty() == true
@@ -198,7 +209,7 @@ class AgentController(
                     if (connection !== next) break
                     val id = params.string("sessionId") ?: continue
                     // A new session reports its commands before the reply that names it.
-                    if (method == "session/update") params.obj("update")?.let(task(id, project.path).transcript::apply)
+                    if (method == "session/update") params.obj("update")?.let(task(id, if (id == settings.companion) companionHome.path else project.path).transcript::apply)
                     else tasks[id]?.transcript?.let { chore(it, method, params) }
                 }
             }
@@ -230,6 +241,7 @@ class AgentController(
             if (previous != null) load(previous)
             status = AgentStatus.Ready
             ready()
+            companionTask()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -260,9 +272,12 @@ class AgentController(
         tools.onReport = { report ->
             scope.launch {
                 if ("models" in report) models = report.objects("models").mapNotNull(ModelInfo::parse).associateBy { it.id }
-                report.string("session")?.let(tasks::get)?.transcript?.run {
+                val about = report.string("session")?.let(tasks::get)?.transcript
+                val agent = report.obj("agent")
+                if (agent != null) about?.agent(agent) else about?.run {
                     compaction = report.int("threshold")?.takeIf { it > 0 }?.let(::Compaction)
                     measured(report.int("used") ?: 0, report.int("window") ?: 0)
+                    compactions = report.int("compactions") ?: 0
                 }
             }
         }
@@ -291,7 +306,7 @@ class AgentController(
 
     private fun onExit(ended: Connection) {
         if (connection !== ended) return
-        fail(IOException("에이전트가 종료되었습니다"))
+        fail(IOException(say("fail.ended")))
     }
 
     private fun fail(cause: Exception) {
@@ -304,7 +319,7 @@ class AgentController(
         status = AgentStatus.Failed(listOf(cause.message.orEmpty(), log).filter { it.isNotBlank() }.joinToString("\n\n"))
     }
 
-    private fun task(id: String, cwd: String) = tasks.getOrPut(id) { AgentTask(id, cwd) }
+    private fun task(id: String, cwd: String) = tasks.getOrPut(id) { AgentTask(id, cwd, companion = cwd == companionHome.path) }
 
     /** The process is gone, and its conversations with it. The one on screen stays readable. */
     private fun settle() {
@@ -346,10 +361,13 @@ class AgentController(
         next
     }
 
-    private suspend fun reopen(id: String): AgentTask? = try {
-        val task = task(id, project.path)
-        val result = request("session/load") { put("sessionId", id); session(project.path) }
+    private suspend fun reopen(id: String, folder: File = project): AgentTask? = try {
+        val task = task(id, folder.path)
+        task.transcript.live = false
+        val result = request("session/load") { put("sessionId", id); session(folder.path) }
+        task.transcript.live = true
         task.transcript.options = Transcript.parseOptions(result)
+        task.transcript.finishTurn()
         task
     } catch (_: RpcException) {
         tasks -= id
@@ -375,18 +393,83 @@ class AgentController(
         fresh = null
         settings.freshSession = null
         current = next
-        send(text, images)
+        send(next, text, images)
+    }
+
+    /** Starts a session in [folder] without leaving the one on screen. */
+    suspend fun delegate(prompt: String, folder: File = environment.projects) = withContext(Dispatchers.Main) {
+        send(create(folder), prompt)
+    }
+
+    /** A new name takes effect in the instructions the next time the chat is opened by omp, and in the title at once. */
+    fun renameCompanion(name: String?) {
+        settings.setCompanionName(name)
+        companion?.transcript?.title = name ?: say("omp.name")
+        reload()
+    }
+
+    fun hand(prompt: String) = act { delegate(prompt) }
+
+    val companionHome = File(environment.home, "companion")
+    val companion: AgentTask? get() = tasks.values.firstOrNull { it.companion }
+    private val opening = Mutex()
+
+    /** Opens the assistant's one conversation, on screen when [show]. */
+    fun openCompanion(show: Boolean = true) = act {
+        if (show) current = companion
+        val task = companionTask()
+        if (show) current = task
+    }
+
+    private suspend fun companionTask(): AgentTask = opening.withLock {
+        companion?.let { return it }
+        withContext(Dispatchers.IO) { writeInstructions(companionHome, settings.companionName.value ?: say("omp.name"), memories.all.value) }
+        val task = settings.companion?.let { reopen(it, companionHome) } ?: create(companionHome)
+        settings.companion = task.id
+        task.transcript.title = settings.companionName.value ?: say("omp.name")
+        news.all.value.sortedBy { it.at }.forEach { place(task.transcript, it) }
+        task
+    }
+
+    /** News stands where the user was in the chat when it arrived: after as many of their messages as there were. */
+    private fun place(transcript: Transcript, item: News) {
+        if (transcript.entries.any { it is Entry.Card && it.news.id == item.id }) return
+        val sent = transcript.entries.count { it is Entry.User }
+        val after = settings.newsPlace(item.id) ?: sent.also { settings.setNewsPlace(item.id, it) }
+        var seen = 0
+        val at = transcript.entries.indexOfFirst { it is Entry.User && ++seen > after }
+        if (at < 0) transcript.entries += Entry.Card(item) else transcript.entries.add(at, Entry.Card(item))
+    }
+
+    init {
+        scope.launch {
+            news.all.collect { all ->
+                val transcript = companion?.transcript ?: return@collect
+                transcript.entries.removeAll { it is Entry.Card && all.none { item -> item.id == it.news.id } }
+                for (item in all) {
+                    val at = transcript.entries.indexOfFirst { it is Entry.Card && it.news.id == item.id }
+                    if (at < 0) place(transcript, item) else if ((transcript.entries[at] as Entry.Card).news != item) transcript.entries[at] = Entry.Card(item)
+                }
+            }
+        }
+    }
+
+    private fun withContextOf(target: AgentTask, text: String): String {
+        if (!target.companion) return text
+        val last = target.transcript.entries.dropLast(1).filterIsInstance<Entry.User>().lastOrNull()?.at?.let(Instant::ofEpochMilli)
+        val shown = news.all.value.count { last == null || it.at.isAfter(last) }
+        return AppContext.attach(text, Instant.now(), last, ZoneId.systemDefault(), shown)
     }
 
     fun show(task: AgentTask) {
         current = task
     }
 
-    private suspend fun create(): AgentTask {
-        val cwd = project.path
-        project.mkdirs()
+    private suspend fun create(folder: File = project): AgentTask {
+        val cwd = folder.path
+        folder.mkdirs()
         val result = request("session/new") { session(cwd) }
-        val id = result.string("sessionId") ?: throw IOException("omp가 대화 번호를 보내지 않았습니다")
+        val id = result.string("sessionId") ?: throw IOException(say("fail.no_session"))
         return task(id, cwd).also { it.transcript.options = Transcript.parseOptions(result) }
     }
 
@@ -394,6 +477,7 @@ class AgentController(
         tasks[info.id]?.let { current = it; return }
         // History is replayed before the reply arrives.
         val opened = task(info.id, info.cwd)
+        opened.transcript.live = false
         current = opened
         try {
             val result = request("session/load") {
@@ -406,6 +490,7 @@ class AgentController(
             tasks -= info.id
             throw e
         }
+        opened.transcript.live = true
         if (opened.transcript.title == null) opened.transcript.title = info.title
         opened.transcript.finishTurn()
     }
@@ -416,7 +501,7 @@ class AgentController(
             addJsonObject {
                 put("type", "http")
                 put("name", "phone")
-                put("url", tools.url)
+                put("url", tools.urlFor(if (cwd == companionHome.path) COMPANION else null))
                 putJsonArray("headers") {
                     addJsonObject { put("name", "Authorization"); put("value", "Bearer ${tools.token}") }
                 }
@@ -430,7 +515,7 @@ class AgentController(
             SessionInfo(
                 id = id,
                 cwd = it.string("cwd").orEmpty(),
-                title = it.string("title")?.ifBlank { null } ?: settings.title(id) ?: "이름 없는 대화",
+                title = it.string("title")?.ifBlank { null } ?: settings.title(id) ?: say("hub.untitled"),
                 updatedAt = it.string("updatedAt").orEmpty(),
             )
         }
@@ -447,24 +532,28 @@ class AgentController(
     }
 
     fun send(text: String, images: List<Attachment> = emptyList()) {
-        val target = current ?: return
+        current?.let { send(it, text, images) }
+    }
+
+    private fun send(target: AgentTask, text: String, images: List<Attachment> = emptyList()) {
         val steer = target.running
         if (target.transcript.title == null) Format.title(text)?.let {
             target.transcript.title = it
             settings.setTitle(target.id, it)
         }
-        target.transcript.entries += Entry.User(text, images.size)
+        target.transcript.entries += Entry.User(text, images.size, System.currentTimeMillis())
+        val message = withContextOf(target, text)
         act(target) {
             val steering = steer && connection?.canSteer == true
             if (steering) {
-                val outcome = request("_session/steering") { message(target.id, text, images) }
+                val outcome = request("_session/steering") { message(target.id, message, images) }
                 when (outcome.string("outcome")) {
                     "injected" -> return@act
-                    "failed" -> throw IOException(outcome.string("reason") ?: "메시지를 전달하지 못했습니다")
+                    "failed" -> throw IOException(outcome.string("reason") ?: say("fail.not_sent"))
                 }
             }
             try {
-                turn(target, text, images)
+                turn(target, message, images)
             } catch (e: Exception) {
                 // Nothing came of it, so the words go back to where they can be sent again.
                 if (target.draft.isEmpty() && target.transcript.entries.lastOrNull() is Entry.User) target.draft = text
@@ -478,9 +567,9 @@ class AgentController(
         try {
             val result = request("session/prompt") { message(target.id, text, images) }
             when (val reason = result.string("stopReason")) {
-                "end_turn" -> if (!visible) KeepAliveService.alert(context, "작업 완료", target.transcript.title ?: text.take(80))
-                "cancelled" -> target.transcript.entries += Entry.Notice("중지했습니다.")
-                else -> target.transcript.entries += Entry.Notice("작업이 멈췄습니다: $reason", error = true)
+                "end_turn" -> if (!visible) KeepAliveService.alert(context, say("notification.done"), target.transcript.title ?: AppContext.split(text).text.take(80))
+                "cancelled" -> target.transcript.entries += Entry.Notice(say("conversation.stopped"))
+                else -> target.transcript.entries += Entry.Notice(say("conversation.ended", "reason" to reason.orEmpty()), error = true)
             }
         } finally {
             if (tasks[target.id] === target) {
@@ -493,7 +582,10 @@ class AgentController(
 
     private fun markRunning(target: AgentTask, value: Boolean) {
         target.running = value
-        if (value) target.startedAt = System.currentTimeMillis()
+        if (value) {
+            target.startedAt = System.currentTimeMillis()
+            target.transcript.agents.clear()
+        }
         if (!busy) ScreenService.rest()
         if (!busy && stale && connection != null) scope.launch { if (stale && !busy) reload() }
         if (connection != null) KeepAliveService.update(context, busy)
@@ -532,7 +624,7 @@ class AgentController(
     }
 
     private suspend fun request(method: String, params: JsonObjectBuilder.() -> Unit): JsonObject {
-        val peer = connection?.peer ?: throw IOException("에이전트가 실행 중이 아닙니다")
+        val peer = connection?.peer ?: throw IOException(say("fail.not_running"))
         return peer.request(method, buildJsonObject(params)) as? JsonObject ?: JsonObject(emptyMap())
     }
 
@@ -613,7 +705,7 @@ class AgentController(
     private suspend fun <T> ask(asking: AgentTask, prompt: Prompt<T>, summary: String): T = withContext(Dispatchers.Main) {
         if (asking.prompts.isEmpty()) asking.waitingSince = System.currentTimeMillis()
         asking.prompts += prompt
-        if (!visible) KeepAliveService.alert(context, "확인이 필요합니다", summary.take(120))
+        if (!visible) KeepAliveService.alert(context, say("screen_control.waiting"), summary.take(120))
         if (!visible && asking.usesScreen) ScreenService.askToReturn()
         try {
             prompt.answer.await()

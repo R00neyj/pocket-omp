@@ -66,8 +66,8 @@ fun SettingsSample(name: String) {
     ) {}
     else if (name == "settings-language") LanguageSample()
     else SettingsList(
-        SettingsValues(LONG, "$LONG · high", "자동", "접근성을 켜야 해요", "omp 19.8.16", "한국어", "0.1.0"),
-        rememberScrollState(), {}, {}, {}, {}, {}, {}, {}, {}, {},
+        SettingsValues(LONG, "$LONG · high", "자동", "접근성을 켜야 해요", "omp 19.8.16", "한국어", "0.1.0", LONG),
+        rememberScrollState(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
     )
 }
 

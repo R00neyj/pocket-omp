@@ -1,5 +1,6 @@
 package sh.omp.app.ui
 
+import sh.omp.app.i18n.say
 import sh.omp.app.i18n.Language
 import java.time.DateTimeException
 import java.time.Duration
@@ -22,7 +23,7 @@ object Format {
 
     fun cost(dollars: Double): String = when {
         dollars <= 0 -> "$0"
-        dollars < 0.01 -> "$0.01 미만"
+        dollars < 0.01 -> say("cost.under")
         dollars < 999.995 -> String.format(Locale.US, "$%.2f", dollars)
         else -> String.format(Locale.US, "$%,.0f", dollars)
     }
@@ -34,6 +35,10 @@ object Format {
         used >= size -> 100
         else -> Math.round(used * 100.0 / size).toInt().coerceIn(1, 99)
     }
+
+    /** For finished steps, where a tenth of a second says something: "9.1초". */
+    fun worked(millis: Long, language: Language): String =
+        if (millis < 60_000) language.text("time.tenths", "value" to String.format(Locale.US, "%.1f", millis / 1000.0)) else duration(millis, language)
 
     fun duration(millis: Long, language: Language): String {
         val seconds = millis.coerceAtLeast(0) / 1000

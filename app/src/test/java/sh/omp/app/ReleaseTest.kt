@@ -1,0 +1,58 @@
+package sh.omp.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import sh.omp.app.update.compareVersions
+import sh.omp.app.update.parseChecksum
+import sh.omp.app.update.parseRelease
+
+class ReleaseTest {
+    private val hash = "a".repeat(64)
+
+    private fun asset(name: String, digest: String? = null) =
+        """{"name":"$name","browser_download_url":"https://example.test/$name","size":12${digest?.let { ",\"digest\":\"$it\"" }.orEmpty()}}"""
+
+    private fun release(vararg assets: String, tag: String = "v1.2.0") =
+        parseRelease("""{"tag_name":"$tag","assets":[${assets.joinToString(",")}]}""")
+
+    @Test
+    fun versionsCompareByNumber() {
+        assertTrue(compareVersions("0.10.0", "0.9.9") > 0)
+        assertTrue(compareVersions("v1.0.0", "1.0.1") < 0)
+        assertEquals(0, compareVersions("v1.0", "1.0.0"))
+        assertTrue(compareVersions("19.8.16-1", "19.8.16") > 0)
+        assertTrue(compareVersions("1.0.0-rc1", "1.0.0") < 0)
+    }
+
+    @Test
+    fun releaseWithChecksumFile() {
+        val found = release(asset("omp-mobile-1.2.0.apk"), asset("omp-mobile-1.2.0.apk.sha256"))!!
+        assertEquals("1.2.0", found.version)
+        assertEquals("https://example.test/omp-mobile-1.2.0.apk", found.apkUrl)
+        assertEquals("https://example.test/omp-mobile-1.2.0.apk.sha256", found.checksumUrl)
+        assertNull(found.sha256)
+    }
+
+    @Test
+    fun releaseWithDigestOnly() {
+        assertEquals(hash, release(asset("omp-mobile-1.2.0.apk", "sha256:$hash"))!!.sha256)
+    }
+
+    @Test
+    fun releaseThatCannotBeInstalledFrom() {
+        assertNull(release())
+        assertNull(release(asset("omp-mobile-1.2.0.apk.sha256")))
+        assertNull(release(asset("omp-mobile-1.1.0.apk", "sha256:$hash")))
+        assertNull(release(asset("omp-mobile-1.2.0.apk")))
+        assertNull(release(asset("omp-mobile-nightly.apk", "sha256:$hash"), tag = "nightly"))
+        assertNull(parseRelease("""{"message":"Not Found"}"""))
+    }
+
+    @Test
+    fun checksumIsTheFirstWordOfTheFile() {
+        assertEquals(hash, parseChecksum("${hash.uppercase()}  omp-mobile-1.2.0.apk\n"))
+        assertNull(parseChecksum("Not Found"))
+    }
+}

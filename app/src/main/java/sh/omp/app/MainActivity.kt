@@ -1,5 +1,6 @@
 package sh.omp.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,6 +21,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        route(intent)
         val appearance = Appearance.of(app).apply { refresh() }
         setContent {
             val language by appearance.current.collectAsState()
@@ -28,6 +30,15 @@ class MainActivity : ComponentActivity() {
                 OmpTheme(brightness.dark ?: isSystemInDarkTheme()) { Home(app) }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        route(intent)
+    }
+
+    private fun route(intent: Intent?) {
+        intent?.getStringExtra("open")?.let { app.route.value = it }
     }
 
     override fun onStart() {

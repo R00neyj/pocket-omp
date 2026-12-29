@@ -40,8 +40,10 @@ import sh.omp.app.i18n.Appearance
 import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
 import sh.omp.app.screen.ScreenService
+import sh.omp.app.update.Updates
+import sh.omp.app.update.compareVersions
 
-private enum class Sub { List, Ai, AddAi, Models, Commands, Screen, Tools, Advanced, Appearance, About }
+private enum class Sub { List, Ai, AddAi, Models, Commands, Screen, Companion, Tools, Advanced, Appearance, About }
 
 /** What the settings list shows next to each name; a null value is left out. */
 class SettingsValues(
@@ -52,6 +54,7 @@ class SettingsValues(
     val tools: String?,
     val language: String,
     val version: String,
+    val companion: String,
 )
 
 @Composable
@@ -66,10 +69,15 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
 
     val choices = modelChoices(app)
     val approval by app.settings.approval.collectAsState()
+    val name by app.settings.companionName.collectAsState()
     val connected by ScreenService.connected.collectAsState()
     val control by ScreenService.control.collectAsState()
     val installed by app.environment.installed.collectAsState()
     val version = appVersion()
+    val updates = remember { Updates.of(app) }
+    val found by updates.state.collectAsState()
+    LaunchedEffect(Unit) { updates.check(force = false) }
+    val newer = found.app?.takeIf { compareVersions(it, version) > 0 }
     val appearance = remember { Appearance.of(app) }
 
     Box(Modifier.fillMaxSize()) {
@@ -82,10 +90,11 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                     screen = t(if (!connected) "settings.screen.needs_access" else if (control) "settings.screen.on" else "settings.screen.off"),
                     tools = installed["omp"]?.let { "omp $it" },
                     language = LocalLanguage.current.name,
-                    version = version,
+                    version = newer?.let { t("update.new_version", "version" to it) } ?: version,
+                    companion = name ?: t("omp.name"),
                 ),
                 scroll, onBack,
-                { sub = Sub.Ai }, { sub = Sub.Models }, { sub = Sub.Commands }, { sub = Sub.Screen }, { sub = Sub.Tools },
+                { sub = Sub.Ai }, { sub = Sub.Models }, { sub = Sub.Commands }, { sub = Sub.Screen }, { sub = Sub.Companion }, { sub = Sub.Tools },
                 { sub = Sub.Advanced }, { sub = Sub.Appearance }, { sub = Sub.About },
             )
             Sub.Ai -> SettingsPage(t("settings.ai"), toList) { AiSettings(app) { sub = Sub.AddAi } }
@@ -98,6 +107,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 }
             }
             Sub.Screen -> SettingsPage(t("settings.screen"), toList) { ScreenSettings(app) }
+            Sub.Companion -> CompanionSettings(app, toList)
             Sub.Tools -> SettingsPage(t("settings.tools"), toList) { ToolsSettings(app) }
             Sub.Advanced -> AdvancedSettings(app, toList)
             Sub.Appearance -> LanguageSettings(appearance, toList)
@@ -123,6 +133,7 @@ fun SettingsList(
     onModels: () -> Unit,
     onCommands: () -> Unit,
     onScreen: () -> Unit,
+    onCompanion: () -> Unit,
     onTools: () -> Unit,
     onAdvanced: () -> Unit,
     onAppearance: () -> Unit,
@@ -136,6 +147,7 @@ fun SettingsList(
         NavRow(t("settings.commands"), values.commands, onCommands)
         NavRow(t("settings.screen"), values.screen, onScreen)
     }
+    Card(Modifier.fillMaxWidth()) { NavRow(t("settings.companion", "name" to values.companion), t("settings.companion_detail"), onCompanion) }
     Card(Modifier.fillMaxWidth()) {
         NavRow(t("settings.tools"), values.tools, onTools)
         NavRow(t("settings.advanced"), t("settings.advanced_detail"), onAdvanced, valueLines = 3)

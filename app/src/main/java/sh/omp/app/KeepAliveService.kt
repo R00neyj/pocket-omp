@@ -1,5 +1,6 @@
 package sh.omp.app
 
+import sh.omp.app.i18n.say
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -41,16 +42,16 @@ class KeepAliveService : Service() {
     }
 
     private fun status(busy: Boolean): Notification {
-        channel(this, CHANNEL_STATUS, "실행 상태", NotificationManager.IMPORTANCE_LOW)
+        channel(this, CHANNEL_STATUS, say("notification.status"), NotificationManager.IMPORTANCE_LOW)
         val stop = PendingIntent.getService(
             this, 1, Intent(this, KeepAliveService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL_STATUS)
             .setSmallIcon(R.drawable.ic_pi)
-            .setContentTitle(if (busy) "omp 작업 중" else "omp 대기 중")
+            .setContentTitle(if (busy) say("notification.busy") else say("notification.idle"))
             .setContentIntent(openApp(this))
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "종료", stop).build())
+            .addAction(Notification.Action.Builder(null, say("notification.quit"), stop).build())
             .build()
     }
 
@@ -73,7 +74,7 @@ class KeepAliveService : Service() {
 
         /** Carries no approve action: an agent driving the screen could press it. */
         fun alert(context: Context, title: String, text: String) {
-            channel(context, CHANNEL_ALERT, "승인 요청과 완료", NotificationManager.IMPORTANCE_HIGH)
+            channel(context, CHANNEL_ALERT, say("notification.alerts"), NotificationManager.IMPORTANCE_HIGH)
             context.getSystemService(NotificationManager::class.java).notify(
                 ID_ALERT,
                 Notification.Builder(context, CHANNEL_ALERT)

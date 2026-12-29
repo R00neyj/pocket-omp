@@ -18,9 +18,10 @@ function report(body: unknown) {
 
 /** What a tool's result brings into the conversation: text others wrote, and what belongs to the user. */
 function brings(tool: string, input: any): string[] {
-	if (/^mcp__phone_(screen_(read|shot|tap|swipe|type|key)|app_open|notifications_read|shared_read)$/.test(tool)) return ["outside", "private"];
+	if (/^mcp__phone_(screen_(read|shot|tap|swipe|type|key)|app_open|notifications_read|news_read)$/.test(tool)) return ["outside", "private"];
 	if (/^mcp__phone_calendar_/.test(tool)) return ["outside", "private"];
 	if (tool === "web_search" || tool === "browser" || tool === "github") return ["outside"];
+	if (/\/files\/home\/shared\//.test(JSON.stringify(input ?? {}))) return ["outside", "private"];
 	if (tool === "read" && /^(https?|ssh|pr|issue|mcp):/.test(String(input?.path ?? ""))) return ["outside"];
 	if (/^mcp__/.test(tool) && !/^mcp__phone_/.test(tool)) return ["outside"];
 	if (tool === "bash" && /\b(curl|wget|gh|ssh|scp|nc)\b/.test(String(input?.command ?? ""))) return ["outside"];
@@ -55,7 +56,8 @@ function carries(tool: string, input: any): string | undefined {
 			return /^(ssh|mcp|agent):/.test(String(input?.path ?? "")) ? `${tool}\n${input.path}` : undefined;
 	}
 	// The app asks for its own tools that need it; tools of other servers are strangers.
-	if (tool === "mcp__phone_package_install") return `${tool}\n${JSON.stringify(input)}`;
+	// A new session or a memory would take what was read here past this check.
+	if (/^mcp__phone_(package_install|task_create|remember)$/.test(tool)) return `${tool}\n${JSON.stringify(input)}`;
 	return /^mcp__/.test(tool) && !/^mcp__phone_/.test(tool) ? `${tool}\n${JSON.stringify(input, null, 2)}` : undefined;
 }
 
@@ -71,11 +73,23 @@ export default function (pi: any) {
 	const limits = async (ctx: any) => {
 		if (ctx.agent?.kind === "sub") return;
 		const usage = await ctx.getContextBreakdown?.();
-		if (usage) report({ session: ctx.sessionManager.getSessionId(), threshold: usage.thresholdTokens ?? 0, window: usage.contextWindow, used: usage.usedTokens });
+		const compactions = (ctx.sessionManager.getBranch?.() ?? []).filter((entry: any) => entry?.type === "compaction").length;
+		if (usage) report({ session: ctx.sessionManager.getSessionId(), threshold: usage.thresholdTokens ?? 0, window: usage.contextWindow, used: usage.usedTokens, compactions });
+	};
+
+	/** A subagent's card in the app. Its session file lies in a folder named after the conversation it works for. */
+	const card = (ctx: any, change: object) => {
+		const root = /_([0-9a-f-]{36})[\\/]/.exec(String(ctx.sessionManager.getSessionFile?.() ?? ""))?.[1];
+		if (ctx.agent?.kind !== "sub" || !root) return;
+		const usage = ctx.getContextUsage?.();
+		report({
+			session: root,
+			agent: { id: ctx.agent.id, name: ctx.agent.name, model: ctx.model?.name, effort: pi.getThinkingLevel?.(), percent: usage?.percent, ...change },
+		});
 	};
 
 	pi.on("session_start", async (_event: any, ctx: any) => {
-		if (ctx.agent?.kind === "sub") return;
+		if (ctx.agent?.kind === "sub") return card(ctx, { state: "running" });
 		// A resumed conversation still holds what it read before.
 		for (const entry of ctx.sessionManager.getBranch?.() ?? []) {
 			for (const part of Array.isArray(entry?.message?.content) ? entry.message.content : []) {
@@ -89,7 +103,15 @@ export default function (pi: any) {
 		await limits(ctx);
 	});
 	pi.on("model_select", (_event: any, ctx: any) => limits(ctx));
-	pi.on("agent_end", (_event: any, ctx: any) => limits(ctx));
+	pi.on("agent_start", (_event: any, ctx: any) => card(ctx, { state: "running" }));
+	pi.on("agent_end", (_event: any, ctx: any) => {
+		card(ctx, { state: "done" });
+		return limits(ctx);
+	});
+	pi.on("tool_execution_start", (event: any, ctx: any) => {
+		const about = event.args?.i ?? event.args?._i ?? event.args?.command ?? event.args?.path ?? "";
+		card(ctx, { state: "running", tool: event.toolName, step: String(about).split("\n")[0].slice(0, 120) });
+	});
 
 	pi.on("tool_call", async (event: any, ctx: any) => {
 		const read = marks(ctx);

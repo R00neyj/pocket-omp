@@ -1,5 +1,6 @@
 package sh.omp.app.acp
 
+import sh.omp.app.i18n.say
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +48,7 @@ class JsonRpcPeer(
         val id = nextId.incrementAndGet()
         val reply = CompletableDeferred<JsonElement>()
         pending[id] = reply
-        if (closed) throw IOException("에이전트가 종료되었습니다")
+        if (closed) throw IOException(say("fail.ended"))
         try {
             withContext(Dispatchers.IO) {
                 send(buildJsonObject {
@@ -90,7 +91,7 @@ class JsonRpcPeer(
             // The process went away; handled as a close below.
         }
         closed = true
-        pending.values.forEach { it.completeExceptionally(IOException("에이전트가 종료되었습니다")) }
+        pending.values.forEach { it.completeExceptionally(IOException(say("fail.ended"))) }
         onClosed()
     }
 
@@ -129,7 +130,7 @@ class JsonRpcPeer(
     }
 
     private fun describe(error: JsonObject): String {
-        val message = error.string("message") ?: "알 수 없는 오류가 발생했습니다"
+        val message = error.string("message") ?: say("fail.unknown")
         val details = error.obj("data")?.string("details") ?: return message
         return "$message: $details"
     }

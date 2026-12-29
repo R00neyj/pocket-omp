@@ -62,7 +62,7 @@ Chunks arrive in uneven bursts, which made text jump.
 - `main`에 바로 커밋하고 푸시한다. 앱 코드를 바꿨으면 푸시하기 전에 빌드와 테스트가 통과해야 한다.
 - 버릴 수도 있는 실험이나 며칠 동안 앱이 깨지는 작업만 `try/이름` 브랜치에서 한다. 끝나면 `main`에 합치고 지운다.
 - 푸시한 커밋은 고쳐 쓰지 않는다. 잘못된 커밋은 `git revert`로 되돌린다.
-- 폰에서 확인한 버전에만 `v0.1.0` 같은 태그를 붙이고, GitHub Releases에 APK를 올린다.
+- 폰에서 확인한 버전에만 `v0.1.0` 같은 태그를 붙인다. 태그를 푸시하면 GitHub Actions가 서명한 APK를 Releases에 올린다. 순서는 [배포 문서](docs/release.md)에 있다.
 
 ## 바꾸면 안 되는 것
 

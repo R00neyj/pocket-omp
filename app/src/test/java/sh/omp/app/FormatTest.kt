@@ -21,7 +21,7 @@ class FormatTest {
         assertEquals(listOf("0", "950", "1K", "12K", "999K", "1M", "1.2M"), listOf(0, 950, 1_000, 12_300, 999_499, 999_950, 1_234_567).map(Format::tokens))
         assertEquals(listOf("999", "1,234,567"), listOf(999, 1_234_567).map(Format::count))
         assertEquals(
-            listOf("$0", "$0.01 미만", "$1.84", "$999.99", "$1,000", "$1,234"),
+            listOf("$0", "cost.under", "$1.84", "$999.99", "$1,000", "$1,234"),
             listOf(0.0, 0.004, 1.84, 999.99, 999.996, 1234.4).map(Format::cost),
         )
     }

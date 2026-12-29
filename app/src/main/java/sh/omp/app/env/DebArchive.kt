@@ -1,5 +1,6 @@
 package sh.omp.app.env
 
+import sh.omp.app.i18n.say
 import org.apache.commons.compress.archivers.ar.ArArchiveInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
@@ -43,7 +44,7 @@ object DebArchive {
                 }
             }
         }
-        if (!sawData) throw InstallException("지원하지 않는 패키지 형식입니다: ${deb.name}")
+        if (!sawData) throw InstallException(say("install.format", "name" to deb.name))
         return postinst
     }
 
@@ -55,7 +56,7 @@ object DebArchive {
                 entry.isDirectory -> sink.directory(path)
                 entry.isSymbolicLink -> sink.symlink(path, PrefixRewriter.text(entry.linkName))
                 // Android denies link(2) to apps.
-                entry.isLink -> sink.copy(path, relative(entry.linkName) ?: throw InstallException("잘못된 링크입니다: $path"))
+                entry.isLink -> sink.copy(path, relative(entry.linkName) ?: throw InstallException(say("install.link", "path" to path)))
                 entry.isFile -> sink.file(path, entry.mode and 0b001_000_000 != 0, tar)
             }
         }
@@ -66,7 +67,7 @@ object DebArchive {
         val path = name.removePrefix("./").trimEnd('/')
         if (path.isEmpty() || path == "." || ROOT == path || ROOT.startsWith("$path/")) return null
         val inside = path.removePrefix("$ROOT/")
-        if (inside == path || inside.split('/').any { it == ".." }) throw InstallException("설치 위치를 벗어난 파일이 있습니다: $name")
+        if (inside == path || inside.split('/').any { it == ".." }) throw InstallException(say("install.outside", "path" to name))
         return inside
     }
 }

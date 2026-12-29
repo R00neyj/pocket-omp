@@ -2,12 +2,23 @@ package sh.omp.app
 
 import android.app.Application
 import sh.omp.app.acp.AgentController
+import kotlinx.coroutines.flow.MutableStateFlow
+import sh.omp.app.companion.Briefing
+import sh.omp.app.companion.Memories
+import sh.omp.app.companion.Shared
+import sh.omp.app.companion.NewsStore
+import sh.omp.app.companion.NoticeStore
+import sh.omp.app.companion.PhoneCalendar
+import sh.omp.app.companion.Schedules
+import sh.omp.app.companion.companionTools
 import sh.omp.app.env.Environment
 import sh.omp.app.i18n.Appearance
 import sh.omp.app.i18n.Languages
+import sh.omp.app.i18n.speaking
 import sh.omp.app.mcp.DeviceTools
 import sh.omp.app.mcp.McpServer
 import java.io.File
+import kotlin.concurrent.thread
 
 class App : Application() {
     lateinit var environment: Environment
@@ -18,14 +29,40 @@ class App : Application() {
         private set
     lateinit var languages: Languages
         private set
+    lateinit var calendar: PhoneCalendar
+        private set
+    lateinit var schedules: Schedules
+        private set
+    lateinit var notices: NoticeStore
+        private set
+    lateinit var memories: Memories
+        private set
+    lateinit var news: NewsStore
+        private set
+
+    /** Where an intent asked the app to open; taken by the first screen that sees it. */
+    val route = MutableStateFlow<String?>(null)
 
     override fun onCreate() {
         super.onCreate()
         environment = Environment(this)
         languages = Languages(assets::open, File(filesDir, "languages"))
-        Appearance.of(this)
+        val appearance = Appearance.of(this)
+        speaking = { appearance.current.value }
         settings = Settings(this)
-        val tools = McpServer("omp-mobile", DeviceTools(this, environment).all).apply { start() }
-        agent = AgentController(this, environment, settings, tools)
+        calendar = PhoneCalendar(this)
+        schedules = Schedules(this)
+        notices = NoticeStore(this)
+        memories = Memories(this)
+        news = NewsStore(this)
+        thread(name = "shared-prune") { Shared.prune(File(environment.home, "shared")) }
+        val tools = McpServer("omp-mobile", DeviceTools(this, environment).all + companionTools(this)).apply { start() }
+        agent = AgentController(this, environment, settings, tools, memories, news)
+        schedules.arm(retry = true)
+        Briefing.notices = { since -> notices.recent(since).map { "${it.appName} · ${it.title}: ${it.text}" } }
+        Briefing.tasks = {
+            agent.waiting.map { "Waiting for the user's answer: ${it.transcript.title}" } + agent.working.map { "Running: ${it.transcript.title}" } +
+                agent.sessions.filter { it.cwd != agent.companionHome.path }.take(10).map { "Finished or stopped, last active ${it.updatedAt}: ${it.title}" }
+        }
     }
 }

@@ -52,6 +52,33 @@ class Settings(context: Context) {
         get() = store.getString("fresh_session", null)
         set(value) = store.edit().putString("fresh_session", value).apply()
 
+    /** What the user calls the assistant; null for the language's own name for it. */
+    private val _companionName = MutableStateFlow(store.getString("companion_name", null))
+    val companionName: StateFlow<String?> = _companionName
+
+    fun setCompanionName(name: String?) {
+        _companionName.value = name
+        store.edit().putString("companion_name", name).apply()
+    }
+
+    /** The assistant's conversation, by session id. */
+    var companion: String?
+        get() = store.getString("companion", null)
+        set(value) = store.edit().putString("companion", value).apply()
+
+    /** After how many of the user's messages a news card stands in the assistant's chat. */
+    fun newsPlace(id: String): Int? = store.getInt("news.$id", -1).takeIf { it >= 0 }
+    fun setNewsPlace(id: String, after: Int) = store.edit().putInt("news.$id", after).apply()
+
+    /** When the user last looked at the assistant's chat. */
+    private val _newsSeen = MutableStateFlow(store.getLong("news_seen", 0))
+    val newsSeen: StateFlow<Long> = _newsSeen
+
+    fun setNewsSeen(at: Long) {
+        _newsSeen.value = at
+        store.edit().putLong("news_seen", at).apply()
+    }
+
     /** Names for conversations omp has not titled, by session id. */
     fun title(session: String): String? = store.getString("title.$session", null)
     fun setTitle(session: String, title: String) = store.edit().putString("title.$session", title).apply()

@@ -19,7 +19,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -144,11 +143,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.style.TextAlign
 import kotlin.math.abs
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.draw.drawWithContent
 import sh.omp.app.i18n.t
 
 
 /** One row of the conversation: a message, or a run of thinking and tool calls folded together. */
-private class Line(val start: Int, val entries: List<Entry>)
+internal class Line(val start: Int, val entries: List<Entry>)
 
 private val Entry.isStep get() = this is Entry.Tool || this is Entry.Thought
 
@@ -176,6 +177,8 @@ class TaskView(
     /** Screen control waits because the user opened this app; calling this goes on. */
     val resume: (() -> Unit)? = null,
     val catalog: Map<String, ModelInfo> = emptyMap(),
+    /** Set for the one lasting chat, which looks like a chat. */
+    val assistant: Assistant? = null,
 )
 
 class TaskActions(
@@ -192,11 +195,13 @@ fun TaskScreen(view: TaskView, actions: TaskActions) {
     val typing = remember { FocusRequester() }
     Box(Modifier.fillMaxSize().background(colors.pane)) {
         Column(Modifier.systemBarsPadding().imePadding()) {
-            Top(view.transcript.title, actions)
+            if (view.assistant != null) AssistantTop(view.assistant, view.running, actions.back) else Top(view.transcript.title, actions)
             if (view.running && view.resume != null) Banner(t("screen_control.paused_here"), t("screen_control.resume"), view.resume)
             Talk(view, Modifier.weight(1f))
             if (view.running) Live(view)
-            if (view.draft != null) Composer(view.transcript, view.running, view.draft, t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, catalog = view.catalog)
+            if (view.running) SubAgents(view.transcript.agents)
+            Todos(view.transcript.plan)
+            if (view.draft != null) Composer(view.transcript, view.running, view.draft, view.assistant?.let { t("omp.input", "name" to it.name) } ?: t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, catalog = view.catalog)
         }
         Approval(view.prompts) { typing.requestFocus() }
     }
@@ -222,6 +227,9 @@ private fun Talk(view: TaskView, modifier: Modifier) {
     // Follows new lines only while the user is at the bottom; reading further up is left alone.
     LaunchedEffect(lines.firstOrNull()?.start) { if (list.firstVisibleItemIndex <= 1) list.scrollToItem(0) }
     Box(modifier.fillMaxWidth()) {
+        if (lines.isEmpty() && view.draft != null && view.assistant != null) Text(
+            t("omp.welcome"), Modifier.align(Alignment.Center).padding(horizontal = space32), style = Type.body, color = colors.ink3, textAlign = TextAlign.Center,
+        )
         if (lines.isEmpty() && view.draft == null) Text(t("conversation.preparing"), Modifier.align(Alignment.Center), style = Type.body, color = colors.ink3)
         LazyColumn(
             Modifier.fillMaxSize().fadingEdges(), list, reverseLayout = true, contentPadding = PaddingValues(horizontal = space16, vertical = space12),
@@ -229,14 +237,22 @@ private fun Talk(view: TaskView, modifier: Modifier) {
         ) {
             itemsIndexed(lines, key = { _, it -> it.start }) { i, line ->
                 when (val entry = line.entries.first()) {
-                    is Entry.User -> Mine(entry)
-                    is Entry.Agent -> SelectionContainer { Reply(entry.text, live = i == 0 && view.running, animate) }
+                    is Entry.User -> Column(verticalArrangement = Arrangement.spacedBy(space12)) {
+                        if (view.assistant != null) WhenSaid(entry, lines, i)
+                        Mine(entry)
+                    }
+                    is Entry.Agent -> if (view.assistant != null) Bubble { SelectionContainer { Reply(entry.text, live = i == 0 && view.running, animate) } }
+                    else SelectionContainer { Reply(entry.text, live = i == 0 && view.running, animate) }
                     is Entry.Notice -> Remark(entry)
                 is Entry.Compacted -> Text(
                     entry.before?.let { t("conversation.compacted_from", "before" to Format.tokens(it)) } ?: t("conversation.compacted"),
                     Modifier.fillMaxWidth(), style = Type.caption, color = colors.ink3, textAlign = TextAlign.Center,
                 )
-                    else -> Steps(line.entries, last = i <= 1)
+                    is Entry.Card -> NewsCard(entry.news, view.assistant)
+                    else -> {
+                        val card = view.assistant?.schedule(line.entries)
+                        if (card != null) ScheduleCard(card, view.assistant) else Steps(line.entries, last = i <= 1)
+                    }
                 }
             }
         }
@@ -284,37 +300,53 @@ private fun Mine(entry: Entry.User) = BoxWithConstraints(Modifier.fillMaxWidth()
     }
 }
 
-/** What the agent did. Open while it is the latest and changed files, otherwise one line. */
+/** What the agent did, one line a step under how long it took. Long runs fold once they are no longer the latest. */
 @Composable
 private fun Steps(entries: List<Entry>, last: Boolean) {
     val tools = entries.filterIsInstance<Entry.Tool>()
-    val failed = tools.count { it.status == "failed" }
-    val changes = tools.any { it.diffs.isNotEmpty() }
     var choice by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    val open = choice ?: (last && changes || failed > 0)
-    Column(verticalArrangement = Arrangement.spacedBy(space12)) {
+    val open = choice ?: (tools.isNotEmpty() && (last || tools.size <= STEPS_OPEN))
+    val language = LocalLanguage.current
+    val start = tools.mapNotNull { it.startedAt }.minOrNull()
+    val end = tools.mapNotNull { it.endedAt }.maxOrNull()
+    Column {
         Row(
-            Modifier.pressable({ choice = !open }, shape = RoundedCornerShape(8.dp), role = Role.Button).heightIn(min = 24.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            Modifier.pressable({ choice = !open }, shape = RoundedCornerShape(8.dp), role = Role.Button).heightIn(min = 32.dp),
+            Arrangement.spacedBy(space8), Alignment.CenterVertically,
         ) {
             Text(
                 when {
                     tools.isEmpty() -> t("conversation.thought")
-                    failed > 0 -> t("conversation.steps_failed", "count" to tools.size, "failed" to failed)
+                    start != null && end != null -> t("conversation.worked", "duration" to Format.worked(end - start, language))
                     else -> t("conversation.steps", "count" to tools.size)
                 },
                 style = Type.caption, color = colors.ink3,
             )
-            Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.padding(start = space4).size(16.dp), tint = colors.ink3)
+            Changes(tools.flatMap { it.diffs })
+            Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(16.dp), tint = colors.ink3)
         }
         if (open && tools.isEmpty()) entries.forEach { if (it is Entry.Thought) Text(it.text.trim(), style = Type.caption, color = colors.ink3) }
-        else if (open) Column(Modifier.fillMaxWidth().background(colors.card, RoundedCornerShape(16.dp)).padding(vertical = space4)) {
-            tools.forEachIndexed { i, tool ->
-                if (i > 0) HorizontalDivider(Modifier.padding(horizontal = space12), color = colors.line)
-                Step(tool, wide = last && tool.diffs.isNotEmpty())
-            }
-        }
+        else if (open) tools.forEach { Step(it) }
     }
+}
+
+private const val STEPS_OPEN = 6
+
+/** "+12 -3", or nothing when no line changed. */
+@Composable
+private fun Changes(diffs: List<Diff>) {
+    if (diffs.isEmpty()) return
+    val lines = remember(diffs) { diffs.flatMap { changedLines(it.old.orEmpty(), it.new) } }
+    val added = lines.count { it.first == '+' }
+    val removed = lines.size - added
+    Text(
+        buildAnnotatedString {
+            if (added > 0) withStyle(SpanStyle(colors.add)) { append("+" + Format.count(added)) }
+            if (added > 0 && removed > 0) append(" ")
+            if (removed > 0) withStyle(SpanStyle(colors.red)) { append("-" + Format.count(removed)) }
+        },
+        style = Type.captionNumber, softWrap = false,
+    )
 }
 
 private fun icon(kind: String) = when (kind) {
@@ -328,33 +360,41 @@ private fun icon(kind: String) = when (kind) {
 }
 
 @Composable
-private fun Step(tool: Entry.Tool, wide: Boolean) {
-    var open by rememberSaveable(tool.id) { mutableStateOf(wide) }
+private fun Step(tool: Entry.Tool) {
+    var open by rememberSaveable(tool.id) { mutableStateOf(false) }
+    val failed = tool.status == "failed"
+    val said = if (failed) t("conversation.failed") else null
     Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().pressable({ open = !open }, shape = RoundedCornerShape(12.dp), role = Role.Button)
-                .heightIn(min = 40.dp).padding(horizontal = space12, vertical = space8),
-            Arrangement.spacedBy(space12), Alignment.CenterVertically,
+            Modifier.fillMaxWidth().pressable({ open = !open }, shape = RoundedCornerShape(8.dp), role = Role.Button)
+                .semantics(mergeDescendants = true) { if (said != null) stateDescription = said }
+                .heightIn(min = 32.dp).padding(vertical = space4),
+            Arrangement.spacedBy(space8), Alignment.CenterVertically,
         ) {
-            Icon(icon(tool.kind), null, Modifier.size(22.dp), tint = colors.ink3)
-            Text(
-                LocalLanguage.current.toolName(tool), Modifier.weight(1f), style = Type.body, color = colors.ink,
+            val dot = if (failed) colors.red else if (tool.running) colors.run else null
+            val behind = colors.pane
+            Icon(
+                icon(tool.kind), null,
+                Modifier.size(16.dp).drawWithContent {
+                    drawContent()
+                    if (dot != null) {
+                        val at = Offset(size.width - 1.dp.toPx(), size.height - 1.dp.toPx())
+                        drawCircle(behind, 4.5.dp.toPx(), at)
+                        drawCircle(dot, 3.dp.toPx(), at)
+                    }
+                },
+                tint = colors.ink3,
+            )
+            if (tool.diffs.isNotEmpty()) {
+                Changes(tool.diffs)
+                Text(tool.diffs.map { it.path }.distinct().joinToString(), Modifier.weight(1f), style = Type.code, color = colors.ink2, maxLines = if (open) 4 else 1, overflow = TextOverflow.StartEllipsis)
+            } else Text(
+                LocalLanguage.current.toolName(tool), Modifier.weight(1f), style = Type.caption, color = colors.ink2,
                 maxLines = if (open) 4 else 1, overflow = TextOverflow.Ellipsis,
             )
-            if (tool.status == "failed") Text(t("conversation.failed"), style = Type.caption, color = colors.red)
-            else if (tool.diffs.isNotEmpty()) {
-                val lines = remember(tool.diffs) { tool.diffs.flatMap { changedLines(it.old.orEmpty(), it.new) } }
-                Text(
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(colors.add)) { append("+" + Format.count(lines.count { it.first == '+' })) }
-                        withStyle(SpanStyle(colors.red)) { append(" -" + Format.count(lines.count { it.first == '-' })) }
-                    },
-                    style = Type.captionNumber, softWrap = false,
-                )
-            }
         }
         if (open) SelectionContainer {
-            Column(Modifier.padding(start = space12, end = space12, bottom = space8), Arrangement.spacedBy(space8)) {
+            Column(Modifier.padding(start = space24, bottom = space8), Arrangement.spacedBy(space8)) {
                 // The agent's own words above hide what it really ran.
                 if (tool.intent != null && tool.title.isNotBlank() && !tool.title.startsWith(PHONE_TOOL)) Text(tool.title, style = Type.code, color = colors.ink2)
                 tool.diffs.forEach { DiffView(it) }
@@ -366,9 +406,9 @@ private fun Step(tool: Entry.Tool, wide: Boolean) {
 }
 
 @Composable
-private fun DiffView(diff: Diff) = Column(Modifier.fillMaxWidth().background(colors.pane, RoundedCornerShape(8.dp)).padding(horizontal = space12, vertical = space8)) {
+private fun DiffView(diff: Diff) = Column(Modifier.fillMaxWidth().background(colors.card, RoundedCornerShape(8.dp)).padding(horizontal = space12, vertical = space8)) {
     Text(diff.path, style = Type.code, color = colors.ink3, maxLines = 1, overflow = TextOverflow.StartEllipsis)
-    Column(Modifier.horizontalScroll(rememberScrollState())) {
+    Column(Modifier.sideScroll()) {
         remember(diff) { changedLines(diff.old.orEmpty(), diff.new) }.forEach { (sign, line) ->
             Text("$sign $line", style = Type.code, softWrap = false, color = if (sign == '+') colors.add else colors.red)
         }
@@ -392,7 +432,6 @@ internal fun changedLines(old: String, new: String): List<Pair<Char, String>> {
 private fun Live(view: TaskView) {
     val transcript = view.transcript
     val tools = transcript.entries.takeLastWhile { it !is Entry.User }.filterIsInstance<Entry.Tool>().filter { it.running }
-    val plan = transcript.plan
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = space4, bottom = space4)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             MiniPlanet(if (view.prompts.isEmpty()) PlanetState.Run else PlanetState.Wait, colors.isLight)
@@ -400,10 +439,10 @@ private fun Live(view: TaskView) {
                 transcript.chore?.let { t(it.key, *it.args.toTypedArray()) } ?: tools.singleOrNull()?.let(LocalLanguage.current::toolName) ?: t("hub.activity.thinking").takeIf { tools.isEmpty() } ?: t("conversation.steps_now", "count" to tools.size),
                 Modifier.weight(1f).padding(horizontal = space8), style = Type.caption, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            val todos = if (plan.isEmpty()) "" else " · " + t("conversation.todos", "done" to plan.count { it.status == "completed" }, "total" to plan.size)
-            Text(elapsed(view.startedAt) + todos, style = Type.captionNumber, color = colors.ink3, softWrap = false)
+            Text(elapsed(view.startedAt), style = Type.captionNumber, color = colors.ink3, softWrap = false)
         }
-        if (tools.size > 1) {
+        // Subagents have cards of their own below.
+        if (tools.size > 1 && transcript.agents.isEmpty()) {
             val shown = tools.take(BRANCHES)
             shown.forEachIndexed { i, tool ->
                 val rest = tools.size - shown.size
@@ -454,7 +493,7 @@ internal fun Composer(
     if (draft.startsWith("/") && ' ' !in draft && '\n' !in draft) Commands(transcript.commands, draft.drop(1)) { onDraft("/$it ") }
     Column(Modifier.padding(start = space12, end = space12, top = space4, bottom = space12)) {
         // A session that has not begun holds only omp's own instructions.
-        Gauge(transcript.usage.takeIf { projects == null }, transcript.compaction) { explaining = true }
+        Gauge(transcript.usage.takeIf { projects == null }, transcript.compaction, transcript.compactions) { explaining = true }
         Column(Modifier.fillMaxWidth().background(colors.raised, RoundedCornerShape(24.dp))) {
             BasicTextField(
                 draft, onDraft, Modifier.fillMaxWidth().focusRequester(typing).padding(start = space16, end = space16, top = space12),
@@ -499,7 +538,7 @@ internal fun Composer(
     }
     transcript.usage?.takeIf { explaining }?.let { usage ->
         val compact = "compact".takeIf { name -> !running && transcript.commands.any { it.name == name } }
-        UsageSheet(usage, transcript.compaction, compact?.let { { onSend("/$it", emptyList()) } }) { explaining = false }
+        UsageSheet(usage, transcript.compaction, transcript.compactions, compact?.let { { onSend("/$it", emptyList()) } }) { explaining = false }
     }
     if (adding && projects != null) PickSheet(t("composer.add"), { adding = false }) {
         item { Choose(t("project.title"), projects.name ?: t("project.none"), null, false) { adding = false; choosingProject = true } }
@@ -517,7 +556,7 @@ internal fun effort(id: String, name: String): String = id.ifBlank { name }
  * prepare a summary and where it replaces the older part with it. A tap explains them.
  */
 @Composable
-private fun Gauge(usage: Usage?, compaction: Compaction?, onOpen: () -> Unit) {
+private fun Gauge(usage: Usage?, compaction: Compaction?, compactions: Int, onOpen: () -> Unit) {
     val percent = usage?.let { Format.percent(it.used, it.size) } ?: return Spacer(Modifier.height(space4))
     // omp makes room by itself, so a high fill is a problem only when it does not.
     val full = compaction == null && percent >= 90
@@ -553,13 +592,13 @@ private fun Gauge(usage: Usage?, compaction: Compaction?, onOpen: () -> Unit) {
             },
             style = Type.captionNumber, color = if (full) colors.red else colors.ink2, softWrap = false,
         )
-        if (percent <= 80) Text(size, Modifier.align(Alignment.CenterEnd), style = Type.captionNumber, color = colors.ink3, softWrap = false)
+        if (percent <= 80) Text(if (compactions > 0) "$size ×$compactions" else size, Modifier.align(Alignment.CenterEnd), style = Type.captionNumber, color = colors.ink3, softWrap = false)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun UsageSheet(usage: Usage, compaction: Compaction?, onCompact: (() -> Unit)?, onDismiss: () -> Unit) = ModalBottomSheet(
+private fun UsageSheet(usage: Usage, compaction: Compaction?, compactions: Int, onCompact: (() -> Unit)?, onDismiss: () -> Unit) = ModalBottomSheet(
     onDismiss, containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
 ) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = space16), Arrangement.spacedBy(space12)) {
@@ -570,6 +609,7 @@ private fun UsageSheet(usage: Usage, compaction: Compaction?, onCompact: (() -> 
             else t("conversation.compaction_why", "at" to Format.tokens(compaction.at), "prepares" to Format.tokens(compaction.prepares)),
             style = Type.body, color = colors.ink2,
         )
+        if (compactions > 0) Text(t("conversation.compactions", "count" to compactions), style = Type.body, color = colors.ink2)
         usage.cost?.takeIf { it > 0 }?.let {
             Text(t("conversation.cost", "cost" to Format.cost(it)), style = Type.body, color = colors.ink)
             Text(t("conversation.cost_note"), style = Type.caption, color = colors.ink3)
@@ -743,8 +783,13 @@ private const val PHONE_TOOL = "mcp__phone_"
 /** What a step does, in the user's words: the agent's own, else ours for this phone's tools, else the tool's title. */
 internal fun Language.toolName(tool: Entry.Tool): String = tool.intent?.ifBlank { null }
     ?: PHONE_TOOLS[tool.title.removePrefix(PHONE_TOOL)]?.let { text(it) }
+    ?: OMP_TOOLS[tool.title.trim()]?.let { text(it) }
+    ?: text("tool.eval").takeIf { tool.title.trim() == "[py]" || tool.title.trim() == "[js]" }
     ?: tool.title.lineSequence().first().ifBlank { tool.kind }
+
+private val OMP_TOOLS = listOf("todo", "task", "wait").associateWith { "tool.$it" }
 
 private val PHONE_TOOLS = listOf(
     "screen_read", "screen_shot", "screen_tap", "screen_swipe", "screen_type", "screen_key", "app_list", "app_open", "url_open", "package_install", "package_search",
+    "time_now", "calendar_read", "calendar_add", "schedule_create", "schedule_list", "schedule_remove", "news_read", "notifications_read", "task_create", "remember", "forget",
 ).associateWith { "tool.$it" }
