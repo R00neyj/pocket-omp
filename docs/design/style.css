@@ -193,7 +193,32 @@ del { color: var(--red); text-decoration: none; } ins { color: var(--add); text-
 .tiletext b, .tiletext small { display: block; }
 /* 움직임: foundations/motion.md */
 :root { --enter: 300ms cubic-bezier(.2, .8, .2, 1); --exit: 200ms cubic-bezier(.4, 0, 1, 1); }
-.button:active, .icon:active { filter: brightness(.88); }
+/* 상태: components/states.md. 누르면 글자색을 12% 덮는다 */
+.button, .icon, .meta, .title, .task, .find, .menu button { --cover: transparent; background-image: linear-gradient(var(--cover), var(--cover)); }
+:is(.button, .icon, .meta, .title, .task, .find, .menu button):hover { --cover: color-mix(in srgb, currentColor 6%, transparent); }
+:is(.button, .icon, .meta, .title, .task, .find, .menu button):active, .pressed.pressed { --cover: color-mix(in srgb, currentColor 12%, transparent); }
+.focused { outline: 2px solid var(--ompfill); outline-offset: 2px; }
+.button:disabled { --cover: transparent; background-color: var(--raised); color: var(--ink3); cursor: default; }
+.matrix { display: grid; grid-template-columns: 88px repeat(4, 1fr); gap: 12px; align-items: center; }
+.matrix > span { font-size: 13px; line-height: 18px; color: var(--ink2); }
+.matrix > small { text-align: center; }
+.matrix .button.stop { width: 100%; }
+.matrix .wide { grid-column: span 4; }
+.palette i.switch { position: relative; justify-self: center; width: 48px; height: 28px; margin: 0; border-radius: 14px; background: var(--raised); box-shadow: none; }
+.switch::after { content: ""; position: absolute; left: 4px; top: 4px; width: 20px; height: 20px; border-radius: 50%; background: var(--ink3); }
+.palette i.switch.on { background: var(--ink); }
+.switch.on::after { left: 24px; background: var(--pane); }
+.switch.off { opacity: .4; }
+.held { display: grid; grid-template-columns: 1fr 160px; gap: 8px; align-items: start; }
+.held .task { margin: 0 -12px; padding-inline: 12px; border-radius: 12px; }
+.menu { border-radius: 12px; overflow: hidden; background-color: var(--raised); box-shadow: 0 10px 30px #0004; }
+.menu button { display: block; width: 100%; min-height: 48px; padding: 0 16px; }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.fields small { display: block; padding: 0 4px 4px; }
+.fields input { width: 100%; height: 48px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; }
+.fields .editing { box-shadow: inset 0 0 0 2px var(--ink); }
+.fields .wrong { box-shadow: inset 0 0 0 1px var(--red); }
+.fields .wrongtext { padding: 4px 4px 0; color: var(--red); }
 #ask { overflow: hidden; margin-top: 4px; }
 #ask.gone { height: 0 !important; padding-block: 0; opacity: 0; transition: height var(--exit), padding var(--exit), opacity var(--exit); }
 .task.new { animation: grow var(--enter); }

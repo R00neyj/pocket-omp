@@ -1,5 +1,7 @@
 # 입력
 
+누름, 초점, 키보드 조작은 [states](states.md)를, 한글 입력은 [korean](../foundations/korean.md)을 따른다.
+
 ## 입력창
 
 화면 맨 아래에서 omp에게 일을 시키는 곳이다.
