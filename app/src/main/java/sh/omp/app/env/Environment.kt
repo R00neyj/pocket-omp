@@ -240,8 +240,11 @@ class Environment(context: Context) {
         /** Both need programs Android does not have; without a browser omp refuses to open a session. */
         private const val OMP_DEFAULTS = "browser:\n  enabled: false\ncomputer:\n  enabled: false\n"
 
-        /** Subagents run without asking, so starting one asks. The phone tools listed reach the network or run install scripts. */
-        private const val POLICY = "tools:\n  approval:\n    eval: prompt\n    task: prompt\n" +
+        /**
+         * Subagents run without asking, so starting one asks. The phone tools listed reach the network or run install scripts.
+         * With `commands` on, omp calls the phone tools from inside bash, and every tap would ask as a command.
+         */
+        private const val POLICY = "tools:\n  commands: false\n  approval:\n    eval: prompt\n    task: prompt\n" +
             "    mcp__phone_url_open: prompt\n    mcp__phone_package_install: prompt\n"
         private const val TERMUX = "https://packages.termux.dev/apt/termux-main/"
         private const val OMP = "https://github.com/jamesandrs/omp-termux/releases/latest/download/"

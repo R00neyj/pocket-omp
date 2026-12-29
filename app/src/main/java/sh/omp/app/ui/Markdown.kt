@@ -128,10 +128,10 @@ fun Markdown(source: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun Code(text: String, modifier: Modifier = Modifier) = Text(
+fun Code(text: String, modifier: Modifier = Modifier, wrap: Boolean = false) = Text(
     text,
     modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Palette.raised)
-        .horizontalScroll(rememberScrollState()).padding(10.dp),
+        .then(if (wrap) Modifier else Modifier.horizontalScroll(rememberScrollState())).padding(10.dp),
     style = Mono,
-    softWrap = false,
+    softWrap = wrap,
 )

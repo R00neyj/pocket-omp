@@ -270,7 +270,7 @@ private val DECISIONS = mapOf(
 @Composable
 private fun Permission(prompt: PermissionPrompt) = Panel(Modifier.fillMaxWidth(), Palette.accent) {
     Heading("실행 승인")
-    Code(prompt.detail, Modifier.padding(vertical = 8.dp).heightIn(max = 220.dp).verticalScroll(rememberScrollState()))
+    Code(prompt.detail, Modifier.padding(vertical = 8.dp).heightIn(max = 220.dp).verticalScroll(rememberScrollState()), wrap = true)
     prompt.options.chunked(2).forEach { pair ->
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             pair.forEach { option ->
