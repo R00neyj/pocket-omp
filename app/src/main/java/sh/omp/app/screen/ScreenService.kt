@@ -4,29 +4,31 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.app.KeyguardManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Path
-import android.graphics.PixelFormat
 import android.graphics.Rect
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Display
-import android.view.Gravity
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.view.accessibility.AccessibilityWindowInfo
-import android.widget.TextView
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import sh.omp.app.App
-import sh.omp.app.R
+import sh.omp.app.MainActivity
+import sh.omp.app.ui.PlanetState
 import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
@@ -42,7 +44,6 @@ class ScreenService : AccessibilityService() {
 
     @Volatile
     private var elements = emptyList<Element>()
-    private var badge: TextView? = null
     /** The app driven last. */
     private var target: String? = null
     private val windowManager get() = getSystemService(WindowManager::class.java)
@@ -65,31 +66,116 @@ class ScreenService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
 
-    private fun showBadge(show: Boolean) {
-        if (show == (badge != null)) return
-        badge?.let(windowManager::removeView)
-        badge = null
-        if (!show) return
-        val density = resources.displayMetrics.density
-        val view = TextView(this).apply {
-            text = (application as App).languages.select(null).text("screen_control.badge")
-            textSize = 13f
-            setTextColor(getColor(R.color.badge_text))
-            setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
-            background = GradientDrawable().apply { setColor(getColor(R.color.badge)); cornerRadius = 16 * density }
-            setOnClickListener {
-                setControl(false)
-                (application as App).agent.cancelAll()
+    private val language by lazy { (application as App).languages.select(null) }
+    private val settings get() = (application as App).settings
+    private val window by lazy { ControlWindow(this, ::onTouch) }
+    private val home by lazy {
+        packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
+    }
+
+    private var question: CompletableDeferred<Boolean?>? = null
+    /** Apps refused since control was switched on. */
+    private val refused = HashSet<String>()
+    private var waiting = false
+    /** The user changed something since the agent last looked. */
+    @Volatile
+    private var touched = false
+    /** Touches before this moment are the agent's own gestures. */
+    @Volatile
+    private var ownTouchUntil = 0L
+
+    private fun text(key: String, vararg args: Pair<String, Any>) = language.text("screen_control.$key", *args)
+    private val stopAction get() = ControlWindow.Action(text("stop")) {
+        setControl(false)
+        (application as App).agent.cancelAll()
+    }
+
+    private fun onTouch() {
+        if (question != null || waiting || paused.value || SystemClock.uptimeMillis() < ownTouchUntil || (application as App).agent.visible) return
+        _paused.value = true
+        touched = true
+        elements = emptyList()
+        window.unmark()
+        window.show(text("paused"), text("paused_why"), PlanetState.Wait, listOf(stopAction, ControlWindow.Action(text("resume"), primary = true) {
+            _paused.value = false
+            window.show(text("resuming"), text("caption"), PlanetState.Run, listOf(stopAction))
+        }))
+    }
+
+    /** Clears every open state; what still waits for the user gets no answer. */
+    private fun dismiss() {
+        _paused.value = false
+        waiting = false
+        question?.complete(null)
+        window.hide()
+    }
+
+    /** Before each step: waits while the user has the phone, checks the apps on screen, says what happens next. */
+    private suspend fun step(doing: String, looks: Boolean = false): AccessibilityNodeInfo {
+        if (paused.value) {
+            withTimeoutOrNull(PAUSE_MS) { paused.first { !it } } ?: throw ScreenException("The user is using the phone; nothing was done. Stop here and tell them how to go on.")
+            active()
+        }
+        if (looks) touched = false else requireUntouched()
+        val root = root()
+        visibleApps(root).forEach { permit(it) }
+        announce(doing, root.packageName.toString())
+        // The question may have taken a while.
+        return root()
+    }
+
+    private fun requireUntouched() {
+        if (touched) throw ScreenException("The user used the phone in between; nothing was done. Call screen_read first.")
+    }
+
+    private suspend fun announce(doing: String, app: String) = withContext(Dispatchers.Main) {
+        if (!_control.value || paused.value) return@withContext
+        waiting = false
+        window.show(doing, text("in_app", "app" to appName(app)), PlanetState.Run, listOf(stopAction))
+    }
+
+    /** Asks once per app. The card is not reachable for the agent: it makes no gesture while a question is open. */
+    private suspend fun permit(app: String) {
+        if (app == home || app in settings.allowedApps.value) return
+        val answer = if (app in refused) false else withContext(Dispatchers.Main) {
+            val asked = CompletableDeferred<Boolean?>()
+            question = asked
+            val name = appName(app)
+            window.show(text("ask", "app" to name), text("ask_why"), PlanetState.Wait, listOf(
+                ControlWindow.Action(text("refuse")) { asked.complete(false) },
+                ControlWindow.Action(text("allow"), primary = true) { asked.complete(true) },
+            ))
+            try {
+                withTimeoutOrNull(QUESTION_MS) { asked.await() }
+            } finally {
+                question = null
+                window.hide()
             }
         }
-        windowManager.addView(view, WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = (36 * density).toInt() })
-        badge = view
+        when (answer) {
+            true -> settings.setAllowed(app, true)
+            false -> {
+                refused += app
+                throw ScreenException("The user did not allow $app. Do not try another way into it.")
+            }
+            null -> throw ScreenException("The user has not answered whether you may use $app; nothing was done. Ask them in your reply.")
+        }
     }
+
+    private fun appName(app: String): String = try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(app, 0)).toString()
+    } catch (_: PackageManager.NameNotFoundException) {
+        app
+    }
+
+    private suspend fun mark(bounds: Rect, pause: Long) {
+        withContext(Dispatchers.Main) { if (_control.value && !paused.value) window.mark(bounds) }
+        delay(pause)
+        active()
+        requireUntouched()
+    }
+
+    private suspend fun unmark() = withContext(Dispatchers.Main) { window.unmark() }
 
     /** The window the agent may see and touch. Its own app is off limits: that is where the user approves things. */
     private fun root(): AccessibilityNodeInfo {
@@ -98,13 +184,14 @@ class ScreenService : AccessibilityService() {
         // Android answers from a cache that only content events clear. Read stale, a tap looks lost and is repeated.
         if (Build.VERSION.SDK_INT >= 33) clearCache()
         val root = rootInActiveWindow?.also { if (Build.VERSION.SDK_INT < 33) it.refresh() } ?: throw ScreenException("The screen cannot be read: it shows a protected window.")
-        // Split screen, pop-up and picture-in-picture put other apps within reach of a tap or a screenshot.
-        val visible = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.mapNotNull { it.root?.packageName }
-        (visible + root.packageName).forEach { requireAllowed(it.toString()) }
+        visibleApps(root).forEach(::requireAllowed)
         target = root.packageName.toString()
-        mainExecutor.execute { if (_control.value) showBadge(true) }
         return root
     }
+
+    /** Split screen, pop-up and picture-in-picture put other apps within reach of a tap or a screenshot. */
+    private fun visibleApps(root: AccessibilityNodeInfo): Set<String> =
+        windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.mapNotNullTo(HashSet()) { it.root?.packageName?.toString() } + root.packageName.toString()
 
     private fun requireAllowed(app: String) {
         if (app == this.packageName) {
@@ -118,8 +205,9 @@ class ScreenService : AccessibilityService() {
     private fun showsPassword(node: AccessibilityNodeInfo): Boolean =
         node.isVisibleToUser && (node.isPassword || (0 until node.childCount).any { i -> node.getChild(i)?.let(::showsPassword) == true })
 
-    fun read(): String {
-        val root = root()
+    suspend fun read(): String = describe(step(text("reading"), looks = true))
+
+    private fun describe(root: AccessibilityNodeInfo): String {
         val found = ArrayList<Element>()
         val out = StringBuilder("app: ${root.packageName}\n")
         val factor = scale
@@ -180,11 +268,10 @@ class ScreenService : AccessibilityService() {
         ids.forEachIndexed { done, id ->
             elements.getOrNull(id)?.let { pressed += label(it.node).ifEmpty { "element $id" } }
             try {
-                press(id, null, null, long = false)
+                press(id, null, null, long = false, quick = done > 0)
             } catch (e: ScreenException) {
                 throw ScreenException("Tapped $done of ${ids.size}. ${e.message}")
             }
-            delay(120)
         }
         // Naming what was pressed lets the agent notice a wrong id by itself.
         return "Tapped: ${pressed.joinToString()}\n" + after()
@@ -195,33 +282,52 @@ class ScreenService : AccessibilityService() {
         return after()
     }
 
-    private suspend fun press(id: Int?, x: Int?, y: Int?, long: Boolean) {
-        root()
+    private suspend fun press(id: Int?, x: Int?, y: Int?, long: Boolean, quick: Boolean = false) {
+        val name = id?.let { elements.getOrNull(it) }?.let { label(it.node) }.orEmpty().substringBefore(" | ").take(40)
+        step(if (name.isEmpty()) text("tapping") else text("tapping_name", "name" to name))
         if (id != null) {
             val node = element(id)
+            mark(Rect().also(node::getBoundsInScreen), if (quick) 120 else MARK_MS)
+            // The mark took time: the element must still be the same.
+            element(id)
             val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
             val target = generateSequence(node) { it.parent }.firstOrNull { if (long) it.isLongClickable else it.isClickable }
-            if (target?.performAction(action) != true) {
+            // Android tells other windows about an accessibility click as if it were a touch outside them.
+            ownTouchUntil = Long.MAX_VALUE
+            val pressed = target?.performAction(action) == true
+            ownTouchUntil = SystemClock.uptimeMillis() + 300
+            if (!pressed) {
                 val bounds = Rect().also(node::getBoundsInScreen)
                 gesture(bounds.exactCenterX(), bounds.exactCenterY(), bounds.exactCenterX(), bounds.exactCenterY(), if (long) 700 else 60)
             }
         } else {
             if (x == null || y == null) throw ScreenException("Give an id, or x and y.")
+            mark(around(x / scale, y / scale), MARK_MS)
             gesture(x / scale, y / scale, x / scale, y / scale, if (long) 700 else 60)
         }
+        unmark()
+    }
+
+    private fun around(x: Float, y: Float): Rect {
+        val half = 24 * resources.displayMetrics.density
+        return Rect((x - half).toInt(), (y - half).toInt(), (x + half).toInt(), (y + half).toInt())
     }
 
     suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int): String {
-        root()
+        step(text("scrolling"))
+        mark(around(x1 / scale, y1 / scale), MARK_MS)
+        unmark()
         gesture(x1 / scale, y1 / scale, x2 / scale, y2 / scale, 350)
         return after()
     }
 
     suspend fun type(id: Int?, text: String, submit: Boolean): String {
-        val root = root()
+        val root = step(text("typing"))
         val node = if (id != null) element(id) else root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (node?.isEditable != true) throw ScreenException("Not an input field. Give the id of an editable element.")
         if (node.isPassword) throw ScreenException("This is a password field. Ask the user to fill it in.")
+        mark(Rect().also(node::getBoundsInScreen), MARK_MS)
+        unmark()
         val arguments = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
         if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)) throw ScreenException("The field does not accept text.")
         if (submit && !node.performAction(AccessibilityAction.ACTION_IME_ENTER.id)) {
@@ -232,6 +338,7 @@ class ScreenService : AccessibilityService() {
 
     suspend fun key(name: String): String {
         val action = KEYS[name] ?: throw ScreenException("Unknown key: $name")
+        requireUntouched()
         if (!performGlobalAction(action)) throw ScreenException("The system refused the key.")
         return after()
     }
@@ -239,6 +346,9 @@ class ScreenService : AccessibilityService() {
     suspend fun open(packageName: String): String {
         requireAllowed(packageName)
         val intent = packageManager.getLaunchIntentForPackage(packageName) ?: throw ScreenException("No app $packageName. See app_list.")
+        if (paused.value) step(text("reading"), looks = true)
+        permit(packageName)
+        active()
         startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         delay(1200)
         return after()
@@ -257,6 +367,7 @@ class ScreenService : AccessibilityService() {
         root()
         val path = Path().apply { moveTo(x1, y1); if (x1 != x2 || y1 != y2) lineTo(x2, y2) }
         val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, duration)).build()
+        ownTouchUntil = Long.MAX_VALUE
         val done = suspendCancellableCoroutine { next ->
             val callback = object : GestureResultCallback() {
                 override fun onCompleted(description: GestureDescription?) = next.resume(true)
@@ -264,11 +375,14 @@ class ScreenService : AccessibilityService() {
             }
             if (!dispatchGesture(gesture, callback, null)) next.resume(false)
         }
+        ownTouchUntil = SystemClock.uptimeMillis() + 300
         if (!done) throw ScreenException("The system cancelled the gesture.")
     }
 
     suspend fun screenshot(): ByteArray {
-        if (showsPassword(root())) throw ScreenException("A password field is on screen, so no screenshot was taken. Use screen_read.")
+        if (showsPassword(step(text("reading"), looks = true))) throw ScreenException("A password field is on screen, so no screenshot was taken. Use screen_read.")
+        withContext(Dispatchers.Main) { window.setVisible(false) }
+        delay(80)
         val bitmap = suspendCancellableCoroutine<Bitmap?> { next ->
             takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
                 override fun onSuccess(result: ScreenshotResult) {
@@ -279,7 +393,9 @@ class ScreenService : AccessibilityService() {
 
                 override fun onFailure(code: Int) = next.resume(null)
             })
-        } ?: throw ScreenException("Screenshot refused; the window may be protected, or the last one was under a second ago.")
+        }
+        withContext(Dispatchers.Main) { window.setVisible(true) }
+        bitmap ?: throw ScreenException("Screenshot refused; the window may be protected, or the last one was under a second ago.")
         return withContext(Dispatchers.Default) {
             val factor = scale
             val scaled = Bitmap.createScaledBitmap(bitmap, (bitmap.width * factor).roundToInt(), (bitmap.height * factor).roundToInt(), true)
@@ -290,6 +406,9 @@ class ScreenService : AccessibilityService() {
     companion object {
         private const val LONG_SIDE = 1280f
         private const val MAX_ELEMENTS = 500
+        private const val MARK_MS = 280L
+        private const val PAUSE_MS = 5 * 60_000L
+        private const val QUESTION_MS = 2 * 60_000L
         private val CONTROL = Regex("[\\p{Cc}\\p{Cf}]+")
 
         val KEYS = mapOf(
@@ -307,16 +426,45 @@ class ScreenService : AccessibilityService() {
         private val _control = MutableStateFlow(false)
         val control: StateFlow<Boolean> = _control
 
+        /** The user took the phone back; the agent waits. */
+        private val _paused = MutableStateFlow(false)
+        val paused: StateFlow<Boolean> = _paused
+
         /** Main thread only. */
         fun setControl(on: Boolean) {
             val target = service ?: return
             _control.value = on
-            if (!on) target.showBadge(false)
+            if (on) target.refused.clear() else target.dismiss()
         }
 
-        /** Nobody is being acted for: hides the badge until the next action. Main thread only. */
+        /** Nobody is being acted for: hides the card until the next action. Main thread only. */
         fun rest() {
-            service?.showBadge(false)
+            service?.dismiss()
+        }
+
+        /** Opening this app to look at the work takes the phone back too. Main thread only. */
+        fun onAppOpened() {
+            val current = service ?: return
+            if (current.question != null) return
+            if (!_paused.value && (!current.window.shown || current.waiting)) return current.dismiss()
+            _paused.value = true
+            current.touched = true
+            current.window.hide()
+        }
+
+        /** Goes on after a pause, back in the app the agent was working in. Main thread only. */
+        fun resume() {
+            _paused.value = false
+            returnToTarget()
+        }
+
+        /** The agent needs an answer in this app while another one is in front. Main thread only. */
+        fun askToReturn() {
+            val current = service?.takeIf { _control.value } ?: return
+            current.waiting = true
+            current.window.show(current.text("waiting"), current.text("waiting_why"), PlanetState.Wait, listOf(ControlWindow.Action(current.text("view"), primary = true) {
+                current.startActivity(Intent(current, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }))
         }
 
         /** Approving brings this app to the front, where the agent can do nothing; this goes back to its work. */
@@ -327,8 +475,8 @@ class ScreenService : AccessibilityService() {
         }
 
         fun active(): ScreenService {
-            val current = service ?: throw ScreenException("Screen access is off. Ask the user to enable it in the omp app's screen tab (화면).")
-            if (!_control.value) throw ScreenException("The user has not switched screen control on. Ask them to do it in the omp app's screen tab (화면).")
+            val current = service ?: throw ScreenException("Screen access is off. Ask the user to enable it in the omp app's settings, under 화면 조작.")
+            if (!_control.value) throw ScreenException("The user has not switched screen control on. Ask them to do it in the omp app's settings, under 화면 조작.")
             return current
         }
     }

@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import sh.omp.app.acp.describeCall
+import sh.omp.app.env.Environment
 import sh.omp.app.screen.BlockedApps
 
 class SafetyTest {
@@ -31,5 +32,14 @@ class SafetyTest {
             assertTrue(app, app in BlockedApps)
         }
         for (app in listOf("com.google.android.calculator", "com.brave.browser", "com.android.settings.intelligence")) assertFalse(app, app in BlockedApps)
+    }
+
+    @Test
+    fun onlyAllowingEverythingSkipsQuestions() {
+        val auto = Environment.policy(Settings.Approval.Auto)
+        assertTrue("    bash: allow\n" in auto && "- match: \"rm *\"\n      approval: prompt" in auto && "mcp__phone_url_open: prompt" in auto)
+        val ask = Environment.policy(Settings.Approval.Ask)
+        assertFalse("allow" in ask)
+        for (policy in listOf(auto, ask, Environment.policy(Settings.Approval.All))) assertTrue("commands: false" in policy)
     }
 }

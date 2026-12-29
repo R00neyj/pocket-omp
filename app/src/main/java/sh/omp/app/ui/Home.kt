@@ -12,15 +12,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import sh.omp.app.screen.ScreenService
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,19 +35,16 @@ import sh.omp.app.acp.PermissionPrompt
 import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
 
-private val TABS = listOf("파일", "화면", "환경")
-
-private enum class Page { Hub, Task, Tools }
+private enum class Page { Hub, Task, Files, Settings }
 
 @Composable
 fun Home(app: App) {
     val installed by app.environment.installed.collectAsState()
     val agent = app.agent
     var page by rememberSaveable { mutableStateOf(Page.Hub) }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
     // Survives rotation but not a new process: the launch animation belongs to a cold start.
     var launching by remember { mutableStateOf(!launched) }
-    BackHandler(page != Page.Hub) { page = Page.Hub }
+    BackHandler(page != Page.Hub) { page = if (page == Page.Files) Page.Task else Page.Hub }
 
     if (!remember(installed) { app.environment.ready }) {
         Surface(Modifier.fillMaxSize(), color = Palette.background) { Box(Modifier.systemBarsPadding().imePadding()) { SetupScreen(app) } }
@@ -58,31 +53,26 @@ fun Home(app: App) {
     Box {
         when (page) {
             Page.Hub -> Hub(
-                hubState(agent) { page = Page.Task }, onSettings = { page = Page.Tools },
+                hubState(agent) { page = Page.Task }, onSettings = { page = Page.Settings },
                 onRetry = { agent.restart() }, onSend = { agent.begin(it); page = Page.Task },
             )
             Page.Task -> {
                 val task = agent.current
+                val paused by ScreenService.paused.collectAsState()
                 key(task) {
                     TaskScreen(
-                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft),
-                        TaskActions({ page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, agent::setOption) { tab = 0; page = Page.Tools },
+                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }),
+                        TaskActions({ page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, agent::setOption) { page = Page.Files },
                     )
                 }
             }
-            Page.Tools -> Framed("설정", { page = Page.Hub }) {
-                PrimaryTabRow(tab, containerColor = Palette.background) {
-                    TABS.forEachIndexed { i, name -> Tab(tab == i, { tab = i }, text = { Text(name, style = Type.captionStrong) }, unselectedContentColor = Palette.muted) }
-                }
-                when (tab) {
-                    0 -> Files(agent.project) { path ->
-                        agent.current?.run { draft = (draft.trimEnd() + " @" + path.path + " ").trimStart() }
-                        page = Page.Task
-                    }
-                    1 -> ScreenTab()
-                    else -> EnvironmentTab(app)
+            Page.Files -> Framed(t("files.title"), { page = Page.Task }) {
+                Files(agent.project) { path ->
+                    agent.current?.run { draft = (draft.trimEnd() + " @" + path.path + " ").trimStart() }
+                    page = Page.Task
                 }
             }
+            Page.Settings -> SettingsScreen(app) { page = Page.Hub }
         }
         if (launching) LaunchOverlay(heroPlanet, LAUNCH_FROM, colors.isLight, onContent = {}, onDone = { launching = false; launched = true })
     }
@@ -93,7 +83,7 @@ private var launched = false
 private const val LAUNCH_FROM = 0.56f
 
 @Composable
-private fun Framed(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
+internal fun Framed(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
     Surface(Modifier.fillMaxSize(), color = Palette.background) {
         Column(Modifier.systemBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = space4), verticalAlignment = Alignment.CenterVertically) {
@@ -122,7 +112,7 @@ private fun hubState(agent: AgentController, onOpen: () -> Unit): HubState {
     }
     val running = agent.working.map { task ->
         val plan = task.transcript.plan
-        HubState.Running(task.id, task.transcript.title ?: untitled, task.activity, task.startedAt, plan.count { it.status == "completed" }, plan.size, open(task))
+        HubState.Running(task.id, task.transcript.title ?: untitled, task.activity?.let(language::toolName), task.startedAt, plan.count { it.status == "completed" }, plan.size, open(task))
     }
     val done = agent.sessions.filterNot { agent.isRunning(it.id) || agent.isWaiting(it.id) }.map { session ->
         val changed = agent.task(session.id)?.takeIf { it.transcript.entries.isNotEmpty() }?.changedFiles

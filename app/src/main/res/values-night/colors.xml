@@ -3,6 +3,9 @@
     <color name="logo_start">#F84FCC</color>
     <color name="logo_middle">#9362F4</color>
     <color name="logo_end">#00DBE4</color>
-    <color name="badge">#26262C</color>
-    <color name="badge_text">#F4F4F6</color>
+    <color name="control_card">#18181C</color>
+    <color name="control_raise">#26262C</color>
+    <color name="control_ink">#F4F4F6</color>
+    <color name="control_ink2">#C6C6CC</color>
+    <color name="control_mark">#FF62CF</color>
 </resources>

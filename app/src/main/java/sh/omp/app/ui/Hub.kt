@@ -171,7 +171,7 @@ private fun Ask(item: HubState.Waiting, modifier: Modifier) = Card(modifier.fill
 
 @Composable
 private fun TaskRow(title: String, time: String, onOpen: () -> Unit, below: @Composable () -> Unit) = Column(
-    Modifier.fillMaxWidth().pressable(onOpen, shape = RoundedCornerShape(12.dp), role = Role.Button)
+    Modifier.fillMaxWidth().pressable(onOpen, shape = RowShape, role = Role.Button)
         .heightIn(min = 48.dp).padding(horizontal = space12, vertical = space8)
         .semantics(mergeDescendants = true) {},
     Arrangement.Center,

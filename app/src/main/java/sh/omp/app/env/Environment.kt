@@ -1,5 +1,6 @@
 package sh.omp.app.env
 
+import sh.omp.app.Settings
 import android.content.Context
 import android.system.Os
 import kotlinx.coroutines.Dispatchers
@@ -86,9 +87,9 @@ class Environment(context: Context) {
     }
 
     /** What omp must ask about. Rewritten at every start, because the agent can edit any file of this app. */
-    fun writePolicy(): File = File(files, "policy.yml").apply {
+    fun writePolicy(approval: Settings.Approval): File = File(files, "policy.yml").apply {
         parentFile!!.mkdirs()
-        writeText(POLICY)
+        writeText(policy(approval))
     }
 
     suspend fun search(query: String): List<DebPackage> = lock.withLock { loadIndex(refresh = false) }.search(query)
@@ -244,8 +245,27 @@ class Environment(context: Context) {
          * Subagents run without asking, so starting one asks. The phone tools listed reach the network or run install scripts.
          * With `commands` on, omp calls the phone tools from inside bash, and every tap would ask as a command.
          */
-        private const val POLICY = "tools:\n  commands: false\n  approval:\n    eval: prompt\n    task: prompt\n" +
-            "    mcp__phone_url_open: prompt\n    mcp__phone_package_install: prompt\n"
+        /** Commands that delete, publish or reach another computer. omp checks each part of a chained command. */
+        private val HARD_TO_UNDO = listOf(
+            "rm *", "rmdir *", "shred *", "find * -delete*", "git push*", "git reset --hard*", "git clean*", "git checkout -- *", "git restore *",
+            "git branch -D*", "git stash drop*", "git stash clear*", "npm publish*", "npx * deploy*", "npm run deploy*", "gh pr merge*",
+            "gh repo delete*", "gh release *", "gh api *", "ssh *", "scp *", "rsync *", "sudo *", "su *", "crontab *",
+        )
+
+        /** Laid over the user's omp settings. `url_open` can carry data away in its address, so only [Settings.Approval.All] skips it. */
+        internal fun policy(approval: Settings.Approval): String = buildString {
+            append("tools:\n  commands: false\n")
+            if (approval == Settings.Approval.All) return@buildString
+            val usual = if (approval == Settings.Approval.Auto) "allow" else "prompt"
+            append("  approval:\n")
+            for (tool in listOf("bash", "eval", "task", "mcp__phone_package_install")) append("    $tool: $usual\n")
+            append("    mcp__phone_url_open: prompt\n")
+            if (approval == Settings.Approval.Auto) {
+                append("bash:\n  patterns:\n")
+                for (command in HARD_TO_UNDO) append("    - match: \"$command\"\n      approval: prompt\n")
+            }
+        }
+
         private const val TERMUX = "https://packages.termux.dev/apt/termux-main/"
         private const val OMP = "https://github.com/jamesandrs/omp-termux/releases/latest/download/"
         private val REPOSITORIES = listOf(

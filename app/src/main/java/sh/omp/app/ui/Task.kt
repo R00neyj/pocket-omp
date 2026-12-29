@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -120,6 +121,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import sh.omp.app.acp.Attachment
+import sh.omp.app.acp.Choice
 import sh.omp.app.acp.Command
 import sh.omp.app.acp.ConfigOption
 import sh.omp.app.acp.Diff
@@ -129,6 +131,8 @@ import sh.omp.app.acp.PermissionPrompt
 import sh.omp.app.acp.Prompt
 import sh.omp.app.acp.Transcript
 import sh.omp.app.acp.Usage
+import sh.omp.app.i18n.Language
+import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
 
 
@@ -158,6 +162,8 @@ class TaskView(
     val prompts: List<Prompt<*>>,
     /** Null while the conversation is being made. */
     val draft: String?,
+    /** Screen control waits because the user opened this app; calling this goes on. */
+    val resume: (() -> Unit)? = null,
 )
 
 class TaskActions(
@@ -175,6 +181,7 @@ fun TaskScreen(view: TaskView, actions: TaskActions) {
     Box(Modifier.fillMaxSize().background(colors.pane)) {
         Column(Modifier.systemBarsPadding().imePadding()) {
             Top(view.transcript.title, actions)
+            if (view.running && view.resume != null) Banner(t("screen_control.paused_here"), t("screen_control.resume"), view.resume)
             Talk(view, Modifier.weight(1f))
             if (view.running) Live(view)
             if (view.draft != null) Composer(view, view.draft, actions, typing)
@@ -315,7 +322,7 @@ private fun Step(tool: Entry.Tool, wide: Boolean) {
         ) {
             Icon(icon(tool.kind), null, Modifier.size(22.dp), tint = colors.ink3)
             Text(
-                (tool.intent ?: tool.title).ifBlank { tool.kind }, Modifier.weight(1f), style = Type.body, color = colors.ink,
+                LocalLanguage.current.toolName(tool), Modifier.weight(1f), style = Type.body, color = colors.ink,
                 maxLines = if (open) 4 else 1, overflow = TextOverflow.Ellipsis,
             )
             if (tool.status == "failed") Text(t("conversation.failed"), style = Type.caption, color = colors.red)
@@ -333,7 +340,7 @@ private fun Step(tool: Entry.Tool, wide: Boolean) {
         if (open) SelectionContainer {
             Column(Modifier.padding(start = space12, end = space12, bottom = space8), Arrangement.spacedBy(space8)) {
                 // The agent's own words above hide what it really ran.
-                if (tool.intent != null && tool.title.isNotBlank()) Text(tool.title, style = Type.code, color = colors.ink2)
+                if (tool.intent != null && tool.title.isNotBlank() && !tool.title.startsWith(PHONE_TOOL)) Text(tool.title, style = Type.code, color = colors.ink2)
                 tool.diffs.forEach { DiffView(it) }
                 if (tool.output.isNotEmpty()) Code(tool.output, Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()))
                 else if (tool.diffs.isEmpty() && !tool.running) Text(t("conversation.no_output"), style = Type.caption, color = colors.ink3)
@@ -374,7 +381,7 @@ private fun Live(view: TaskView) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             MiniPlanet(if (view.prompts.isEmpty()) PlanetState.Run else PlanetState.Wait, colors.isLight)
             Text(
-                tools.singleOrNull()?.let { it.intent ?: it.title.lineSequence().first() } ?: t("hub.activity.thinking").takeIf { tools.isEmpty() } ?: t("conversation.steps_now", "count" to tools.size),
+                tools.singleOrNull()?.let(LocalLanguage.current::toolName) ?: t("hub.activity.thinking").takeIf { tools.isEmpty() } ?: t("conversation.steps_now", "count" to tools.size),
                 Modifier.weight(1f).padding(horizontal = space8), style = Type.caption, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             val todos = if (plan.isEmpty()) "" else " · " + t("conversation.todos", "done" to plan.count { it.status == "completed" }, "total" to plan.size)
@@ -385,7 +392,7 @@ private fun Live(view: TaskView) {
             shown.forEachIndexed { i, tool ->
                 val rest = tools.size - shown.size
                 Branch(
-                    if (i == shown.lastIndex && rest > 0) t("conversation.more_agents", "count" to rest + 1) else tool.intent ?: tool.title.lineSequence().first(),
+                    if (i == shown.lastIndex && rest > 0) t("conversation.more_agents", "count" to rest + 1) else LocalLanguage.current.toolName(tool),
                     agent = tool.title.startsWith("task", ignoreCase = true) && !(i == shown.lastIndex && rest > 0), last = i == shown.lastIndex,
                 )
             }
@@ -511,31 +518,48 @@ private fun Commands(commands: List<Command>, typed: String, onPick: (String) ->
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OptionSheet(options: List<ConfigOption>, onDismiss: () -> Unit, onPick: (ConfigOption, String) -> Unit) {
     var id by remember { mutableStateOf<String?>(null) }
     var query by remember(id) { mutableStateOf("") }
-    ModalBottomSheet(
-        onDismiss, containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-    ) {
-        val option = options.firstOrNull { it.id == id }
-        Text(option?.name ?: t("conversation.settings"), Modifier.padding(horizontal = 20.dp).semantics { heading() }, style = Type.heading, color = colors.ink)
-        LazyColumn(Modifier.padding(horizontal = space8, vertical = space8)) {
-            if (option == null) items(options, key = { it.id }) {
-                Choose(it.name, null, if (it.category == "thought_level") effort(it.current, it.currentName) else it.currentName, false) { id = it.id }
-            } else {
-                if (option.choices.size > 10) item { CompositionLocalProvider(LocalOnCard provides true) { SearchField(query, { query = it }, t("conversation.search"), Modifier.padding(horizontal = space8, vertical = space8)) } }
-                items(option.choices.filter { query.isBlank() || it.name.contains(query.trim(), true) || it.value.contains(query.trim(), true) }, key = { it.value }) {
-                    Choose(if (option.category == "thought_level") effort(it.value, it.name) else it.name, it.description, null, it.value == option.current) { onPick(option, it.value); onDismiss() }
-                }
+    val option = options.firstOrNull { it.id == id }
+    PickSheet(option?.name ?: t("conversation.settings"), onDismiss) {
+        if (option == null) items(options, key = { it.id }) {
+            Choose(it.name, null, if (it.category == "thought_level") effort(it.current, it.currentName) else it.currentName, false) { id = it.id }
+        } else {
+            if (option.choices.size > SEARCH_FROM) searchRow(query) { query = it }
+            items(option.choices.matching(query), key = { it.value }) {
+                Choose(if (option.category == "thought_level") effort(it.value, it.name) else it.name, it.description, null, it.value == option.current) { onPick(option, it.value); onDismiss() }
             }
         }
     }
 }
 
+/** A list to choose from, in a sheet. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Choose(name: String, detail: String?, value: String?, picked: Boolean, onClick: () -> Unit) = Row(
+internal fun PickSheet(title: String, onDismiss: () -> Unit, rows: LazyListScope.() -> Unit) = ModalBottomSheet(
+    onDismiss, containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+) {
+    Text(title, Modifier.padding(horizontal = 20.dp).semantics { heading() }, style = Type.heading, color = colors.ink)
+    LazyColumn(Modifier.padding(horizontal = space8, vertical = space8), content = rows)
+}
+
+internal const val SEARCH_FROM = 10
+
+internal fun LazyListScope.searchRow(query: String, onQuery: (String) -> Unit) = item {
+    CompositionLocalProvider(LocalOnCard provides true) {
+        SearchField(query, onQuery, t("conversation.search"), Modifier.padding(horizontal = space8, vertical = space8))
+    }
+}
+
+internal fun List<Choice>.matching(query: String): List<Choice> {
+    val typed = query.trim()
+    return if (typed.isEmpty()) this else filter { it.name.contains(typed, true) || it.value.contains(typed, true) }
+}
+
+@Composable
+internal fun Choose(name: String, detail: String?, value: String?, picked: Boolean, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().pressable(onClick, shape = RoundedCornerShape(12.dp), role = Role.Button).heightIn(min = 48.dp).padding(horizontal = space12, vertical = space8),
     Arrangement.spacedBy(space12), Alignment.CenterVertically,
 ) {
@@ -629,3 +653,14 @@ private suspend fun readImage(context: Context, uri: Uri): Attachment = withCont
     }
     Attachment("image/jpeg", ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray())
 }
+
+private const val PHONE_TOOL = "mcp__phone_"
+
+/** What a step does, in the user's words: the agent's own, else ours for this phone's tools, else the tool's title. */
+internal fun Language.toolName(tool: Entry.Tool): String = tool.intent?.ifBlank { null }
+    ?: PHONE_TOOLS[tool.title.removePrefix(PHONE_TOOL)]?.let { text(it) }
+    ?: tool.title.lineSequence().first().ifBlank { tool.kind }
+
+private val PHONE_TOOLS = listOf(
+    "screen_read", "screen_shot", "screen_tap", "screen_swipe", "screen_type", "screen_key", "app_list", "app_open", "url_open", "package_install", "package_search",
+).associateWith { "tool.$it" }

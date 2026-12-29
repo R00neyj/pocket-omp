@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
@@ -18,6 +17,7 @@ import sh.omp.app.acp.bool
 import sh.omp.app.acp.int
 import sh.omp.app.acp.string
 import sh.omp.app.env.Environment
+import sh.omp.app.screen.ScreenException
 import sh.omp.app.screen.ScreenService
 
 /** What the agent can do on this phone beyond its own shell and file tools. */
@@ -32,7 +32,7 @@ class DeviceTools(private val context: Context, private val environment: Environ
         tool("screen_shot", "Take a screenshot of the phone. Pixels of the image are the coordinates screen_tap and screen_swipe take.") {
             ToolResult("Screenshot", jpeg = ScreenService.active().screenshot())
         },
-        tool("screen_tap", "Tap an element by its id from the latest screen_read, or a point. Returns the screen afterwards.", {
+        tool("screen_tap", "Tap an element by its id from the latest screen_read, or a point. Returns the screen afterwards. Send one screen call at a time, never in parallel.", {
             field("id", "integer", "Element id from screen_read")
             putJsonObject("ids") {
                 put("type", "array")
@@ -111,7 +111,15 @@ class DeviceTools(private val context: Context, private val environment: Environ
         put("type", "object")
         putJsonObject("properties", properties)
         putJsonArray("required") { required.forEach { add(it) } }
-    }, if (name.startsWith("screen_") || name == "app_open") { arguments -> screen.withLock { call(arguments) } } else call)
+    }, if (name.startsWith("screen_") || name == "app_open") { arguments ->
+        // Calls sent together arrive in any order, so only the first runs; the rest would press the wrong things.
+        if (!screen.tryLock()) throw ScreenException("Not done: another screen call is still running. Send screen calls one at a time and wait for each result, or give screen_tap several ids.")
+        try {
+            call(arguments)
+        } finally {
+            screen.unlock()
+        }
+    } else call)
 
     private fun JsonObjectBuilder.field(name: String, type: String, description: String) = putJsonObject(name) {
         put("type", type)

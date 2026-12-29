@@ -91,8 +91,7 @@ class AgentTask(val id: String, val cwd: String) {
 
     /** The steps since the user's last message. */
     private val turn get() = transcript.entries.let { all -> all.subList(all.indexOfLast { it is Entry.User } + 1, all.size) }
-    val activity: String? get() = transcript.entries.asReversed().asSequence().filterIsInstance<Entry.Tool>()
-        .firstOrNull { it.running }?.let { it.intent ?: it.title.lineSequence().first() }
+    val activity: Entry.Tool? get() = transcript.entries.asReversed().asSequence().filterIsInstance<Entry.Tool>().firstOrNull { it.running }
     val changedFiles: Int get() = turn.filterIsInstance<Entry.Tool>().flatMap { it.diffs }.distinctBy { it.path }.size
     internal val usesScreen get() = turn.any { it is Entry.Tool && ("screen_" in it.title || "app_open" in it.title) }
 
@@ -163,6 +162,14 @@ class AgentController(
         scope.launch { connect(resume = open) }
     }
 
+    /** Applies changed settings without cutting off work: at once when idle, else when the last task ends. */
+    fun reload() {
+        stale = busy
+        if (!busy) restart()
+    }
+
+    private var stale = false
+
     fun stop() {
         val old = connection ?: return
         connection = null
@@ -222,7 +229,9 @@ class AgentController(
     }
 
     private fun launchProcess(): Connection {
-        val command = listOf(environment.binary(engine.binary).path) + engine.arguments + listOf("--config", environment.writePolicy().path)
+        val approval = settings.approval.value
+        val command = listOf(environment.binary(engine.binary).path) + engine.arguments +
+            listOf("--approval-mode", if (approval == Settings.Approval.All) "yolo" else "write", "--config", environment.writePolicy(approval).path)
         val process = environment.process(command, project, settings.variables.value).start()
         val stderr = ArrayDeque<String>()
         Thread({
@@ -411,6 +420,7 @@ class AgentController(
         target.running = value
         if (value) target.startedAt = System.currentTimeMillis()
         if (!busy) ScreenService.rest()
+        if (!busy && stale && connection != null) scope.launch { if (stale && !busy) reload() }
         if (connection != null) KeepAliveService.update(context, busy)
     }
 
@@ -515,6 +525,7 @@ class AgentController(
         if (asking.prompts.isEmpty()) asking.waitingSince = System.currentTimeMillis()
         asking.prompts += prompt
         if (!visible) KeepAliveService.alert(context, "확인이 필요합니다", summary.take(120))
+        if (!visible && asking.usesScreen) ScreenService.askToReturn()
         try {
             prompt.answer.await()
         } finally {

@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
@@ -61,8 +62,12 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -92,6 +97,8 @@ private data class PressIndication(val shape: Shape) : IndicationNodeFactory {
 private class PressNode(private val source: InteractionSource, private val shape: Shape) :
     Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
     private val cover = Animatable(0f)
+    private var goal = 0f
+    private var fade: Job? = null
     private var presses = 0
     private var hovered = false
     private var focused = false
@@ -109,10 +116,14 @@ private class PressNode(private val source: InteractionSource, private val shape
                 }
                 invalidateDraw()
                 val target = if (presses > 0) 0.12f else if (hovered) 0.06f else 0f
-                if (target != cover.targetValue) {
-                    // A press shows at once; everything else fades over "quick" (motion.md).
-                    launch {
-                        if (presses > 0) cover.snapTo(target) else cover.animateTo(target, tween(100, easing = LinearEasing))
+                if (target != goal) {
+                    goal = target
+                    val pressed = presses > 0
+                    // Started in place and one at a time: a quick tap's press and release must not overtake each other.
+                    fade?.cancel()
+                    fade = launch(start = CoroutineStart.UNDISPATCHED) {
+                        // A press shows at once; everything else fades over "quick" (motion.md).
+                        if (pressed) cover.snapTo(target) else cover.animateTo(target, tween(100, easing = LinearEasing))
                         invalidateDraw()
                     }
                 }
@@ -149,6 +160,13 @@ private class PressNode(private val source: InteractionSource, private val shape
 }
 
 enum class ButtonKind { Primary, Quiet, Text, Stop }
+
+/** For rows inside a card: the pressed look reaches 8dp past the text on both sides. */
+val RowShape = object : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = with(density) {
+        Outline.Rounded(RoundRect(-space8.toPx(), 0f, size.width + space8.toPx(), size.height, CornerRadius(12.dp.toPx())))
+    }
+}
 
 private val ButtonShape = RoundedCornerShape(12.dp)
 

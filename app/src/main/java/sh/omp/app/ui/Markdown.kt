@@ -2,6 +2,7 @@ package sh.omp.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +15,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -23,7 +30,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 
 sealed interface Block {
@@ -31,8 +40,12 @@ sealed interface Block {
     data class Header(val level: Int, val text: String) : Block
     data class Item(val marker: String, val indent: Int, val text: String) : Block
 
-    /** Code, and tables, which keep their columns only in a fixed-width font. */
     data class Code(val text: String) : Block
+
+    /** [header] and every row have exactly as many cells as [aligns]. */
+    data class Table(val header: List<String>, val aligns: List<Align>, val rows: List<List<String>>) : Block
+
+    enum class Align { Start, Center, End }
 }
 
 private val HEADER = Regex("^(#{1,6})\\s+(.*)")
@@ -40,6 +53,72 @@ private val ITEM = Regex("^(\\s*)([-*+]|\\d+[.)])\\s+(.*)")
 // Not CommonMark on purpose: bold and italics must render with a Korean particle attached (**"결제"**를), and
 // `\w` would count Hangul on Android, so italics only refuse ASCII word characters as neighbours.
 private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)|(?<![A-Za-z0-9_*])\\*([^*\\s][^*]*)\\*(?![A-Za-z0-9_])")
+
+private val DELIMITER = Regex(":?-+:?")
+
+/** The cells of a table line, or null when it has no separating pipe. Pipes escaped or inside code do not separate. */
+private fun cells(line: String): List<String>? {
+    if ('|' !in line) return null
+    val text = line.trim()
+    val cells = ArrayList<String>()
+    val cell = StringBuilder()
+    var separated = -1
+    var i = 0
+    while (i < text.length) {
+        val c = text[i]
+        if (c == '\\' && i + 1 < text.length && text[i + 1] == '|') {
+            cell.append('|')
+            i += 2
+        } else if (c == '`') {
+            var open = i
+            while (open < text.length && text[open] == '`') open++
+            val ticks = text.substring(i, open)
+            var close = text.indexOf(ticks, open)
+            // Only a run of the same length closes the code.
+            while (close >= 0 && close + ticks.length < text.length && text[close + ticks.length] == '`') {
+                var after = close
+                while (after < text.length && text[after] == '`') after++
+                close = text.indexOf(ticks, after)
+            }
+            if (close < 0) {
+                cell.append(ticks)
+                i = open
+            } else {
+                cell.append(text.substring(i, close + ticks.length).replace("\\|", "|"))
+                i = close + ticks.length
+            }
+        } else {
+            if (c == '|') {
+                cells += cell.toString().trim()
+                cell.setLength(0)
+                separated = i
+            } else {
+                cell.append(c)
+            }
+            i++
+        }
+    }
+    if (separated < 0) return null
+    if (separated != text.lastIndex) cells += cell.toString().trim()
+    if (text[0] == '|') cells.removeAt(0)
+    return cells
+}
+
+/** The alignments of a delimiter row, or null when [line] is not one. */
+private fun alignments(line: String): List<Block.Align>? {
+    if ('-' !in line) return null
+    val cells = cells(line) ?: return null
+    if (cells.isEmpty() || !cells.all { DELIMITER.matches(it) }) return null
+    return cells.map {
+        when {
+            !it.endsWith(':') -> Block.Align.Start
+            it.startsWith(':') -> Block.Align.Center
+            else -> Block.Align.End
+        }
+    }
+}
+
+private fun startsBlock(line: String) = line.trimStart().startsWith("```") || HEADER.containsMatchIn(line) || ITEM.containsMatchIn(line)
 
 fun parseMarkdown(source: String): List<Block> {
     val blocks = ArrayList<Block>()
@@ -64,12 +143,22 @@ fun parseMarkdown(source: String): List<Block> {
             blocks += Block.Code(code.joinToString("\n"))
             continue
         }
-        if (trimmed.startsWith("|")) {
-            flush()
-            val rows = arrayListOf(trimmed)
-            while (i < lines.size && lines[i].trimStart().startsWith("|")) rows += lines[i++].trimStart()
-            blocks += Block.Code(rows.joinToString("\n"))
-            continue
+        // A header is a table only once its delimiter row is here; until then, while streaming, it is plain text.
+        if (i < lines.size && '|' in line && !startsBlock(line)) {
+            val aligns = alignments(lines[i])
+            val head = if (aligns == null) null else cells(line)
+            if (aligns != null && head != null && head.size == aligns.size) {
+                flush()
+                i++
+                val rows = ArrayList<List<String>>()
+                while (i < lines.size && !startsBlock(lines[i])) {
+                    val row = cells(lines[i]) ?: break
+                    i++
+                    rows += List(aligns.size) { row.getOrElse(it) { "" } }
+                }
+                blocks += Block.Table(head, aligns, rows)
+                continue
+            }
         }
         val header = HEADER.find(line)
         val item = ITEM.find(line)
@@ -94,7 +183,7 @@ fun parseMarkdown(source: String): List<Block> {
 private const val FADE_STEPS = 4
 
 /** The last [fresh] characters are fainter the newer they are. */
-private fun inline(text: String, colors: Colors, fresh: Int = 0): AnnotatedString = buildAnnotatedString {
+private fun inline(text: String, colors: Colors, fresh: Int = 0, ink: Color = colors.ink): AnnotatedString = buildAnnotatedString {
     var at = 0
     for (match in INLINE.findAll(text)) {
         append(text, at, match.range.first)
@@ -113,7 +202,7 @@ private fun inline(text: String, colors: Colors, fresh: Int = 0): AnnotatedStrin
     for (step in 0 until FADE_STEPS) {
         val from = end - fading + fading * step / FADE_STEPS
         val to = end - fading + fading * (step + 1) / FADE_STEPS
-        if (from < to) addStyle(SpanStyle(color = colors.ink.copy(alpha = 1f - (step + 1f) / (FADE_STEPS + 1))), from, to)
+        if (from < to) addStyle(SpanStyle(color = ink.copy(alpha = 1f - (step + 1f) / (FADE_STEPS + 1))), from, to)
     }
 }
 
@@ -141,6 +230,101 @@ fun Markdown(source: String, modifier: Modifier = Modifier, fresh: Int = 0) {
                     Text(remember(block, colors, fading) { inline(block.text, colors, fading) }, style = Type.body)
                 }
                 is Block.Code -> Code(block.text, spaced, color = colors.card)
+                is Block.Table -> Table(block, spaced, fading)
+            }
+        }
+    }
+}
+
+private val TableColumnMax = 220.dp
+
+/**
+ * Columns take their natural width up to [TableColumnMax] and share any room left over; a wider table scrolls.
+ * The children are one face per row, for its divider and spoken text, and then the cells row by row.
+ */
+@Composable
+private fun Table(table: Block.Table, modifier: Modifier, fresh: Int) {
+    val colors = colors
+    val columns = table.aligns.size
+    val rows = table.rows.size + 1
+    val cells = remember(table, colors, fresh) {
+        val source = ArrayList<String>(rows * columns)
+        source.addAll(table.header)
+        table.rows.forEach { source.addAll(it) }
+        // The newest text is at the end, so the fade is spent from the last cell backwards.
+        var left = fresh
+        val out = arrayOfNulls<AnnotatedString>(source.size)
+        for (i in source.indices.reversed()) {
+            val text = inline(source[i], colors, left, if (i < columns) colors.ink2 else colors.ink)
+            left = maxOf(0, left - text.length)
+            out[i] = text
+        }
+        out.map { it!! }
+    }
+    Layout(
+        content = {
+            repeat(rows) { row ->
+                val spoken = (0 until columns).joinToString(", ") {
+                    if (row == 0) cells[it].text else "${cells[it].text}: ${cells[row * columns + it].text}"
+                }
+                Spacer(
+                    Modifier.semantics(mergeDescendants = true) { contentDescription = spoken }
+                        .drawBehind { if (row > 0) drawRect(colors.line, size = Size(size.width, 1.dp.toPx())) },
+                )
+            }
+            cells.forEachIndexed { i, text ->
+                val column = i % columns
+                // The row already speaks the text; a link stays reachable on its own.
+                val semantics = if (text.hasLinkAnnotations(0, text.length)) Modifier else Modifier.clearAndSetSemantics {}
+                Text(
+                    text,
+                    semantics.padding(
+                        start = if (column == 0) 0.dp else space8,
+                        end = if (column == columns - 1) 0.dp else space8,
+                        top = space8,
+                        bottom = space8,
+                    ),
+                    color = if (i < columns) colors.ink2 else colors.ink,
+                    textAlign = when (table.aligns[column]) {
+                        Block.Align.Start -> TextAlign.Start
+                        Block.Align.Center -> TextAlign.Center
+                        Block.Align.End -> TextAlign.End
+                    },
+                    style = if (i < columns) Type.captionStrong else Type.body,
+                )
+            }
+        },
+        // The scroll keeps the minimum width, which tells the layout how much room there is to fill.
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    ) { measurables, constraints ->
+        val cap = TableColumnMax.roundToPx()
+        val widths = IntArray(columns)
+        for (i in cells.indices) {
+            val column = i % columns
+            widths[column] = maxOf(widths[column], minOf(cap, measurables[rows + i].maxIntrinsicWidth(Constraints.Infinity)))
+        }
+        var width = widths.sum()
+        val spare = constraints.minWidth - width
+        if (spare > 0) {
+            for (column in 0 until columns) widths[column] += spare / columns + if (column < spare % columns) 1 else 0
+            width = constraints.minWidth
+        }
+        val heights = IntArray(rows)
+        val placed = Array(cells.size) { i ->
+            measurables[rows + i].measure(Constraints.fixedWidth(widths[i % columns]))
+                .also { heights[i / columns] = maxOf(heights[i / columns], it.height) }
+        }
+        val faces = Array(rows) { measurables[it].measure(Constraints.fixed(width, heights[it])) }
+        layout(width, heights.sum()) {
+            var y = 0
+            for (row in 0 until rows) {
+                faces[row].placeRelative(0, y)
+                var x = 0
+                for (column in 0 until columns) {
+                    placed[row * columns + column].placeRelative(x, y)
+                    x += widths[column]
+                }
+                y += heights[row]
             }
         }
     }

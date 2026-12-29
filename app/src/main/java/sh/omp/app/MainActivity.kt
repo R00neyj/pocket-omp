@@ -23,7 +23,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         app.agent.visible = true
-        ScreenService.rest()
+        ScreenService.onAppOpened()
         app.agent.start()
     }
 

@@ -41,6 +41,7 @@ class SampleActivity : ComponentActivity() {
                     when {
                         sample == "parts" -> PartsSample()
                         sample.startsWith("task") -> TaskSample(sample)
+                        sample.startsWith("settings") -> SettingsSample(sample)
                         else -> Hub(remember { hub(sample) }, {}, {}, {})
                     }
                 } }

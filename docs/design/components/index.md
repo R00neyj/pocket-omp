@@ -18,7 +18,7 @@
 | 할 일 칸, 도구 한 줄, 하위 작업 가지 | [progress](progress.md) | `Hub.kt`, `Task.kt` | 허브, 대화 |
 | 행성 | [planet](planet.md) | `Planet.kt` | 허브, 대화, 화면 조작 |
 | 답변 글, 코드, 바뀐 코드 | [typography](../foundations/typography.md) | `Markdown.kt`, `Task.kt` | 대화, 파일 |
-| 표 | [typography](../foundations/typography.md) | 코드 글꼴로만 | 대화 |
+| 표 | [typography](../foundations/typography.md#표) | `Markdown.kt` | 대화, 파일 |
 | 붙인 파일과 이미지 | [input](input.md) | 개수만 | 대화 |
 | 화면 조작 창 | [screen-control](../screens/screen-control.md) | 옛 배지 | 다른 앱 위 |
 | 시간과 요일 고르기 | 정하지 않음 | 아직 | 예약(omp와 대화) |

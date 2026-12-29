@@ -4,6 +4,9 @@
     <color name="logo_start">#CD1AA5</color>
     <color name="logo_middle">#5B45E0</color>
     <color name="logo_end">#006D76</color>
-    <color name="badge">#FFFFFF</color>
-    <color name="badge_text">#101116</color>
+    <color name="control_card">#FFFFFF</color>
+    <color name="control_raise">#E4E6EB</color>
+    <color name="control_ink">#101116</color>
+    <color name="control_ink2">#43454E</color>
+    <color name="control_mark">#CD1AA5</color>
 </resources>

@@ -16,6 +16,26 @@ class Settings(context: Context) {
         get() = store.getString("project", null)
         set(value) = store.edit().putString("project", value).apply()
 
+    /** Which commands run without asking. */
+    enum class Approval { Auto, Ask, All }
+
+    private val _approval = MutableStateFlow(Approval.entries.find { it.name == store.getString("approval", null) } ?: Approval.Auto)
+    val approval: StateFlow<Approval> = _approval
+
+    fun setApproval(value: Approval) {
+        _approval.value = value
+        store.edit().putString("approval", value.name).apply()
+    }
+
+    /** Apps the user let the agent see and touch, by package name. */
+    private val _allowedApps = MutableStateFlow(store.getStringSet("allowed_apps", null).orEmpty().toSet())
+    val allowedApps: StateFlow<Set<String>> = _allowedApps
+
+    fun setAllowed(app: String, allowed: Boolean) {
+        _allowedApps.value = if (allowed) _allowedApps.value + app else _allowedApps.value - app
+        store.edit().putStringSet("allowed_apps", _allowedApps.value).apply()
+    }
+
     /** Names for conversations omp has not titled, by session id. */
     fun title(session: String): String? = store.getString("title.$session", null)
     fun setTitle(session: String, title: String) = store.edit().putString("title.$session", title).apply()

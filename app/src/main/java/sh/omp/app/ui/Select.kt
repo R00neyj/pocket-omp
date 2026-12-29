@@ -70,7 +70,7 @@ fun MarkRow(mark: Mark, title: String, detail: String?, on: Boolean, onChange: (
     }
     val role = when (mark) { Mark.Switch -> Role.Switch; Mark.Check -> Role.Checkbox; Mark.Radio -> Role.RadioButton }
     Row(
-        modifier.fillMaxWidth().pressable(change, enabled = enabled, shape = RoundedCornerShape(12.dp), role = role)
+        modifier.fillMaxWidth().pressable(change, enabled = enabled, shape = RowShape, role = role)
             .semantics { toggleableState = ToggleableState(on) }.heightIn(min = 48.dp).padding(vertical = space8),
         Arrangement.spacedBy(space12), Alignment.CenterVertically,
     ) {
