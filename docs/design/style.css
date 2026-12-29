@@ -76,9 +76,15 @@ figcaption { padding-bottom: 12px; font-weight: 600; }
 
 .composer { position: relative; display: flex; align-items: center; height: 48px; padding: 0; border-radius: 24px; background: var(--raised); }
 .composer span { flex: 1; color: var(--ink3); }
-/* 대화 용량: 입력창 윗선이 차오른다 */
-.gauge { position: absolute; left: 24px; right: 24px; top: -1px; height: 2px; }
-.gauge i { display: block; width: 42%; height: 2px; border-radius: 1px; background: var(--ink3); }
+/* 대화의 입력창: 글 아래에 모델, 추론 강도, 사용량을 둔다 */
+.composer.rich { display: block; height: auto; }
+.composer.rich > span { display: block; padding: 12px 16px 0; }
+.tools { display: flex; align-items: center; }
+.meta { display: flex; align-items: center; gap: 4px; min-height: 48px; font-size: 13px; line-height: 18px; color: var(--ink2); white-space: nowrap; }
+.meta b { overflow: hidden; text-overflow: ellipsis; }
+.meta span { flex: none; color: var(--ink2); }
+.meta svg { width: 16px; height: 16px; color: var(--ink3); }
+.meta.usage { margin-left: auto; padding: 0 4px; font-variant-numeric: tabular-nums; }
 
 .top { display: flex; align-items: center; padding: 0 4px; min-height: 48px; }
 .title { flex: 1; min-width: 0; }
