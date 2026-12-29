@@ -11,13 +11,14 @@
 | 간격, 모서리, 그림자를 정한다 | [foundations/layout.md](foundations/layout.md) |
 | 애니메이션, 화면 전환, 진동을 넣는다 | [foundations/motion.md](foundations/motion.md) |
 | 글을 번역하거나 언어팩을 다룬다 | [foundations/i18n.md](foundations/i18n.md) |
+| 한글 입력, 줄바꿈, 검색, 조사를 다룬다 | [foundations/korean.md](foundations/korean.md) |
 | 버튼, 아이콘 버튼 | [components/button.md](components/button.md) |
 | 입력창, 글 입력 칸 | [components/input.md](components/input.md) |
 | 카드, 목록 | [components/card.md](components/card.md) |
 | 스위치, 체크, 선택 목록 | [components/selection.md](components/selection.md) |
 | 시트, 승인 창, 대화 상자, 메뉴, 딤 | [components/sheet.md](components/sheet.md) |
 | 행성 (omp의 상태) | [components/planet.md](components/planet.md) |
-| 작업 자취, 도구 한 줄, 지금 하는 일 | [components/progress.md](components/progress.md) |
+| 할 일 칸, 도구 한 줄, 지금 하는 일 | [components/progress.md](components/progress.md) |
 | 에이전트 허브 | [screens/hub.md](screens/hub.md) |
 | omp와 대화 (먼저 알려 주는 비서) | [screens/omp.md](screens/omp.md) |
 | 작업 대화와 승인 | [screens/conversation.md](screens/conversation.md) |
@@ -28,7 +29,7 @@
 | 화면에 글을 쓴다 | [writing.md](writing.md) |
 | 이 디자인이 어디서 왔는지 본다 | [references.md](references.md) |
 
-화면을 만들 때는 그 화면 문서와 거기 적힌 부품 문서를 연다. 화면에 글이 들어가면 `writing.md`도 연다.
+화면을 만들 때는 그 화면 문서와 거기 적힌 부품 문서를 연다. 화면에 글이 들어가면 `writing.md`도, 글을 입력받거나 자르면 `foundations/korean.md`도 연다.
 
 눈으로 볼 때는 [index.html](index.html)을 브라우저로 연다. 정확한 값은 [style.css](style.css)에 있다. 문서와 값이 다르면 `style.css`를 따르고 문서를 고친다.
 
@@ -38,12 +39,13 @@
 - omp는 시키는 일을 하고, 필요할 때만 먼저 말한다.
 - 사용자가 결정해야 하는 것을 가장 위에 둔다.
 - 터미널 프로그램처럼 보이지 않게 한다. 터미널 모양은 명령과 코드에만 남긴다.
+- 글을 읽는 화면은 촘촘하게, 결정하는 창은 여유 있게 만든다.
 - 화려한 것은 행성 하나다. 나머지는 조용하게 둔다.
 
 ## 꼭 지킬 것
 
-1. 글자 크기는 28, 18, 16, 13 네 단계뿐이다.
-2. 버튼 크기는 높이 48 버튼과 지름 40 아이콘 버튼 두 가지뿐이다.
+1. 글자 크기는 24, 17, 15, 13 네 단계뿐이다.
+2. 버튼 크기는 높이 44 버튼과 지름 36 아이콘 버튼 두 가지뿐이다.
 3. 간격은 4, 8, 12, 16, 24, 32 여섯 단계뿐이다. 부품마다 정해진 값은 [layout](foundations/layout.md)에 있다.
 4. 누르는 영역은 48dp 이상이다.
 5. 색은 상태를 알릴 때만 쓴다. 회색은 끝남이나 쉼, 청록색은 작업 중, 자홍색은 확인 필요, 빨간색은 실패나 멈춤이다.
@@ -55,6 +57,6 @@
 
 ## 앱으로 옮기기
 
-시안은 HTML/CSS지만 앱은 Kotlin + Jetpack Compose로 만든다. HTML을 앱에 넣지 않는다. 시안의 1px은 1dp이고 글자 크기는 sp다. 기준 화면은 360 x 780dp(Galaxy S24)다. 색과 글자 이름은 문서의 이름을 코드에서도 그대로 쓴다.
+시안은 HTML/CSS지만 앱은 Kotlin + Jetpack Compose로 만든다. HTML을 앱에 넣지 않는다. 시안의 1px은 1dp이고 글자 크기는 sp다. 기준 화면은 384 x 832dp(화면 배율 450으로 쓰는 Galaxy S24)다. 360dp 너비에서도 넘치지 않아야 한다. 색과 글자 이름은 문서의 이름을 코드에서도 그대로 쓴다.
 
 지금 앱의 화면은 이 기준 이전에 만든 임시 화면이다. `ui/` 전체와 앱의 모든 문구, `ScreenService`의 배지를 바꿔야 한다.

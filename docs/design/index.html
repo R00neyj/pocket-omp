@@ -30,13 +30,13 @@
     </section>
     <h4>진행 중</h4>
     <div class="card list" id="doing">
-      <a class="task" href="#task"><span class="line"><b>로그인 버그 수정</b><small>4분</small></span><span class="now run">테스트하고 있어요</span><span class="trace" aria-hidden="true"><i></i><i></i><i></i><i></i><i class="fail"></i><i></i><i></i><i class="run"></i><i class="todo"></i><i class="todo"></i><i class="todo"></i></span></a>
-      <a class="task" href="#screen"><span class="line"><b>알림 설정 정리</b><small>1분</small></span><span class="now run">설정 앱에서 알림을 끄고 있어요</span><span class="trace" aria-hidden="true"><i></i><i></i><i class="run"></i></span></a>
+      <a class="task" href="#task"><span class="line"><b>로그인 버그 수정</b><small>4분</small></span><span class="now run">테스트하고 있어요</span><span class="trace" aria-label="할 일 6개 가운데 3개 끝남"><i></i><i></i><i></i><i class="run"></i><i class="todo"></i><i class="todo"></i><small>3/6</small></span></a>
+      <a class="task" href="#screen"><span class="line"><b>알림 설정 정리</b><small>1분</small></span><span class="now run">설정 앱에서 알림을 끄고 있어요</span></a>
     </div>
     <h4>완료</h4>
     <div class="card list">
-      <a class="task" href="#task"><span class="line"><b>README 정리</b><small>오전 8:12</small></span><span class="now ">파일 2개를 바꿨어요</span><span class="trace" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span></a>
-      <a class="task" href="#task"><span class="line"><b>이미지 용량 줄이기</b><small>어제</small></span><span class="now ">파일 14개를 바꿨어요</span><span class="trace" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></a>
+      <a class="task" href="#task"><span class="line"><b>README 정리</b><small>오전 8:12</small></span><span class="now ">파일 2개를 바꿨어요</span></a>
+      <a class="task" href="#task"><span class="line"><b>이미지 용량 줄이기</b><small>어제</small></span><span class="now ">파일 14개를 바꿨어요</span></a>
     </div>
   </div>
   <div class="bottom"><div class="composer"><button class="icon" aria-label="추가"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><span>새 작업 맡기기</span><button class="icon solid" aria-label="보내기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div></div>
@@ -50,7 +50,10 @@
   <div class="scroll talk">
     <p class="me">환불 금액이 음수로 나오는 문제를 고치고 배포해 줘</p>
     <button class="worked">42초 동안 작업했어요 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
-    <p>환불할 때 할인 금액을 두 번 빼고 있었어요. 한 번만 빼도록 고쳤어요.</p>
+    <div class="answer"><p>환불할 때 할인 금액을 두 번 빼고 있었어요. 한 번만 빼도록 고쳤어요.</p>
+    <p>주문을 저장할 때 이미 할인된 금액을 <code>total</code>에 넣는데, 환불 함수가 같은 할인을 다시 빼서 금액이 음수가 됐어요. 할인이 결제 금액의 절반을 넘는 주문에서만 생기던 문제예요.</p>
+    <ul><li>환불 계산에서 할인을 한 번만 빼요</li><li>금액이 0보다 작아지면 오류를 내고 멈춰요</li><li>부분 환불과 쿠폰이 겹친 경우를 테스트에 넣었어요</li></ul>
+    <p>이미 음수로 기록된 환불이 12건 있어요. 배포한 뒤 따로 바로잡아야 해요.</p></div>
     <ul class="steps">
       <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l1-4L16 5l3 3L9 18zM14 7l3 3"/></svg><span>refund.ts 수정</span><small><ins>+1</ins> <del>-1</del></small>
 <pre><del>- total - discount - discount</del>
@@ -167,7 +170,7 @@ class Planet {
     this.draw();
   }
   draw() {
-    const cell = this.hero ? 2 : 1, w = Math.ceil(this.canvas.clientWidth / cell), h = this.hero ? 90 : 28;
+    const cell = this.hero ? 2 : 1, w = Math.ceil(this.canvas.clientWidth / cell), h = this.hero ? 70 : 28;
     if (!w) return;
     if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
     const mode = PALETTE[root.dataset.theme === "light" ? "light" : "dark"];
@@ -182,17 +185,17 @@ class Planet {
       return light > roll(x, y, 1) ? colors[2] : light * .9 > roll(x, y, 2) ? colors[1] : light * 1.2 + .02 > roll(x, y, 4) ? colors[0] : ground;
     };
     if (this.hero) {
-      const rim = x => 60 + (x - w * .6) ** 2 / (w * 2.6);
+      const rim = x => 47 + (x - w * .6) ** 2 / (w * 2.6);
       for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) {
         const d = rim(x) - y;
         if (d < 0) { put(x, y, ground); continue; }
         // 새 색은 테두리에서 바깥으로 번진다. 경계는 디더로 흩어진다.
         const colors = this.progress * 130 > d + hash(x, y, 7) * 45 ? next : before;
         const light = .62 * Math.exp(-d / 15), edge = d < 1.3 ? 1 : .7 * Math.exp(-d / 2.4);
-        put(x, y, y < 38 && Math.max(0, y - 14) / 24 < hash(x, y, 5) ? ground : tone(x, y, light, edge, colors));
+        put(x, y, y < 32 && Math.max(0, y - 15) / 17 < hash(x, y, 5) ? ground : tone(x, y, light, edge, colors));
       }
       for (const [px, py, speed] of this.dust) {
-        const t = (py + this.drift * speed * .07) % 1, x = Math.floor(((px + this.drift * .004) % 1) * w), y = Math.floor(rim(x) + 1 + t * t * 44);
+        const t = (py + this.drift * speed * .07) % 1, x = Math.floor(((px + this.drift * .004) % 1) * w), y = Math.floor(rim(x) + 1 + t * t * 30);
         if (y < h && 1 - t > hash(x, y, 6) * .9) put(x, y, dust);
       }
     } else {
@@ -242,7 +245,37 @@ task.querySelectorAll("[data-next]").forEach(b => b.onclick = async () => {
   task.classList.remove("leaving");
   task.dataset.state = "talk";
   drawAll();
+  reply(root.lang === "en" ? REPLY_EN : REPLY_KO);
 });
+// 답변 흐름: foundations/motion.md. 받은 글을 모아 두고 1초에 30번, 밀린 양의 1/8씩 꺼낸다.
+class Stream {
+  constructor(target, scroller) { this.target = target; this.scroller = scroller; this.waiting = []; this.done = false; this.timer = setInterval(() => this.step(), 1000 / 30); }
+  receive(text) { this.waiting.push(...Array.from(new Intl.Segmenter().segment(text), s => s.segment)); }
+  step() {
+    if (!this.waiting.length) { if (this.done) clearInterval(this.timer); return; }
+    const following = this.scroller.scrollHeight - this.scroller.scrollTop - this.scroller.clientHeight < 24;
+    const piece = document.createElement("span");
+    piece.className = "fresh";
+    piece.textContent = this.waiting.splice(0, still.matches ? Infinity : Math.max(2, Math.ceil(this.waiting.length / 8))).join("");
+    this.target.append(piece);
+    if (following) this.scroller.scrollTop = this.scroller.scrollHeight;
+  }
+}
+const REPLY_KO = "배포를 시작했어요. 새 버전이 서버 세 대에 차례로 올라가고 있고, 한 대씩 상태를 확인한 뒤 다음으로 넘어가요. 문제가 생기면 이전 버전으로 바로 되돌릴 수 있어요. 끝나면 음수로 기록된 환불 12건의 목록을 정리해서 보여 드릴게요.";
+const REPLY_EN = "The deploy has started. The new version is rolling out to three servers, one at a time, with a health check before each step. If something goes wrong it can go straight back to the previous version. When it finishes I’ll list the 12 refunds recorded as negative.";
+async function reply(text) {
+  const p = document.createElement("p");
+  p.className = "live-answer";
+  talk.append(p);
+  const stream = new Stream(p, talk);
+  // 통신처럼 크기와 간격이 들쭉날쭉한 덩어리로 받는다.
+  for (let i = 0, n = 0; i < text.length; n++) {
+    const size = [6, 31, 4, 18, 52, 9][n % 6];
+    stream.receive(text.slice(i, i += size));
+    await wait([90, 420, 60, 240, 520, 130][n % 6]);
+  }
+  stream.done = true;
+}
 const talk = task.querySelector(".talk");
 talk.scrollTop = talk.scrollHeight;
 // 활동 시트: 딤이나 닫기를 누르면 닫힌다. 승인 창은 딤을 눌러도 닫히지 않는다.
@@ -264,12 +297,12 @@ document.getElementById("allow").onclick = async () => {
   await wait(200);
   document.getElementById("hello").innerHTML = "3개를 작업하고<br>있어요";
   row.className = "task new"; row.href = "#task";
-  row.innerHTML = '<span class="line"><b>결제 모듈 배포</b><small>방금</small></span><span class="now run">배포하고 있어요</span><span class="trace"><i></i><i></i><i></i><i></i><i class="run"></i></span>';
+  row.innerHTML = '<span class="line"><b>결제 모듈 배포</b><small>방금</small></span><span class="now run">배포하고 있어요</span><span class="trace" aria-label="할 일 5개 가운데 4개 끝남"><i></i><i></i><i></i><i></i><i class="run"></i><small>4/5</small></span>';
   document.getElementById("doing").prepend(row);
 };
 
 // 영어로 바꿔도 칸이 버티는지 보기 위한 번역. 앱의 방식은 foundations/i18n.md에 있다.
-const EN = {"omp 모바일 핵심 화면": "omp mobile core screens", "1. 에이전트 허브 (첫 화면)": "1. Agent hub (home)", "2. 작업 대화와 승인": "2. Task and approval", "3. 화면 조작 중": "3. Controlling the screen", "4. omp와 대화 (먼저 챙겨 주는 비서)": "4. Chat with omp (it reaches out first)", "확인할 작업이": "1 task", "1개 있어요": "needs you", "omp가 알려 줄 소식이 2개 있어요": "omp has 2 updates for you", "명령을 실행해도 될까요?": "OK to run this command?", "결제 모듈 배포": "Deploy payment module", "내용 보기": "View details", "이번만 허용": "Allow once", "진행 중": "In progress", "로그인 버그 수정": "Fix login bug", "4분": "4 min", "테스트하고 있어요": "Running tests", "알림 설정 정리": "Clean up notifications", "1분": "1 min", "설정 앱에서 알림을 끄고 있어요": "Turning off alerts in Settings", "완료": "Done", "README 정리": "Tidy up README", "오전 8:12": "8:12 AM", "파일 2개를 바꿨어요": "Changed 2 files", "이미지 용량 줄이기": "Shrink images", "어제": "Yesterday", "파일 14개를 바꿨어요": "Changed 14 files", "새 작업 맡기기": "Give omp a new task", "환불 금액이 음수로 나오는 문제를 고치고 배포해 줘": "Refunds come out negative. Fix it and deploy", "42초 동안 작업했어요": "Worked for 42 seconds", "환불할 때 할인 금액을 두 번 빼고 있었어요. 한 번만 빼도록 고쳤어요.": "Refunds subtracted the discount twice. Now it’s subtracted once.", "refund.ts 수정": "Edit refund.ts", "테스트 실행": "Run tests", "24개 통과": "24 passed", "이 명령을 실행할까요?": "Run this command?", "변경한 결제 모듈 배포": "Deploy the updated payment module", "허용 안 함": "Don’t allow", "이 작업 동안 허용": "Allow for this task", "다른 방법으로 시키기": "Tell omp what to do instead", "배포하고 있어요 · 6초": "Deploying · 6 sec", "할 일 4/5": "To-do 4/5", "더 시킬 일 적기": "Add instructions", "알림": "Notifications", "메신저": "Messenger", "쇼핑": "Shopping", "뉴스": "News", "게임": "Games", "캘린더": "Calendar", "날씨": "Weather", "'쇼핑' 알림을 끄고 있어요": "Turning off Shopping alerts", "omp가 대신 누르고 있어요": "omp is tapping for you", "멈추기": "Stop", "하는 일 1개 · 예정 3개": "1 active · 3 scheduled", "오늘 오전 8:00": "Today 8:00 AM", "밤사이 확인할 일이 2개 생겼어요.": "Two things came up overnight.", "my-app 테스트가 실패해요": "my-app tests are failing", "어제 올린 라이브러리와 맞지 않아요": "Not compatible with yesterday’s library update", "배포와 회의 시간이 겹쳐요": "Deploy overlaps a meeting", "둘 다 오후 2시예요. 배포는 4시에 할 수 있어요": "Both are at 2 PM. The deploy can move to 4", "나중에": "Later", "둘 다 맡기기": "Handle both", "둘 다 해 줘. 매일 아침 이렇게 알려 주고": "Do both. And tell me like this every morning", "배포를 4시로 옮겼어요. 테스트는 지금 고치고 있어요.": "Moved the deploy to 4. I’m fixing the tests now.", "아침 소식": "Morning update", "매일 오전 8:00에 알려 드려요": "Every day at 8:00 AM", "바꾸기": "Change", "omp에게 말하기": "Message omp", "행성은 omp의 상태를 보여줘요": "The planet shows how omp is doing", "첫 화면에는 크게, 대화와 화면 조작 창에는 작게 나와요. 색의 뜻은 어디서나 같아요.": "Large on the hub, small in chats and screen control. Colors mean the same everywhere.", "쉬고 있어요": "Resting", "회색. 맡긴 작업이 없어요": "Gray. No tasks right now", "작업하고 있어요": "Working", "청록색. 지금 확인할 일은 없어요": "Teal. Nothing needs you", "기다리고 있어요": "Waiting", "자홍색. 확인해야 이어서 할 수 있어요": "Magenta. Needs you to continue", "밝은 화면으로 보기": "Light", "어두운 화면으로 보기": "Dark", "omp가 하는 일": "What omp is doing", "my-app 테스트 고치기": "Fixing my-app tests", "2분째 하고 있어요": "Working for 2 min", "오늘 오후 4:00": "Today 4:00 PM", "매일 오전 8:00": "Every day 8:00 AM", "백업 확인": "Check backups", "매주 월요일 오전 9:00": "Mondays 9:00 AM", "닫기": "Close", "방금": "Now", "배포하고 있어요": "Deploying", "3개를 작업하고": "Working on", "있어요": "3 tasks"};
+const EN = {"omp 모바일 핵심 화면": "omp mobile core screens", "1. 에이전트 허브 (첫 화면)": "1. Agent hub (home)", "2. 작업 대화와 승인": "2. Task and approval", "3. 화면 조작 중": "3. Controlling the screen", "4. omp와 대화 (먼저 챙겨 주는 비서)": "4. Chat with omp (it reaches out first)", "확인할 작업이": "1 task", "1개 있어요": "needs you", "omp가 알려 줄 소식이 2개 있어요": "omp has 2 updates for you", "명령을 실행해도 될까요?": "OK to run this command?", "결제 모듈 배포": "Deploy payment module", "내용 보기": "View details", "이번만 허용": "Allow once", "진행 중": "In progress", "로그인 버그 수정": "Fix login bug", "4분": "4 min", "테스트하고 있어요": "Running tests", "알림 설정 정리": "Clean up notifications", "1분": "1 min", "설정 앱에서 알림을 끄고 있어요": "Turning off alerts in Settings", "완료": "Done", "README 정리": "Tidy up README", "오전 8:12": "8:12 AM", "파일 2개를 바꿨어요": "Changed 2 files", "이미지 용량 줄이기": "Shrink images", "어제": "Yesterday", "파일 14개를 바꿨어요": "Changed 14 files", "새 작업 맡기기": "Give omp a new task", "환불 금액이 음수로 나오는 문제를 고치고 배포해 줘": "Refunds come out negative. Fix it and deploy", "42초 동안 작업했어요": "Worked for 42 seconds", "환불할 때 할인 금액을 두 번 빼고 있었어요. 한 번만 빼도록 고쳤어요.": "Refunds subtracted the discount twice. Now it’s subtracted once.", "refund.ts 수정": "Edit refund.ts", "테스트 실행": "Run tests", "24개 통과": "24 passed", "이 명령을 실행할까요?": "Run this command?", "변경한 결제 모듈 배포": "Deploy the updated payment module", "허용 안 함": "Don’t allow", "이 작업 동안 허용": "Allow for this task", "다른 방법으로 시키기": "Tell omp what to do instead", "배포하고 있어요 · 6초": "Deploying · 6 sec", "할 일 4/5": "To-do 4/5", "더 시킬 일 적기": "Add instructions", "알림": "Notifications", "메신저": "Messenger", "쇼핑": "Shopping", "뉴스": "News", "게임": "Games", "캘린더": "Calendar", "날씨": "Weather", "'쇼핑' 알림을 끄고 있어요": "Turning off Shopping alerts", "omp가 대신 누르고 있어요": "omp is tapping for you", "멈추기": "Stop", "하는 일 1개 · 예정 3개": "1 active · 3 scheduled", "오늘 오전 8:00": "Today 8:00 AM", "밤사이 확인할 일이 2개 생겼어요.": "Two things came up overnight.", "my-app 테스트가 실패해요": "my-app tests are failing", "어제 올린 라이브러리와 맞지 않아요": "Not compatible with yesterday’s library update", "배포와 회의 시간이 겹쳐요": "Deploy overlaps a meeting", "둘 다 오후 2시예요. 배포는 4시에 할 수 있어요": "Both are at 2 PM. The deploy can move to 4", "나중에": "Later", "둘 다 맡기기": "Handle both", "둘 다 해 줘. 매일 아침 이렇게 알려 주고": "Do both. And tell me like this every morning", "배포를 4시로 옮겼어요. 테스트는 지금 고치고 있어요.": "Moved the deploy to 4. I’m fixing the tests now.", "아침 소식": "Morning update", "매일 오전 8:00에 알려 드려요": "Every day at 8:00 AM", "바꾸기": "Change", "omp에게 말하기": "Message omp", "행성은 omp의 상태를 보여줘요": "The planet shows how omp is doing", "첫 화면에는 크게, 대화와 화면 조작 창에는 작게 나와요. 색의 뜻은 어디서나 같아요.": "Large on the hub, small in chats and screen control. Colors mean the same everywhere.", "쉬고 있어요": "Resting", "회색. 맡긴 작업이 없어요": "Gray. No tasks right now", "작업하고 있어요": "Working", "청록색. 지금 확인할 일은 없어요": "Teal. Nothing needs you", "기다리고 있어요": "Waiting", "자홍색. 확인해야 이어서 할 수 있어요": "Magenta. Needs you to continue", "밝은 화면으로 보기": "Light", "어두운 화면으로 보기": "Dark", "omp가 하는 일": "What omp is doing", "my-app 테스트 고치기": "Fixing my-app tests", "2분째 하고 있어요": "Working for 2 min", "오늘 오후 4:00": "Today 4:00 PM", "매일 오전 8:00": "Every day 8:00 AM", "백업 확인": "Check backups", "매주 월요일 오전 9:00": "Mondays 9:00 AM", "닫기": "Close", "주문을 저장할 때 이미 할인된 금액을": "Orders already store the discounted amount in", "에 넣는데, 환불 함수가 같은 할인을 다시 빼서 금액이 음수가 됐어요. 할인이 결제 금액의 절반을 넘는 주문에서만 생기던 문제예요.": ", but the refund function subtracted the same discount again and went below zero. It only hit orders discounted by more than half.", "환불 계산에서 할인을 한 번만 빼요": "Refunds subtract the discount once", "금액이 0보다 작아지면 오류를 내고 멈춰요": "Amounts below zero now stop with an error", "부분 환불과 쿠폰이 겹친 경우를 테스트에 넣었어요": "Tests cover partial refunds combined with coupons", "이미 음수로 기록된 환불이 12건 있어요. 배포한 뒤 따로 바로잡아야 해요.": "12 refunds are already recorded as negative. They need fixing after the deploy.", "방금": "Now", "배포하고 있어요": "Deploying", "3개를 작업하고": "Working on", "있어요": "3 tasks"};
 const language = document.getElementById("language");
 language.onclick = () => {
   const toEnglish = root.lang === "ko", table = toEnglish ? EN : Object.fromEntries(Object.entries(EN).map(([k, v]) => [v, k]));
