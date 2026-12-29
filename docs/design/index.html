@@ -5,118 +5,129 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>omp 모바일 디자인 시안</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="board">
   <h1>omp 모바일 핵심 화면</h1>
-  <button id="theme" type="button">밝은 화면으로 보기</button>
+  <button class="button quiet" id="theme" type="button">밝은 화면으로 보기</button>
 </header>
 <main>
 
 <figure id="home">
-<figcaption>1. 작업 목록</figcaption>
-<div class="phone"><div class="status"><span>9:41</span><span>5G&ensp;82%</span></div>
-  <div class="scroll home"><canvas class="field" width="120" height="58" aria-hidden="true"></canvas><div class="top"><h2><span class="pi">π</span> 작업</h2><button class="icon" aria-label="설정"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></button></div>
-    <section class="needs">
-      <p class="tag">확인이 필요합니다</p>
+<figcaption>1. 에이전트 허브 (첫 화면)</figcaption>
+<div class="phone"><div class="status"><span>9:41</span><span>82%</span></div>
+  <div class="scroll">
+    <canvas class="planet hero" data-state="wait" aria-hidden="true"></canvas>
+    <div class="greeting"><h2>확인할 작업이<br>1개 있어요</h2><button class="icon" aria-label="설정"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></button></div>
+    <section class="card">
+      <p class="tag">명령을 실행해도 될까요?</p>
       <h3>결제 모듈 배포</h3>
       <code>npm run deploy -- --prod</code>
-      <div class="row"><span class="trace" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="wait"></i><i class="todo"></i><i class="todo"></i></span><a class="button" href="#task">확인하기</a></div>
+      <div class="pair"><a class="button quiet" href="#task">내용 보기</a><button class="button">이번만 허용</button></div>
     </section>
-    <h4>진행 중 <span>2</span></h4>
-    <a class="task" href="#task"><span class="line"><b>로그인 버그 수정</b><time>4분</time></span>
-      <span class="now run">테스트를 실행하고 있습니다</span><span class="trace" aria-hidden="true"><i></i><i></i><i></i><i></i><i class="fail"></i><i></i><i></i><i class="run"></i><i class="todo"></i><i class="todo"></i><i class="todo"></i></span></a>
-    <a class="task" href="#screen"><span class="line"><b>알림 설정 정리</b><time>1분</time></span>
-      <span class="now run">설정 앱을 조작하고 있습니다</span><span class="trace" aria-hidden="true"><i></i><i></i><i class="run"></i></span></a>
-    <h4>완료 <span>2</span></h4>
-    <a class="task" href="#task"><span class="line"><b>README 정리</b><time>오전 8:12</time></span>
-      <span class="now">파일 2개를 바꿨습니다</span><span class="trace" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span></a>
-    <a class="task" href="#task"><span class="line"><b>이미지 용량 줄이기</b><time>어제</time></span>
-      <span class="now">파일 14개를 바꿨습니다</span><span class="trace" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></a>
+    <h4>진행 중</h4>
+    <div class="card list">
+      <a class="task" href="#task"><span class="line"><b>로그인 버그 수정</b><small>4분</small></span><span class="now run">테스트하고 있어요</span><span class="trace" aria-hidden="true"><i></i><i></i><i></i><i></i><i class="fail"></i><i></i><i></i><i class="run"></i><i class="todo"></i><i class="todo"></i><i class="todo"></i></span></a>
+      <a class="task" href="#screen"><span class="line"><b>알림 설정 정리</b><small>1분</small></span><span class="now run">설정 앱에서 알림을 끄고 있어요</span><span class="trace" aria-hidden="true"><i></i><i></i><i class="run"></i></span></a>
+    </div>
+    <h4>완료</h4>
+    <div class="card list">
+      <a class="task" href="#task"><span class="line"><b>README 정리</b><small>오전 8:12</small></span><span class="now ">파일 2개를 바꿨어요</span><span class="trace" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span></a>
+      <a class="task" href="#task"><span class="line"><b>이미지 용량 줄이기</b><small>어제</small></span><span class="now ">파일 14개를 바꿨어요</span><span class="trace" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></a>
+    </div>
   </div>
-  <div class="composer">
-    <p>새 작업을 맡겨 보세요</p>
-    <div class="row"><button class="chip">my-app</button><button class="chip">omp</button><button class="send" aria-label="보내기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div>
-  </div>
+  <div class="bottom"><div class="composer"><button class="icon" aria-label="추가"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><span>새 작업 맡기기</span><button class="icon solid" aria-label="보내기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div></div>
 </div>
 </figure>
 
 <figure id="task">
 <figcaption>2. 작업 대화와 승인</figcaption>
-<div class="phone" data-state="approval"><div class="status"><span>9:41</span><span>5G&ensp;82%</span></div>
-  <div class="top"><button class="icon" aria-label="뒤로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><div class="title"><h2>결제 모듈 배포</h2><small>my-app</small></div><button class="icon" aria-label="더 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="2.6"/></svg></button></div>
+<div class="phone" data-state="approval"><div class="status"><span>9:41</span><span>82%</span></div>
+  <div class="top"><button class="icon" aria-label="뒤로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button class="title"><b>결제 모듈 배포</b><small>my-app · Opus 5.6 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></small></button><button class="icon" aria-label="더 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="2.6"/></svg></button></div>
   <div class="scroll talk">
     <p class="me">환불 금액이 음수로 나오는 문제를 고치고 배포해 줘</p>
-    <button class="worked"><span>42초 동안 작업</span><span class="trace" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>
-    <p>환불할 때 할인 금액을 두 번 빼고 있었습니다. 한 번만 빼도록 고쳤습니다.</p>
+    <button class="worked">42초 동안 작업했어요 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>
+    <p>환불할 때 할인 금액을 두 번 빼고 있었어요. 한 번만 빼도록 고쳤어요.</p>
     <ul class="steps">
-      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l1-4L16 5l3 3L9 18zM14 7l3 3"/></svg><span><b>수정</b> refund.ts <ins>+1</ins> <del>-1</del><pre><del>- total - discount - discount</del>
-<ins>+ total - discount</ins></pre></span></li>
-      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM7.500 9.500l2.500 2.500-2.500 2.500M12.500 15h4"/></svg><span><b>실행</b> npm test<small>24개 통과</small></span></li>
-      <li class="wait"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM7.500 9.500l2.500 2.500-2.500 2.500M12.500 15h4"/></svg><span><b>실행</b> 변경한 결제 모듈 배포</span></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l1-4L16 5l3 3L9 18zM14 7l3 3"/></svg><span>refund.ts 수정</span><small><ins>+1</ins> <del>-1</del></small>
+<pre><del>- total - discount - discount</del>
+<ins>+ total - discount</ins></pre></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM7.500 9.500l2.500 2.500-2.500 2.500M12.500 15h4"/></svg><span>테스트 실행</span><small>24개 통과</small></li>
     </ul>
   </div>
   <div class="sheet">
-    <h3>변경한 결제 모듈 배포</h3>
-    <pre><span class="cmd">npm</span> run deploy <span class="flag">-- --prod</span></pre>
-    <small>~/projects/my-app에서 실행합니다.</small>
-    <button class="button wide" data-next="talk">한 번 허용</button>
-    <div class="pair"><button class="button quiet" data-next="talk">이 작업에서 항상 허용</button><button class="button quiet" data-next="talk">거부</button></div>
-    <div class="steer">거부하고 다르게 지시하기</div>
+    <h3>이 명령을 실행할까요?</h3>
+    <p class="why">변경한 결제 모듈 배포</p>
+    <pre>npm run deploy -- --prod</pre>
+    <button class="button" data-next="talk">이번만 허용</button>
+    <div class="pair"><button class="button quiet" data-next="talk">허용 안 함</button><button class="button quiet" data-next="talk">이 작업 동안 허용</button></div>
+    <button class="button text" data-next="talk">다른 방법으로 시키기</button>
   </div>
-  <div class="talkbar">
-    <div class="live"><span><b class="pi">π</b> 6초 · 배포하고 있습니다</span><span class="todo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" class="rest"/><circle cx="12" cy="12" r="8" pathLength="5" stroke-dasharray="4 5" transform="rotate(-90 12 12)"/></svg>할 일 4/5</span></div>
-    <div class="composer"><div class="gauge" aria-label="대화 용량 42% 사용"><i></i><span>42%</span><span>200K</span></div>
-      <p>추가로 지시할 내용을 적어 주세요</p>
-      <div class="row"><button class="icon" aria-label="파일, 폰 화면, 웹, 이미지 추가"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="chip">Opus 5.6</button><button class="chip">medium</button><button class="send stopper" aria-label="중지"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8v8H8z" fill="currentColor"/></svg></button></div>
-    </div>
+  <div class="bottom talkbar">
+    <div class="live"><canvas class="planet mini" data-state="run" aria-hidden="true"></canvas><span>배포하고 있어요 · 6초</span><small>할 일 4/5</small></div>
+    <div class="composer"><div class="gauge" role="img" aria-label="대화 용량 42% 사용"><i></i></div><button class="icon" aria-label="추가"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><span>더 시킬 일 적기</span><button class="icon solid" aria-label="멈추기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8v8H8z" fill="currentColor"/></svg></button></div>
   </div>
 </div>
 </figure>
 
 <figure id="screen">
 <figcaption>3. 화면 조작 중</figcaption>
-<div class="phone other"><div class="status"><span>9:41</span><span>5G&ensp;82%</span></div>
+<div class="phone other"><div class="status"><span>9:41</span><span>82%</span></div>
   <div class="app"><h2>알림</h2>
     <p><span>메신저</span><i class="on"></i></p><p><span>쇼핑</span><i class="on target"></i></p><p><span>뉴스</span><i></i></p><p><span>게임</span><i></i></p><p><span>캘린더</span><i class="on"></i></p><p><span>날씨</span><i class="on"></i></p>
   </div>
-  <div class="control">
-    <div class="row"><div class="title"><b>'쇼핑' 알림을 끄고 있습니다</b><small>omp가 화면을 조작하고 있습니다</small></div><button class="button stop">중지</button></div>
-    <span class="trace" aria-hidden="true"><i></i><i></i><i class="run"></i><i class="todo"></i><i class="todo"></i></span>
-  </div>
+  <div class="control"><canvas class="planet mini" data-state="run" aria-hidden="true"></canvas><div><b>'쇼핑' 알림을 끄고 있어요</b><small>omp가 대신 누르고 있어요</small></div><button class="button stop">멈추기</button></div>
 </div>
 </figure>
 
 </main>
+<section class="states">
+  <h2>행성은 omp의 상태를 보여줘요</h2>
+  <p>첫 화면에는 크게, 대화와 화면 조작 창에는 작게 나와요. 색의 뜻은 어디서나 같아요.</p>
+  <div class="tiles">
+    <div class="tile"><canvas class="planet hero" data-state="idle" aria-hidden="true"></canvas><div class="tiletext"><canvas class="planet mini" data-state="idle" aria-hidden="true"></canvas><div><b>쉬고 있어요</b><small>회색. 맡긴 작업이 없어요</small></div></div></div>
+    <div class="tile"><canvas class="planet hero" data-state="run" aria-hidden="true"></canvas><div class="tiletext"><canvas class="planet mini" data-state="run" aria-hidden="true"></canvas><div><b>작업하고 있어요</b><small>청록색. 지금 확인할 일은 없어요</small></div></div></div>
+    <div class="tile"><canvas class="planet hero" data-state="wait" aria-hidden="true"></canvas><div class="tiletext"><canvas class="planet mini" data-state="wait" aria-hidden="true"></canvas><div><b>기다리고 있어요</b><small>자홍색. 확인해야 이어서 할 수 있어요</small></div></div></div>
+  </div>
+</section>
 <script>
 const root = document.documentElement, theme = document.getElementById("theme");
+const TONES = { idle: "--ink3", run: "--run", wait: "--ompfill" };
+
+// 앱에서는 Compose Canvas로 같은 규칙을 그린다. 큰 것은 3px, 작은 것은 2px 칸이다.
+function draw(canvas) {
+  const hero = canvas.classList.contains("hero"), w = hero ? Math.ceil(canvas.clientWidth / 3) : 14, h = hero ? 60 : 14;
+  canvas.width = w; canvas.height = h;
+  const g = canvas.getContext("2d"), css = getComputedStyle(canvas), color = n => css.getPropertyValue(n).trim();
+  const tone = color(TONES[canvas.dataset.state]), ink = color("--ink");
+  let seed = 11;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const dot = (x, y, c, a) => { g.fillStyle = c; g.globalAlpha = a; g.fillRect(x, y, 1, 1); };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const r = random();
+    if (hero) {
+      const d = 40 + (x - w * .62) ** 2 / 300 - y;
+      if (d >= 0 && d < 1.5) { if (r < .9) dot(x, y, ink, 1); }
+      else if (d > 0 && r < .85 * Math.exp(-d / 12) * Math.min(1, Math.max(0, y - 9) / 8)) dot(x, y, tone, .4 + random() * .6);
+      else if (d < 0 && r < .1 * Math.exp(d / 4)) dot(x, y, ink, .7);
+    } else {
+      const radius = Math.hypot(x - 6.5, y - 6.5), light = (12 - x - y) / 12;
+      if (radius < 6.9 && (radius > 5.9 && light > -.2 || r < .55 + light * .6)) dot(x, y, tone, 1);
+    }
+  }
+}
+const drawAll = () => document.querySelectorAll(".planet").forEach(draw);
+drawAll();
 theme.onclick = () => {
   const light = root.dataset.theme !== "light";
   root.dataset.theme = light ? "light" : "dark";
   theme.textContent = light ? "어두운 화면으로 보기" : "밝은 화면으로 보기";
+  drawAll();
 };
-// 작업 목록 위의 픽셀 지평선. 앱에서는 Compose Canvas로 같은 규칙을 그린다.
-const field = document.querySelector(".field"), g = field.getContext("2d");
-const draw = () => {
-  const css = getComputedStyle(root), color = n => css.getPropertyValue(n).trim();
-  let seed = 7;
-  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  g.clearRect(0, 0, 120, 58);
-  for (let y = 0; y < 58; y++) for (let x = 0; x < 120; x++) {
-    const edge = 42 + (x - 78) ** 2 / 260, d = edge - y, r = random();
-    if (d >= 0 && d < 1.6) { g.fillStyle = color("--run"); if (r < .85) g.fillRect(x, y, 1, 1); }
-    else if (d > 0 && r < .8 * Math.exp(-d / 13) * Math.min(1, Math.max(0, y - 28) / 8)) { g.fillStyle = color("--ompfill"); g.globalAlpha = .35 + random() * .65; g.fillRect(x, y, 1, 1); g.globalAlpha = 1; }
-    else if (d < 0 && r < .16 * Math.exp(d / 5)) { g.fillStyle = color("--ink"); g.fillRect(x, y, 1, 1); }
-  }
-};
-draw();
-theme.addEventListener("click", draw);
 const task = document.querySelector("#task .phone");
-const talk = task.querySelector(".talk");
-talk.scrollTop = talk.scrollHeight; // 앱처럼 최근 내용이 보이게
-task.querySelectorAll("[data-next]").forEach(b => b.onclick = () => task.dataset.state = "talk");
+task.querySelectorAll("[data-next]").forEach(b => b.onclick = () => { task.dataset.state = "talk"; drawAll(); });
 </script>
 </body>
 </html>
