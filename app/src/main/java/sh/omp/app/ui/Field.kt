@@ -55,7 +55,7 @@ import sh.omp.app.i18n.t
 /** True inside a card face: a field there takes the pane colour, elsewhere the card colour. */
 val LocalOnCard = compositionLocalOf { false }
 
-enum class FieldKind { Line, Lines, Secret, Number, Code }
+enum class FieldKind { Line, Lines, Secret, Number, Code, CodeLines }
 
 private val FieldShape = RoundedCornerShape(12.dp)
 
@@ -83,10 +83,11 @@ fun Field(
     var focused by remember { mutableStateOf(false) }
     var revealed by remember { mutableStateOf(false) }
     val secret = kind == FieldKind.Secret
-    val private = secret || kind == FieldKind.Code
-    val lines = kind == FieldKind.Lines
+    val code = kind == FieldKind.Code || kind == FieldKind.CodeLines
+    val private = secret || code
+    val lines = kind == FieldKind.Lines || kind == FieldKind.CodeLines
     val readOnly = onValueChange == null
-    val style = (if (kind == FieldKind.Code) Type.code else Type.body).copy(color = if (enabled) c.ink else c.ink3)
+    val style = (if (code) Type.code else Type.body).copy(color = if (enabled) c.ink else c.ink3)
 
     val field = @Composable {
         BasicTextField(
@@ -106,7 +107,8 @@ fun Field(
                     FieldKind.Secret -> KeyboardType.Password
                     FieldKind.Number -> KeyboardType.Number
                     FieldKind.Code -> KeyboardType.Ascii
-                    FieldKind.Line, FieldKind.Lines -> KeyboardType.Text
+                    // JSON may hold Hangul, so CodeLines does not force a Latin keyboard.
+                    FieldKind.Line, FieldKind.Lines, FieldKind.CodeLines -> KeyboardType.Text
                 },
                 imeAction = when {
                     lines -> ImeAction.Default

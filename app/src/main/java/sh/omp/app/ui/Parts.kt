@@ -284,12 +284,13 @@ fun Pair(
     modifier: Modifier = Modifier,
     startKind: ButtonKind = ButtonKind.Quiet,
     endKind: ButtonKind = ButtonKind.Primary,
+    endEnabled: Boolean = true,
 ) {
     val measurer = rememberTextMeasurer()
     Layout(
         content = {
             OmpButton(start, onStart, kind = startKind)
-            OmpButton(end, onEnd, kind = endKind)
+            OmpButton(end, onEnd, kind = endKind, enabled = endEnabled)
         },
         modifier = modifier,
     ) { (first, second), constraints ->

@@ -38,10 +38,10 @@ import sh.omp.app.Settings.Approval
 import sh.omp.app.i18n.t
 import sh.omp.app.screen.ScreenService
 
-private enum class Sub { List, Ai, Models, Commands, Screen, Tools }
+private enum class Sub { List, Ai, Models, Commands, Screen, Tools, Advanced, About }
 
 /** What the settings list shows next to each name; a null value is left out. */
-class SettingsValues(val ai: String?, val model: String?, val commands: String, val screen: String, val tools: String?)
+class SettingsValues(val ai: String?, val model: String?, val commands: String, val screen: String, val tools: String?, val version: String)
 
 @Composable
 fun SettingsScreen(app: App, onBack: () -> Unit) {
@@ -58,6 +58,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     val connected by ScreenService.connected.collectAsState()
     val control by ScreenService.control.collectAsState()
     val installed by app.environment.installed.collectAsState()
+    val version = appVersion()
 
     Box(Modifier.fillMaxSize()) {
         when (sub) {
@@ -68,9 +69,11 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                     commands = t(approval.title),
                     screen = t(if (!connected) "settings.screen.needs_access" else if (control) "settings.screen.on" else "settings.screen.off"),
                     tools = installed["omp"]?.let { "omp $it" },
+                    version = version,
                 ),
                 scroll, onBack,
                 { sub = Sub.Ai }, { sub = Sub.Models }, { sub = Sub.Commands }, { sub = Sub.Screen }, { sub = Sub.Tools },
+                { sub = Sub.Advanced }, { sub = Sub.About },
             )
             Sub.Ai -> SettingsPage(t("settings.ai"), toList) { AiSettings(app) }
             Sub.Models -> ModelPage(models.view(choices), toList)
@@ -82,6 +85,8 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             }
             Sub.Screen -> SettingsPage(t("settings.screen"), toList) { ScreenSettings(app) }
             Sub.Tools -> SettingsPage(t("settings.tools"), toList) { ToolsSettings(app) }
+            Sub.Advanced -> AdvancedSettings(app, toList)
+            Sub.About -> AboutPage(version, installed["omp"], toList)
         }
         Notice(notices, Modifier.align(Alignment.BottomCenter).padding(space16))
     }
@@ -104,6 +109,8 @@ fun SettingsList(
     onCommands: () -> Unit,
     onScreen: () -> Unit,
     onTools: () -> Unit,
+    onAdvanced: () -> Unit,
+    onAbout: () -> Unit,
 ) = SettingsPage(t("settings.title"), onBack, scroll) {
     Card(Modifier.fillMaxWidth()) {
         NavRow(t("settings.ai"), values.ai, onAi)
@@ -113,19 +120,30 @@ fun SettingsList(
         NavRow(t("settings.commands"), values.commands, onCommands)
         NavRow(t("settings.screen"), values.screen, onScreen)
     }
-    Card(Modifier.fillMaxWidth()) { NavRow(t("settings.tools"), values.tools, onTools) }
+    Card(Modifier.fillMaxWidth()) {
+        NavRow(t("settings.tools"), values.tools, onTools)
+        NavRow(t("settings.advanced"), t("settings.advanced_detail"), onAdvanced, valueLines = 3)
+    }
+    Card(Modifier.fillMaxWidth()) { NavRow(t("settings.about"), values.version, onAbout) }
 }
 
 /** A name, the current value under it and a chevron; the whole row opens something. */
 @Composable
-internal fun NavRow(title: String, value: String?, onClick: () -> Unit, enabled: Boolean = true, titleStyle: TextStyle = Type.body) = Row(
+internal fun NavRow(
+    title: String,
+    value: String?,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    titleStyle: TextStyle = Type.body,
+    valueLines: Int = 1,
+) = Row(
     Modifier.fillMaxWidth().pressable(onClick, enabled = enabled, shape = RowShape, role = Role.Button)
         .heightIn(min = 48.dp).padding(vertical = space8),
     Arrangement.spacedBy(space12), Alignment.CenterVertically,
 ) {
     Column(Modifier.weight(1f)) {
         Text(title, style = titleStyle, color = colors.ink)
-        if (value != null) Text(value, style = Type.caption, color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (value != null) Text(value, style = Type.caption, color = colors.ink3, maxLines = valueLines, overflow = TextOverflow.Ellipsis)
     }
     Icon(Icons.Outlined.ChevronRight, null, Modifier.size(22.dp), tint = colors.ink3)
 }

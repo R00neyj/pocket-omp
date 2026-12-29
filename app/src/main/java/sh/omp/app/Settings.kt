@@ -16,6 +16,17 @@ class Settings(context: Context) {
         get() = store.getString("project", null)
         set(value) = store.edit().putString("project", value).apply()
 
+    /** False until the AI step of the first setup is passed. An install from before that step counts as past it once used. */
+    private val _setupDone = MutableStateFlow(
+        store.getBoolean("setup_done", false) || store.all.keys.any { it == "project" || it.startsWith("title.") },
+    )
+    val setupDone: StateFlow<Boolean> = _setupDone
+
+    fun finishSetup() {
+        _setupDone.value = true
+        store.edit().putBoolean("setup_done", true).apply()
+    }
+
     /** Which commands run without asking. */
     enum class Approval { Auto, Ask, All }
 
@@ -35,6 +46,11 @@ class Settings(context: Context) {
         _allowedApps.value = if (allowed) _allowedApps.value + app else _allowedApps.value - app
         store.edit().putStringSet("allowed_apps", _allowedApps.value).apply()
     }
+
+    /** The empty conversation made ahead for the hub, by session id. */
+    var freshSession: String?
+        get() = store.getString("fresh_session", null)
+        set(value) = store.edit().putString("fresh_session", value).apply()
 
     /** Names for conversations omp has not titled, by session id. */
     fun title(session: String): String? = store.getString("title.$session", null)

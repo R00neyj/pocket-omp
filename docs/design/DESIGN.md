@@ -30,6 +30,7 @@
 | 작업 대화와 승인 | [screens/conversation.md](screens/conversation.md) |
 | 화면 조작 | [screens/screen-control.md](screens/screen-control.md) |
 | 첫 설치, AI 연결 | [screens/setup.md](screens/setup.md) |
+| 프로젝트 파일 보기 | [screens/files.md](screens/files.md) |
 | 설정, / 명령 | [screens/settings.md](screens/settings.md) |
 | 오류, 알림 | [screens/errors.md](screens/errors.md) |
 | 화면에 글을 쓴다 | [writing.md](writing.md) |

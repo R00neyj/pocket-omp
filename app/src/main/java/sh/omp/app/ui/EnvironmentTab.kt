@@ -10,14 +10,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -27,12 +24,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,11 +40,12 @@ import sh.omp.app.env.Bundle
 import sh.omp.app.env.Environment
 import sh.omp.app.env.InstallException
 import sh.omp.app.i18n.t
+import java.io.IOException
 
 /** Installs outlive the screen that started them. */
 private val installs = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-private class Installer(private val app: App) {
+internal class Installer(private val app: App) {
     /** Packages whose setup did not finish; null until an install ends. */
     var failed by mutableStateOf<List<String>?>(null)
         private set
@@ -64,6 +61,8 @@ private class Installer(private val app: App) {
                 if (restart) app.agent.restart()
                 failed = result
             } catch (e: InstallException) {
+                error = e.message
+            } catch (e: IOException) {
                 error = e.message
             }
         }
@@ -81,33 +80,10 @@ private fun InstallState(app: App, installer: Installer) {
 }
 
 @Composable
-fun SetupScreen(app: App) {
-    val installer = remember { Installer(app) }
-    val progress by app.environment.progress.collectAsState()
-    var chosen by remember { mutableStateOf(setOf("base", "node", "python")) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("π", fontSize = 44.sp, color = Palette.accent)
-        Text("개발 환경 설치", fontSize = 22.sp)
-        Muted("필요한 도구를 고르면 이 폰에 바로 설치합니다. 나중에 설정의 개발 도구에서 추가할 수도 있습니다. 기본 구성은 약 170MB를 내려받으니 Wi-Fi 연결을 권장합니다.")
-        Environment.BUNDLES.forEach { bundle ->
-            BundleRow(bundle) {
-                Checkbox(bundle.id in chosen, { on -> chosen = if (on) chosen + bundle.id else chosen - bundle.id }, enabled = !bundle.required && progress == null)
-            }
-        }
-        InstallState(app, installer)
-        Button(
-            { installer.install(Environment.BUNDLES.filter { it.id in chosen }.flatMap { it.packages }, restart = true) },
-            Modifier.fillMaxWidth(), enabled = progress == null,
-        ) { Text("설치 시작") }
-    }
-}
-
-@Composable
 private fun BundleRow(bundle: Bundle, action: @Composable () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
     Column(Modifier.weight(1f)) {
-        Text(bundle.title, style = Type.body)
-        // The Go detail is the one that is a sentence rather than command names.
-        Muted(if (bundle.id == "go") t("tools.go_detail") else bundle.detail)
+        Text(t(bundle.title), style = Type.body)
+        Muted(t(bundle.detail))
     }
     action()
 }
@@ -149,8 +125,9 @@ fun AiSettings(app: App) {
     KeysPanel(app)
 }
 
+/** An `omp login` that opens sign-in pages in the browser and ends with the screen that asked for it. */
 @Composable
-private fun LoginPanel(app: App) {
+internal fun rememberLogin(app: App, onSignedIn: () -> Unit): OmpLogin {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val login = remember {
@@ -160,38 +137,32 @@ private fun LoginPanel(app: App) {
             } catch (_: ActivityNotFoundException) {
                 // No browser: the message panel still tells the user to finish there.
             }
-        }, onSignedIn = { app.agent.restart() })
+        }, onSignedIn = onSignedIn)
     }
-    var open by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
     DisposableEffect(login) { onDispose { login.close() } }
-    val models = modelChoices(app)
-    Card(Modifier.fillMaxWidth()) {
-        Heading(t("ai.login"))
-        val names = models.map { it.value.substringBefore('/') }.distinct()
-        Muted(if (names.isEmpty()) t("ai.none") else t("ai.connected", "names" to names.joinToString(), "count" to models.size))
-        OmpButton(t(if (open) "ai.close" else "ai.open"), { open = !open; if (open) login.open() else login.close() }, kind = ButtonKind.Quiet)
-        if (!open) return@Card
-        login.message?.let { Muted(it) }
-        val providers = login.providers
-        val chosen = login.chosen
-        when {
-            chosen != null -> {
-                Text(chosen, style = Type.bodyStrong)
-                if (login.url != null) {
-                    Muted(t("ai.browser_help"))
-                    OmpButton(t("ai.browser_again"), { login.openAgain() }, kind = ButtonKind.Quiet)
-                }
-                OmpButton(t("ai.other"), { login.open() }, kind = ButtonKind.Text)
+    return login
+}
+
+/** Everything an opened [login] shows: the providers, the wait for the browser and its questions. */
+@Composable
+internal fun LoginFlow(login: OmpLogin, onPick: (String) -> Unit = {}) {
+    login.message?.let { Muted(it) }
+    val providers = login.providers
+    val chosen = login.chosen
+    when {
+        chosen != null -> {
+            Text(chosen, style = Type.bodyStrong)
+            if (login.url != null) {
+                Muted(t("ai.browser_help"))
+                OmpButton(t("ai.browser_again"), { login.openAgain() }, kind = ButtonKind.Quiet)
             }
-            providers == null && login.message == null -> Muted(t("field.checking"))
-            providers == null -> OmpButton(t("common.retry"), { login.open() }, kind = ButtonKind.Quiet)
-            else -> {
-                SearchField(query, { query = it }, t("conversation.search"))
-                val shown = providers.withIndex().filter { it.value.contains(query.trim(), true) }
-                if (shown.isEmpty()) Muted(t("field.no_match", "query" to query.trim()))
-                shown.forEach { (index, name) -> NavRow(name, null, { login.login(index) }) }
-            }
+            OmpButton(t("ai.other"), { login.open() }, kind = ButtonKind.Text)
+        }
+        providers == null && login.message == null -> Muted(t("field.checking"))
+        providers == null -> OmpButton(t("common.retry"), { login.open() }, kind = ButtonKind.Quiet)
+        else -> ProviderList(providers) { index, name ->
+            onPick(name)
+            login.login(index)
         }
     }
     login.question?.let { question ->
@@ -208,6 +179,30 @@ private fun LoginPanel(app: App) {
     }
 }
 
+/** [onPick] gets the provider's place in the whole list, which is what `omp login` asks for. */
+@Composable
+internal fun ProviderList(providers: List<String>, onPick: (Int, String) -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    SearchField(query, { query = it }, t("conversation.search"))
+    val shown = providers.withIndex().filter { it.value.contains(query.trim(), true) }
+    if (shown.isEmpty()) Muted(t("field.no_match", "query" to query.trim()))
+    shown.forEach { (index, name) -> NavRow(name, null, { onPick(index, name) }) }
+}
+
+@Composable
+private fun LoginPanel(app: App) {
+    val login = rememberLogin(app) { app.agent.restart() }
+    var open by remember { mutableStateOf(false) }
+    val models = modelChoices(app)
+    Card(Modifier.fillMaxWidth()) {
+        Heading(t("ai.login"))
+        val names = models.map { it.value.substringBefore('/') }.distinct()
+        Muted(if (names.isEmpty()) t("ai.none") else t("ai.connected", "names" to names.joinToString(), "count" to models.size))
+        OmpButton(t(if (open) "ai.close" else "ai.open"), { open = !open; if (open) login.open() else login.close() }, kind = ButtonKind.Quiet)
+        if (open) LoginFlow(login)
+    }
+}
+
 @Composable
 private fun Ask(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) = Dialog(onDismiss) {
     Card(Modifier.fillMaxWidth()) {
@@ -221,7 +216,7 @@ private fun Ask(title: String, onDismiss: () -> Unit, content: @Composable () ->
 private val KEY_NAMES = listOf("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "GH_TOKEN")
 
 @Composable
-private fun KeysPanel(app: App) {
+internal fun KeysPanel(app: App) {
     val variables by app.settings.variables.collectAsState()
     var editing by remember { mutableStateOf<String?>(null) }
     Card(Modifier.fillMaxWidth()) {

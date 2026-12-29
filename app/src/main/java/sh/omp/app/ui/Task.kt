@@ -184,7 +184,7 @@ fun TaskScreen(view: TaskView, actions: TaskActions) {
             if (view.running && view.resume != null) Banner(t("screen_control.paused_here"), t("screen_control.resume"), view.resume)
             Talk(view, Modifier.weight(1f))
             if (view.running) Live(view)
-            if (view.draft != null) Composer(view, view.draft, actions, typing)
+            if (view.draft != null) Composer(view.transcript, view.running, view.draft, t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing)
         }
         Approval(view.prompts) { typing.requestFocus() }
     }
@@ -417,32 +417,38 @@ private fun Branch(text: String, agent: Boolean, last: Boolean) {
     }
 }
 
+/** The one place to write to omp: the hub and every conversation use it. With [projects], + also chooses the folder. */
 @Composable
-private fun Composer(view: TaskView, draft: String, actions: TaskActions, typing: FocusRequester) {
+internal fun Composer(
+    transcript: Transcript, running: Boolean, draft: String, hint: String, onDraft: (String) -> Unit, onSend: (String, List<Attachment>) -> Unit,
+    onStop: () -> Unit, onOption: (ConfigOption, String) -> Unit, typing: FocusRequester = remember { FocusRequester() }, projects: Projects? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val transcript = view.transcript
-    var images by remember(transcript) { mutableStateOf(emptyList<Attachment>()) }
+    var adding by remember { mutableStateOf(false) }
+    var choosingProject by remember { mutableStateOf(false) }
+    var images by remember(if (projects == null) transcript else Unit) { mutableStateOf(emptyList<Attachment>()) }
     var choosing by remember { mutableStateOf(false) }
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch { images = images + readImage(context, uri) }
     }
-    if (draft.startsWith("/") && ' ' !in draft && '\n' !in draft) Commands(transcript.commands, draft.drop(1)) { actions.draft("/$it ") }
+    fun pickImage() = photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    if (draft.startsWith("/") && ' ' !in draft && '\n' !in draft) Commands(transcript.commands, draft.drop(1)) { onDraft("/$it ") }
     Column(Modifier.padding(start = space12, end = space12, top = space4, bottom = space12)) {
         Gauge(transcript.usage)
         Column(Modifier.fillMaxWidth().background(colors.raised, RoundedCornerShape(24.dp))) {
             BasicTextField(
-                draft, actions.draft, Modifier.fillMaxWidth().focusRequester(typing).padding(start = space16, end = space16, top = space12),
+                draft, onDraft, Modifier.fillMaxWidth().focusRequester(typing).padding(start = space16, end = space16, top = space12),
                 textStyle = Type.body.copy(color = colors.ink), cursorBrush = SolidColor(colors.ink), maxLines = 6,
                 decorationBox = { field ->
                     Box {
-                        if (draft.isEmpty()) Text(t("conversation.input"), style = Type.body, color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (draft.isEmpty()) Text(hint, style = Type.body, color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         field()
                     }
                 },
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OmpIconButton(Icons.Outlined.Add, t("conversation.attach"), { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+                OmpIconButton(Icons.Outlined.Add, t(if (projects == null) "conversation.attach" else "composer.add"), { if (projects == null) pickImage() else adding = true })
                 if (images.isNotEmpty()) Text(
                     t("conversation.images", "count" to images.size) + " ✕",
                     Modifier.pressable({ images = emptyList() }, shape = RoundedCornerShape(8.dp), role = Role.Button).padding(space8), style = Type.caption, color = colors.ink2, softWrap = false,
@@ -459,18 +465,23 @@ private fun Composer(view: TaskView, draft: String, actions: TaskActions, typing
                 }
                 transcript.usage?.cost?.takeIf { it > 0 }?.let { Text(Format.cost(it), Modifier.padding(horizontal = space4), style = Type.captionNumber, color = colors.ink2, softWrap = false) }
                 val ready = draft.isNotBlank() || images.isNotEmpty()
-                if (view.running && !ready) OmpIconButton(Icons.Filled.Stop, t("common.stop"), actions.stop, solid = true)
+                if (running && !ready) OmpIconButton(Icons.Filled.Stop, t("common.stop"), onStop, solid = true)
                 else OmpIconButton(Icons.Outlined.ArrowUpward, t("common.send"), {
                     // The draft is cleared first: a refused message puts itself back.
                     val sent = images
-                    actions.draft("")
+                    onDraft("")
                     images = emptyList()
-                    actions.send(draft.trim(), sent)
+                    onSend(draft.trim(), sent)
                 }, solid = ready, enabled = ready)
             }
         }
     }
-    if (choosing) OptionSheet(transcript.options, { choosing = false }, actions.option)
+    if (adding && projects != null) PickSheet(t("composer.add"), { adding = false }) {
+        item { Choose(t("project.title"), projects.name ?: t("project.none"), null, false) { adding = false; choosingProject = true } }
+        item { Choose(t("conversation.attach"), null, null, false) { adding = false; pickImage() } }
+    }
+    if (choosingProject && projects != null) ProjectSheet(projects) { choosingProject = false }
+    if (choosing) OptionSheet(transcript.options, { choosing = false }, onOption)
 }
 
 @Composable
@@ -523,9 +534,9 @@ private fun OptionSheet(options: List<ConfigOption>, onDismiss: () -> Unit, onPi
     var id by remember { mutableStateOf<String?>(null) }
     var query by remember(id) { mutableStateOf("") }
     val option = options.firstOrNull { it.id == id }
-    PickSheet(option?.name ?: t("conversation.settings"), onDismiss) {
+    PickSheet(option?.let { optionName(it) } ?: t("conversation.settings"), onDismiss) {
         if (option == null) items(options, key = { it.id }) {
-            Choose(it.name, null, if (it.category == "thought_level") effort(it.current, it.currentName) else it.currentName, false) { id = it.id }
+            Choose(optionName(it), null, if (it.category == "thought_level") effort(it.current, it.currentName) else it.currentName, false) { id = it.id }
         } else {
             if (option.choices.size > SEARCH_FROM) searchRow(query) { query = it }
             items(option.choices.matching(query), key = { it.value }) {
@@ -534,6 +545,9 @@ private fun OptionSheet(options: List<ConfigOption>, onDismiss: () -> Unit, onPi
         }
     }
 }
+
+@Composable
+private fun optionName(option: ConfigOption): String = "option.${option.category}".let { key -> t(key).takeIf { it != key } ?: option.name }
 
 /** A list to choose from, in a sheet. */
 @OptIn(ExperimentalMaterial3Api::class)

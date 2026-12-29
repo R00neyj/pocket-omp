@@ -42,7 +42,9 @@ class SampleActivity : ComponentActivity() {
                         sample == "parts" -> PartsSample()
                         sample.startsWith("task") -> TaskSample(sample)
                         sample.startsWith("settings") -> SettingsSample(sample)
-                        else -> Hub(remember { hub(sample) }, {}, {}, {})
+                        sample.startsWith("setup") -> SetupSample(sample)
+                        sample.startsWith("files") -> FilesSample(sample)
+                        else -> Hub(remember { hub(sample) }, {}, {}) { SampleComposer() }
                     }
                 } }
             }

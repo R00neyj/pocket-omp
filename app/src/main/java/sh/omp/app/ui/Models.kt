@@ -105,7 +105,7 @@ internal class ModelSettings(private val app: App, private val notices: Notices)
 /** The models omp offers. The last list is kept while omp restarts, when it has none for a moment. */
 @Composable
 internal fun modelChoices(app: App): List<Choice> {
-    val now = app.agent.transcript.options.firstOrNull { it.id == "model" }?.choices.orEmpty()
+    val now = (app.agent.fresh?.transcript ?: app.agent.transcript).options.firstOrNull { it.id == "model" }?.choices.orEmpty()
     val last = remember { arrayOf(now) }
     if (now.isNotEmpty()) last[0] = now
     return last[0]

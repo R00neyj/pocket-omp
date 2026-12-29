@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -72,7 +73,7 @@ private const val COMMAND_LINES = 3
 const val APPROVE_DELAY_MS = 500L
 
 @Composable
-fun Hub(state: HubState, onSettings: () -> Unit, onRetry: () -> Unit, onSend: (String) -> Unit) {
+fun Hub(state: HubState, onSettings: () -> Unit, onRetry: () -> Unit, composer: @Composable () -> Unit) {
     var allWaiting by rememberSaveable { mutableStateOf(false) }
     var allDone by rememberSaveable { mutableStateOf(false) }
     val pane = colors.pane
@@ -128,7 +129,7 @@ fun Hub(state: HubState, onSettings: () -> Unit, onRetry: () -> Unit, onSend: (S
             }
             item(key = "credit") { Credit() }
         }
-        NewTask(onSend)
+        composer()
     }
 }
 
@@ -171,7 +172,7 @@ private fun Ask(item: HubState.Waiting, modifier: Modifier) = Card(modifier.fill
 
 @Composable
 private fun TaskRow(title: String, time: String, onOpen: () -> Unit, below: @Composable () -> Unit) = Column(
-    Modifier.fillMaxWidth().pressable(onOpen, shape = RowShape, role = Role.Button)
+    Modifier.fillMaxWidth().pressable(onOpen, shape = RoundedCornerShape(12.dp), role = Role.Button)
         .heightIn(min = 48.dp).padding(horizontal = space12, vertical = space8)
         .semantics(mergeDescendants = true) {},
     Arrangement.Center,
@@ -222,26 +223,4 @@ private fun Credit() = Column(Modifier.section(space24).padding(bottom = space16
     val open = LocalUriHandler.current
     Text(t("hub.credit"), Modifier.padding(start = space4, bottom = space8), style = Type.caption, color = colors.ink3)
     Pair("omp.sh ↗", { open.openUri("https://omp.sh") }, "stencil.so ↗", { open.openUri("https://stencil.so") }, endKind = ButtonKind.Quiet)
-}
-
-@Composable
-private fun NewTask(onSend: (String) -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
-    Row(
-        Modifier.padding(start = space12, end = space12, top = space4, bottom = space12).fillMaxWidth()
-            .background(colors.raised, RoundedCornerShape(24.dp)).heightIn(min = 48.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        BasicTextField(
-            text, { text = it }, Modifier.weight(1f).padding(start = space16, top = 13.dp, bottom = 13.dp),
-            textStyle = Type.body.copy(color = colors.ink), cursorBrush = SolidColor(colors.ink), maxLines = 6,
-            decorationBox = { field ->
-                Box {
-                    if (text.isEmpty()) Text(t("hub.input"), style = Type.body, color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    field()
-                }
-            },
-        )
-        OmpIconButton(Icons.Outlined.ArrowUpward, t("common.send"), { onSend(text.trim()); text = "" }, solid = text.isNotBlank(), enabled = text.isNotBlank())
-    }
 }

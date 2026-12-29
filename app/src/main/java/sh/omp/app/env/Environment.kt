@@ -26,6 +26,7 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
+/** [title] and [detail] are keys of the language files. */
 data class Bundle(val id: String, val title: String, val detail: String, val packages: List<String>, val required: Boolean = false)
 
 data class Progress(val label: String, val fraction: Float)
@@ -279,13 +280,13 @@ class Environment(context: Context) {
         )
 
         val BUNDLES = listOf(
-            Bundle("base", "omp + 기본 도구", "bash, git, ripgrep, curl 등", REQUIRED, required = true),
-            Bundle("node", "Node.js", "node, npm, npx", listOf("nodejs")),
-            Bundle("python", "Python", "python, pip", listOf("python", "python-pip")),
-            Bundle("cpp", "C/C++", "clang, make, cmake", listOf("clang", "make", "cmake")),
-            Bundle("github", "GitHub · SSH", "gh, ssh", listOf("gh", "openssh")),
-            Bundle("go", "Go", "go 컴파일러", listOf("golang")),
-            Bundle("rust", "Rust", "rustc, cargo", listOf("rust")),
+            Bundle("base", "tools.base", "tools.base_detail", REQUIRED, required = true),
+            Bundle("node", "tools.node", "tools.node_detail", listOf("nodejs")),
+            Bundle("python", "tools.python", "tools.python_detail", listOf("python", "python-pip")),
+            Bundle("cpp", "tools.cpp", "tools.cpp_detail", listOf("clang", "make", "cmake")),
+            Bundle("github", "tools.github", "tools.github_detail", listOf("gh", "openssh")),
+            Bundle("go", "tools.go", "tools.go_detail", listOf("golang")),
+            Bundle("rust", "tools.rust", "tools.rust_detail", listOf("rust")),
         )
     }
 }

@@ -17,6 +17,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import sh.omp.app.screen.ScreenService
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import sh.omp.app.acp.Transcript
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +36,7 @@ import sh.omp.app.acp.FormPrompt
 import sh.omp.app.acp.PermissionPrompt
 import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
+import java.io.File
 
 private enum class Page { Hub, Task, Files, Settings }
 
@@ -46,31 +49,43 @@ fun Home(app: App) {
     var launching by remember { mutableStateOf(!launched) }
     BackHandler(page != Page.Hub) { page = if (page == Page.Files) Page.Task else Page.Hub }
 
-    if (!remember(installed) { app.environment.ready }) {
-        Surface(Modifier.fillMaxSize(), color = Palette.background) { Box(Modifier.systemBarsPadding().imePadding()) { SetupScreen(app) } }
+    val setupDone by app.settings.setupDone.collectAsState()
+    if (!setupDone || !remember(installed) { app.environment.ready }) {
+        Surface(Modifier.fillMaxSize(), color = Palette.background) { SetupScreen(app) }
         return
     }
     Box {
         when (page) {
             Page.Hub -> Hub(
                 hubState(agent) { page = Page.Task }, onSettings = { page = Page.Settings },
-                onRetry = { agent.restart() }, onSend = { agent.begin(it); page = Page.Task },
-            )
+                onRetry = { agent.restart() }, 
+            ) {
+                var draft by rememberSaveable { mutableStateOf("") }
+                val projects = Projects(app.environment.projects, agent.project, agent::chooseProject)
+                LaunchedEffect(agent.status, agent.project, agent.fresh == null) { if (agent.status == AgentStatus.Ready) agent.prepare() }
+                val fresh = agent.fresh
+                // Kept while the next one is made, so the model line does not blink.
+                var transcript by remember { mutableStateOf(fresh?.transcript ?: Transcript()) }
+                if (fresh != null) transcript = fresh.transcript
+                Composer(
+                    transcript, running = false, draft, projects.hint(), { draft = it },
+                    onSend = { text, images -> agent.begin(text, images); page = Page.Task },
+                    onStop = {}, onOption = { option, value -> agent.setOption(agent.fresh, option, value) }, projects = projects,
+                )
+            }
             Page.Task -> {
                 val task = agent.current
                 val paused by ScreenService.paused.collectAsState()
                 key(task) {
                     TaskScreen(
                         TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }),
-                        TaskActions({ page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, agent::setOption) { page = Page.Files },
+                        TaskActions({ page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, { option, value -> agent.setOption(task, option, value) }) { page = Page.Files },
                     )
                 }
             }
-            Page.Files -> Framed(t("files.title"), { page = Page.Task }) {
-                Files(agent.project) { path ->
-                    agent.current?.run { draft = (draft.trimEnd() + " @" + path.path + " ").trimStart() }
-                    page = Page.Task
-                }
+            Page.Files -> Files(agent.current?.let { File(it.cwd) } ?: agent.project, { page = Page.Task }) { path ->
+                agent.current?.run { draft = (draft.trimEnd() + " @" + path.path + " ").trimStart() }
+                page = Page.Task
             }
             Page.Settings -> SettingsScreen(app) { page = Page.Hub }
         }
@@ -114,7 +129,7 @@ private fun hubState(agent: AgentController, onOpen: () -> Unit): HubState {
         val plan = task.transcript.plan
         HubState.Running(task.id, task.transcript.title ?: untitled, task.activity?.let(language::toolName), task.startedAt, plan.count { it.status == "completed" }, plan.size, open(task))
     }
-    val done = agent.sessions.filterNot { agent.isRunning(it.id) || agent.isWaiting(it.id) }.map { session ->
+    val done = agent.sessions.filterNot { it.id == agent.fresh?.id || agent.isRunning(it.id) || agent.isWaiting(it.id) }.map { session ->
         val changed = agent.task(session.id)?.takeIf { it.transcript.entries.isNotEmpty() }?.changedFiles
         HubState.Done(
             session.id, session.title, changed?.let { if (it > 0) language.text("hub.done.changed", "count" to it) else answered },

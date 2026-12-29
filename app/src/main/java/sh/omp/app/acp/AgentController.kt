@@ -14,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -219,8 +221,9 @@ class AgentController(
             next.canSteer = hello.obj("_meta")?.obj("steering")?.bool("supported") == true
             refreshSessions()
             val previous = resume?.let { id -> sessions.firstOrNull { it.id == id } }
-            if (previous != null) load(previous) else create()
+            if (previous != null) load(previous)
             status = AgentStatus.Ready
+            ready()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -270,15 +273,14 @@ class AgentController(
     private fun settle() {
         tasks.values.forEach { it.settle() }
         tasks.clear()
+        fresh = null
     }
 
-    fun openProject(directory: File) = act {
+    /** Where the next conversation starts. */
+    fun chooseProject(directory: File) {
         project = directory
         settings.project = directory.path
-        create()
     }
-
-    fun newSession() = act { create() }
 
     fun openSession(info: SessionInfo) = act {
         project = File(info.cwd)
@@ -288,31 +290,67 @@ class AgentController(
 
     fun loadSessions() = act { refreshSessions() }
 
+    /** An empty conversation kept ready for the hub's composer, so its model can be seen and chosen before sending. */
+    var fresh by mutableStateOf<AgentTask?>(null)
+        private set
+    private val preparing = Mutex()
+
+    fun prepare() = act { ready() }
+
+    private suspend fun ready(): AgentTask = preparing.withLock {
+        val old = fresh
+        if (old != null && old.cwd == project.path) return old
+        // An unused one outlives the process that made it, so it is taken up again instead of piling up.
+        val next = settings.freshSession?.takeIf { old == null }?.let { reopen(it) } ?: create()
+        settings.freshSession = next.id
+        fresh = next
+        // Closing an empty conversation also removes it from omp's list.
+        if (old != null) discard(old.id)
+        next
+    }
+
+    private suspend fun reopen(id: String): AgentTask? = try {
+        val task = task(id, project.path)
+        val result = request("session/load") { put("sessionId", id); session(project.path) }
+        task.transcript.options = Transcript.parseOptions(result)
+        task
+    } catch (_: RpcException) {
+        tasks -= id
+        null
+    }
+
+    private suspend fun discard(id: String) {
+        tasks -= id
+        request("session/close") { put("sessionId", id) }
+    }
+
     /** Starts a new conversation with [text]. */
-    fun begin(text: String) = act {
-        if (current?.transcript?.entries?.isEmpty() != true) {
-            // The conversation left behind must not show while the new one is made.
-            current = null
-            empty.clear()
-            try {
-                create()
-            } catch (e: Exception) {
-                empty.entries += Entry.User(text)
-                throw e
-            }
+    fun begin(text: String, images: List<Attachment> = emptyList()) = act {
+        // The conversation left behind must not show while the new one is made.
+        current = null
+        empty.clear()
+        val next = try {
+            ready()
+        } catch (e: Exception) {
+            empty.entries += Entry.User(text, images.size)
+            throw e
         }
-        send(text)
+        fresh = null
+        settings.freshSession = null
+        current = next
+        send(text, images)
     }
 
     fun show(task: AgentTask) {
         current = task
     }
 
-    private suspend fun create() {
+    private suspend fun create(): AgentTask {
         val cwd = project.path
+        project.mkdirs()
         val result = request("session/new") { session(cwd) }
         val id = result.string("sessionId") ?: throw IOException("omp가 대화 번호를 보내지 않았습니다")
-        current = task(id, cwd).also { it.transcript.options = Transcript.parseOptions(result) }
+        return task(id, cwd).also { it.transcript.options = Transcript.parseOptions(result) }
     }
 
     private suspend fun load(info: SessionInfo) {
@@ -361,8 +399,8 @@ class AgentController(
         }
     }
 
-    fun setOption(option: ConfigOption, value: String) = act {
-        val target = current ?: return@act
+    fun setOption(target: AgentTask?, option: ConfigOption, value: String) = act(target) {
+        if (target == null) return@act
         val result = request("session/set_config_option") {
             put("sessionId", target.id)
             put("configId", option.id)

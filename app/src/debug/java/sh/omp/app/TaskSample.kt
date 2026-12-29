@@ -16,9 +16,12 @@ import sh.omp.app.acp.Entry
 import sh.omp.app.acp.PermissionPrompt
 import sh.omp.app.acp.Prompt
 import sh.omp.app.acp.Transcript
+import sh.omp.app.ui.Composer
+import sh.omp.app.ui.Projects
 import sh.omp.app.ui.TaskActions
 import sh.omp.app.ui.TaskScreen
 import sh.omp.app.ui.TaskView
+import java.io.File
 
 private const val ANSWER = "환불할 때 할인 금액을 두 번 빼고 있었어요. 한 번만 빼도록 고쳤어요.\n\n주문을 저장할 때 이미 할인된 금액을 `total`에 넣는데, 환불 함수가 같은 할인을 다시 빼서 금액이 음수가 됐어요. **\"할인\"**이 결제 금액의 절반을 넘는 주문에서만 생기던 문제예요.\n\n- 환불 계산에서 할인을 한 번만 빼요\n- 금액이 0보다 작아지면 오류를 내고 멈춰요\n\n이미 음수로 기록된 환불이 12건 있어요."
 
@@ -95,4 +98,14 @@ private fun Transcript.fill(name: String) {
     }
     update("""{"sessionUpdate":"plan","entries":[{"content":"a","status":"completed"},{"content":"b","status":"completed"},{"content":"c","status":"in_progress"}]}""")
     usage(420_000, 1_000_000, 1.84)
+}
+
+@Composable
+fun SampleComposer() {
+    val transcript = remember { Transcript().apply { options("Claude Opus 5.6") } }
+    var draft by remember { mutableStateOf("") }
+    val root = remember { File("/projects") }
+    var project by remember { mutableStateOf(File(root, "아주-긴-이름의-프로젝트-very-long-name")) }
+    val projects = Projects(root, project) { project = it }
+    Composer(transcript, false, draft, projects.hint(), { draft = it }, { _, _ -> draft = "" }, {}, { _, _ -> }, projects = projects)
 }
