@@ -70,7 +70,7 @@ class AgyTest {
     @Test
     fun onlyAllowingEverythingAddsTheSkipFlags() {
         assertEquals(
-            listOf("/omp", "acp", "--approval-mode", "write", "--config", "/p.yml", "-e", "/m.ts"),
+            listOf("/omp", "acp", "--approval-mode", "write", "--config", "/p.yml", "--trusted-extension", "/m.ts"),
             ompCommand("/omp", Settings.Approval.Auto, "/p.yml", "/m.ts"),
         )
         assertEquals("yolo", ompCommand("/omp", Settings.Approval.All, "/p.yml", "/m.ts")[3])

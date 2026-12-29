@@ -492,6 +492,8 @@
     "notice.warranty": "이 앱은 보증 없이 제공돼요",
     "notice.agree": "동의하고 시작",
     "notice.close": "앱 닫기",
-    "hub.pick": "작업을 선택하거나\n새 세션을 시작해 주세요"
+    "hub.pick": "작업을 선택하거나\n새 세션을 시작해 주세요",
+    "link.title": "이 주소를 열까요?",
+    "link.open": "브라우저로 열기"
   }
 }

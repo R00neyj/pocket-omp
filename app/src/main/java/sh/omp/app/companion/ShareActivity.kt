@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Parcelable
 import android.provider.OpenableColumns
 import android.widget.Toast
 import sh.omp.app.App
@@ -20,12 +21,11 @@ class ShareActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as App
-        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
-        @Suppress("DEPRECATION")
-        val uris: List<Uri> = if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
-            intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
-        } else {
-            listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        val (text, uris) = try {
+            given()
+        } catch (_: RuntimeException) {
+            // Any app can start this, with extras that cannot be read.
+            return finish()
         }
         thread {
             val folder = File(app.environment.home, "shared")
@@ -60,6 +60,13 @@ class ShareActivity : Activity() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun given(): Pair<String, List<Uri>> {
+        val streams: List<Any?> = if (intent.action == Intent.ACTION_SEND_MULTIPLE) intent.getParcelableArrayListExtra<Parcelable>(Intent.EXTRA_STREAM).orEmpty()
+        else listOf(intent.getParcelableExtra<Parcelable>(Intent.EXTRA_STREAM))
+        return intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty().take(MAX_TEXT) to streams.filterIsInstance<Uri>().take(MAX_FILES)
+    }
+
     private fun copy(uri: Uri, folder: File): File {
         // A file: address could point at this app's own private files and put them into the draft.
         if (uri.scheme != "content") throw IOException()
@@ -77,5 +84,10 @@ class ShareActivity : Activity() {
             throw IOException(e)
         } ?: throw IOException()
         return input.use { Shared.copy(it, folder, name ?: uri.lastPathSegment ?: "file") }
+    }
+
+    private companion object {
+        const val MAX_FILES = 20
+        const val MAX_TEXT = 100_000
     }
 }

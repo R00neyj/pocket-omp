@@ -50,8 +50,9 @@ class AgyEngine(private val environment: Environment, private val agy: Agy) : Ag
 /** The app updates agy itself; `agy update` does not work on Android. */
 internal val AGY_VARIABLES = mapOf("AGY_CLI_DISABLE_AUTO_UPDATE" to "true")
 
+/** Only the app's own extension is loaded. Those lying in a project would run without a question as soon as it is opened. */
 internal fun ompCommand(binary: String, approval: Settings.Approval, policy: String, extension: String) =
-    listOf(binary, "acp", "--approval-mode", if (approval == Settings.Approval.All) "yolo" else "write", "--config", policy, "-e", extension)
+    listOf(binary, "acp", "--approval-mode", if (approval == Settings.Approval.All) "yolo" else "write", "--config", policy, "--trusted-extension", extension)
 
 internal fun agyCommand(binary: String, approval: Settings.Approval) =
     listOfNotNull(binary, "acp", "--dangerously-skip-permissions".takeIf { approval == Settings.Approval.All })

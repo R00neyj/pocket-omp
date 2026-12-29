@@ -23,7 +23,10 @@ import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
-import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 class ToolResult(val text: String, val jpeg: ByteArray? = null, val isError: Boolean = false)
 
@@ -59,7 +62,7 @@ class McpServer(private val name: String, tools: List<Tool>) {
 
     private val tools = tools.associateBy { it.name }
     private val socket = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
-    private val workers = Executors.newCachedThreadPool { Thread(it, "mcp").apply { isDaemon = true } }
+    private val workers = ThreadPoolExecutor(0, MAX_CLIENTS, 60, TimeUnit.SECONDS, SynchronousQueue(), { Thread(it, "mcp").apply { isDaemon = true } })
 
     val url = "http://127.0.0.1:${socket.localPort}/mcp"
     val token: String = ByteArray(32).also(SecureRandom()::nextBytes).let(Base64.getUrlEncoder().withoutPadding()::encodeToString)
@@ -67,8 +70,18 @@ class McpServer(private val name: String, tools: List<Tool>) {
     fun start() {
         Thread({
             while (true) {
-                val client = socket.accept()
-                workers.execute { serve(client) }
+                // Any app can knock here, so too many at once are turned away and must not end the app.
+                val client = try {
+                    socket.accept()
+                } catch (_: IOException) {
+                    Thread.sleep(1_000)
+                    continue
+                }
+                try {
+                    workers.execute { serve(client) }
+                } catch (_: RejectedExecutionException) {
+                    client.close()
+                }
             }
         }, "mcp-accept").apply { isDaemon = true }.start()
     }
@@ -93,6 +106,7 @@ class McpServer(private val name: String, tools: List<Tool>) {
         while (true) {
             val header = line(input)
             if (header.isEmpty()) break
+            if (headers.size == MAX_HEADERS) return "431 Request Header Fields Too Large" to ""
             headers[header.substringBefore(':').lowercase()] = header.substringAfter(':').trim()
         }
         val authorized = MessageDigest.isEqual(headers["authorization"].orEmpty().toByteArray(), "Bearer $token".toByteArray())
@@ -192,6 +206,8 @@ class McpServer(private val name: String, tools: List<Tool>) {
         /** Conversations that must not see other apps. */
         const val NO_SCREEN = "noscreen"
         private const val MAX_BODY = 4 shl 20
+        private const val MAX_HEADERS = 64
+        private const val MAX_CLIENTS = 32
         private const val MAX_LINE = 16 shl 10
         private const val REPORT = "/report"
     }

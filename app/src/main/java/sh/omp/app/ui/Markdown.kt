@@ -1,22 +1,28 @@
 package sh.omp.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -26,12 +32,13 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withLink
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import sh.omp.app.i18n.t
 
 sealed interface Block {
     data class Paragraph(val text: String) : Block
@@ -205,7 +212,28 @@ private fun inline(text: String, colors: Colors, fresh: Int = 0, ink: Color = co
 }
 
 @Composable
-fun Markdown(source: String, modifier: Modifier = Modifier, fresh: Int = 0) {
+fun Markdown(source: String, modifier: Modifier = Modifier, fresh: Int = 0) = AskBeforeOpening { Blocks(source, modifier, fresh) }
+
+/** A link's text can hide where it leads, and its address can carry something away: the whole address is shown first. */
+@Composable
+private fun AskBeforeOpening(content: @Composable () -> Unit) {
+    val browser = LocalUriHandler.current
+    var asked by remember { mutableStateOf<String?>(null) }
+    val asking = remember { object : UriHandler { override fun openUri(uri: String) { asked = uri } } }
+    CompositionLocalProvider(LocalUriHandler provides asking, content)
+    asked?.let { url ->
+        PickSheet(t("link.title"), { asked = null }) {
+            item { Code(url, Modifier.fillMaxWidth(), wrap = true) }
+            item {
+                OmpButton(t("link.open"), { asked = null; runCatching { browser.openUri(url) } }, Modifier.padding(top = space12))
+                OmpButton(t("ai.cancel"), { asked = null }, kind = ButtonKind.Text)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Blocks(source: String, modifier: Modifier, fresh: Int) {
     val blocks = remember(source) { parseMarkdown(source) }
     val colors = colors
     Column(modifier) {

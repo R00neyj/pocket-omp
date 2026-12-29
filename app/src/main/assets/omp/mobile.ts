@@ -22,43 +22,63 @@ function brings(tool: string, input: any): string[] {
 	if (/^mcp__phone_calendar_/.test(tool)) return ["outside", "private"];
 	if (tool === "web_search" || tool === "browser" || tool === "github") return ["outside"];
 	if (/\/files\/home\/shared\//.test(JSON.stringify(input ?? {}))) return ["outside", "private"];
-	if (tool === "read" && /^(https?|ssh|pr|issue|mcp):/.test(String(input?.path ?? ""))) return ["outside"];
+	if (remote(input?.path)) return ["outside"];
 	if (/^mcp__/.test(tool) && !/^mcp__phone_/.test(tool)) return ["outside"];
 	if (tool === "bash" && /\b(curl|wget|gh|ssh|scp|nc)\b/.test(String(input?.command ?? ""))) return ["outside"];
 	return [];
 }
 
-const QUIET = /^\s*(ls|cat|pwd|echo|head|tail|wc|sort|uniq|cut|grep|rg|fd|file|stat|du|df|date|which|basename|dirname|realpath|diff|jq|true|cd|git\s+(status|log|diff|show|branch|rev-parse|blame))\b[^`$><&]*$/;
+/** Whether a path a file tool was given leads off this phone. Selectors such as `Main.kt:10-20` do not. */
+export function remote(path: unknown): boolean {
+	return [path].flat().some(paths => String(paths ?? "").split(";").some(part => {
+		const at = part.trim();
+		const scheme = /^([a-z][a-z0-9+-]*):(?:\/\/|(?=[^\d-]))/i.exec(at)?.[1]?.toLowerCase();
+		return /^www\./i.test(at) || /^(\[[^\]]*\]|[^\s/:]+):\d+\//.test(at) || (scheme !== undefined && !LOCAL.has(scheme) && !/^[^/]*:(raw|conflicts)\b/.test(at));
+	}));
+}
+const LOCAL = new Set(["local", "skill", "agent", "history", "session", "artifact", "memory", "rule", "omp", "help", "proc", "git", "file"]);
+
+/** Commands that only read or print here, whatever options they are given. Programs that can start others (fd -x, git with a hook in its config) are not among them. */
+const QUIET = /^\s*(ls|cat|pwd|echo|head|tail|wc|uniq|cut|grep|stat|du|df|which|basename|dirname|realpath|diff|jq|true|cd)\b[^`$><&]*$/;
+/** These can start others only through long options and -z. */
+const PLAIN = /^\s*(rg|sort)(\s+(-[a-yA-Z0-9]+|[^-\s`$><&][^\s`$><&]*))*\s*$/;
 
 /** Reads and writes on this phone only. Anything else can reach the network, if only through a script. */
 export function staysHere(command: string): boolean {
-	return command.split(/&&|\|\||[;|\n]/).every(part => part.trim() === "" || QUIET.test(part));
+	return command.split(/&&|\|\||[;|\n]/).every(part => part.trim() === "" || QUIET.test(part) || PLAIN.test(part));
+}
+
+/** Tools that cannot carry anything away. Whatever is not named here is asked about, so a tool omp adds later is too. */
+const HARMLESS = /^(glob|find|todo|ask|wait|goal|yield|ast_grep|mcp__phone_(screen_(read|shot|tap|swipe|type|key)|app_(open|list)|time_now|news_read|notifications_read|calendar_read|schedule_(create|list|remove)|forget|package_search))$/;
+
+/** Changing a file outside the project could change what a harmless command does. */
+function outside(input: any, cwd: string): boolean {
+	const text = typeof input?.path === "string" ? input.path : JSON.stringify(input ?? {});
+	if (typeof input?.path !== "string") return /(^|[\s"'])(\/data\/|\/storage\/|\/sdcard|~\/|(\.\.\/)+)/.test(text.split(cwd + "/").join(""));
+	return /(^|\/)\.\.(\/|$)|^~/.test(text) || (text.startsWith("/") && !text.startsWith(cwd + "/"));
 }
 
 /** The call as the user should see it, or undefined when it cannot carry anything away. */
-function carries(tool: string, input: any): string | undefined {
+export function carries(tool: string, input: any, cwd: string, unasked: boolean): string | undefined {
+	const shown = `${tool}\n${typeof input?.path === "string" ? input.path : JSON.stringify(input, null, 2)}`;
 	switch (tool) {
 		case "bash":
 			return staysHere(String(input?.command ?? "")) ? undefined : String(input?.command ?? "");
 		case "eval":
 			return String(input?.code ?? "");
-		case "task":
-		case "web_search":
-		case "browser":
-		case "github":
-		case "generate_image":
-			return `${tool}\n${JSON.stringify(input, null, 2)}`;
 		case "read":
 		case "grep":
-			return /(^|;)\s*(https?|ssh|mcp):/.test(String(input?.path ?? "")) ? `${tool}\n${input.path}` : undefined;
+			return remote(input?.path) ? shown : undefined;
 		case "write":
 		case "edit":
-			return /^(ssh|mcp|agent):/.test(String(input?.path ?? "")) ? `${tool}\n${input.path}` : undefined;
+		case "ast_edit":
+			return remote(input?.path) || /^agent:/.test(String(input?.path ?? "")) || outside(input, cwd) ? shown : undefined;
+		case "mcp__phone_url_open":
+		case "mcp__phone_calendar_add":
+			// The app's own rules ask about these already, except when the user allowed everything.
+			return unasked ? shown : undefined;
 	}
-	// The app asks for its own tools that need it; tools of other servers are strangers.
-	// A new session or a memory would take what was read here past this check.
-	if (/^mcp__phone_(package_install|task_create|remember)$/.test(tool)) return `${tool}\n${JSON.stringify(input)}`;
-	return /^mcp__/.test(tool) && !/^mcp__phone_/.test(tool) ? `${tool}\n${JSON.stringify(input, null, 2)}` : undefined;
+	return HARMLESS.test(tool) && !remote(input?.path) ? undefined : shown;
 }
 
 /** The conversation this belongs to. A subagent's session file lies in a folder named after the one it works for. */
@@ -165,7 +185,7 @@ export default function (pi: any) {
 	pi.on("tool_call", async (event: any, ctx: any) => {
 		const read = marks(ctx);
 		if (!read.has("outside") || !read.has("private")) return;
-		const shown = carries(event.toolName, event.input);
+		const shown = carries(event.toolName, event.input, String(ctx.cwd ?? ""), ctx.getApprovalMode?.() === "yolo");
 		if (shown === undefined) return;
 		if (ctx.agent?.kind === "sub") return { block: true, reason: "A subagent cannot ask the user, and this conversation has read private and outside text. Leave this step to the agent that started you." };
 		const allowed = await ctx.ui.confirm("pocket-omp/guard", JSON.stringify({ tool: event.toolName, detail: shown, why: event.input?.i ?? event.input?._i }));

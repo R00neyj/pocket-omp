@@ -492,6 +492,8 @@
     "notice.warranty": "The app comes without warranty",
     "notice.agree": "Agree and start",
     "notice.close": "Close app",
-    "hub.pick": "Choose a task\nor start a new session"
+    "hub.pick": "Choose a task\nor start a new session",
+    "link.title": "Open this address?",
+    "link.open": "Open in browser"
   }
 }
