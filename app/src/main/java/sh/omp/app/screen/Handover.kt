@@ -7,6 +7,8 @@ class Handover private constructor(val what: String, val facts: List<Pair<String
         private const val LABEL = 24
         private const val VALUE = 80
         private const val FACTS = 5
+        /** Far more than any limit keeps, so that the patterns never run over a huge input. */
+        private const val INPUT = 2_000
 
         /** Invisible characters, such as direction overrides, which could reorder an amount or hide an address. */
         private val HIDDEN = Regex("\\p{Cf}")
@@ -26,7 +28,7 @@ class Handover private constructor(val what: String, val facts: List<Pair<String
         }
 
         private fun clean(text: String, limit: Int): String {
-            val plain = text.replace(HIDDEN, "").replace(SPACE, " ").replace(LINK, "").replace(SPACE, " ").trim()
+            val plain = text.take(INPUT).dropLastWhile(Char::isHighSurrogate).replace(HIDDEN, "").replace(SPACE, " ").replace(LINK, "").replace(SPACE, " ").trim()
             // Counted in code points, so that no character is cut in half.
             if (plain.codePointCount(0, plain.length) <= limit) return plain
             return plain.substring(0, plain.offsetByCodePoints(0, limit - 1)).trimEnd() + "…"

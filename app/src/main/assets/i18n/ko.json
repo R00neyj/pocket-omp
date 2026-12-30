@@ -642,6 +642,7 @@
     "screen_control.handover_ok": "알겠어요",
     "screen_control.handover_back": "omp로 돌아가기",
     "screen_control.handover_pill": "직접 할 차례",
+    "screen_control.handover_paused_why": "직접 할 일을 넘긴 작업이 아직 진행 중이에요. 계속하기를 눌러야 이어서 해요",
     "tool.time_now": "시각 확인",
     "tool.calendar_read": "캘린더 보기",
     "tool.calendar_add": "일정 추가",

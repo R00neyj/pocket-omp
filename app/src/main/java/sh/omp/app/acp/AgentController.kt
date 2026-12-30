@@ -247,6 +247,8 @@ class AgentController(
     val waiting: List<AgentTask> get() = tasks.values.filter { it.prompts.isNotEmpty() }.sortedBy { it.waitingSince }
     val working: List<AgentTask> get() = tasks.values.filter { it.running && it.prompts.isEmpty() && !it.companion }.sortedByDescending { it.startedAt }
     fun task(session: String) = tasks[session]
+    /** A conversation is at work on the screen right now. */
+    internal val workingScreen get() = tasks.values.any { it.running && it.usesScreen }
     fun isRunning(session: String) = tasks[session]?.running == true
     fun isWaiting(session: String) = tasks[session]?.prompts?.isNotEmpty() == true
     /** A conversation is at work in [directory], or above it where it can reach into it. */
@@ -551,6 +553,7 @@ class AgentController(
 
     /** Starts a new conversation with [text]. */
     fun begin(text: String, images: List<Attachment> = emptyList()): Begun {
+        ScreenService.newMessage()
         val listed = fresh?.transcript?.commands.orEmpty().map { it.name }
         when (val typed = if (engine.extras) classify(text, listed) else null) {
             is Typed.App -> {
@@ -720,6 +723,7 @@ class AgentController(
     }
 
     fun send(text: String, images: List<Attachment> = emptyList()) {
+        ScreenService.newMessage()
         current?.let { send(it, text, images) }
     }
 

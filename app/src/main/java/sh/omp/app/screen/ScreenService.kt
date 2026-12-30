@@ -122,6 +122,8 @@ class ScreenService : AccessibilityService() {
         (application as App).agents.forEach { it.cancelAll() }
     }
 
+    /** Paused because a hand-over was let go while the agent was still at work: it may be about to press Pay. */
+    private var heldBack = false
     private var folded = false
     /** The conversation whose turn ended on a hand-over. */
     private var handedFrom: String? = null
@@ -142,6 +144,8 @@ class ScreenService : AccessibilityService() {
     /** Puts the step over the app and refuses the screen to the agent from here on. */
     suspend fun handOver(card: Handover): String = withContext(Dispatchers.Main) {
         active()
+        // The card would take the place of the question.
+        requireNoApproval()
         if ((application as App).agents.any { it.visible }) {
             throw ScreenException("The omp app is in front, so there is no app to hand over. Say it in the chat instead.")
         }
@@ -235,6 +239,7 @@ class ScreenService : AccessibilityService() {
 
     private fun goOn() {
         main.removeCallbacks(goOnAlone)
+        heldBack = false
         _paused.value = false
         showGoingOn()
     }
@@ -293,6 +298,7 @@ class ScreenService : AccessibilityService() {
         approvals.value = emptyList()
         actions = 0
         _paused.value = false
+        heldBack = false
         waiting = false
         question?.complete(null)
         gate.release()
@@ -301,6 +307,16 @@ class ScreenService : AccessibilityService() {
         if (alerted) KeepAliveService.clearAlert(this)
         alerted = false
         window.hide()
+    }
+
+    /** Unlike after a touch, only the user's button or a new message goes on. */
+    private fun holdBack() {
+        heldBack = true
+        _paused.value = true
+        touched = true
+        elements = emptyList()
+        pausedText = text("paused") to text("handover_paused_why")
+        goesOn = false
     }
 
     /** Before each step: waits while the user has the phone, checks the apps on screen, says what happens next. */
@@ -650,9 +666,15 @@ class ScreenService : AccessibilityService() {
         private val _wanted = MutableStateFlow<CompletableDeferred<Boolean>?>(null)
         val wanted: StateFlow<CompletableDeferred<Boolean>?> = _wanted
 
+        /** The user said no, or nothing; they are not asked again until they write or switch it on. */
+        @Volatile
+        private var controlRefused = false
+        private const val NOT_SWITCHED_ON = "The user did not switch screen control on. Do not try again; go on without the screen or tell them what you need it for."
+
         /** Asks the user to switch control on if it is off, and waits for the answer. */
         suspend fun ready(app: App) {
             if (service == null || _control.value) return
+            if (controlRefused) throw ScreenException(NOT_SWITCHED_ON)
             withContext(Dispatchers.Main) {
                 val asked = CompletableDeferred<Boolean>()
                 _wanted.value = asked
@@ -660,7 +682,10 @@ class ScreenService : AccessibilityService() {
                 if (away) KeepAliveService.alert(app, app.languages.select(null).text("screen_control.turn_on_title"), app.languages.select(null).text("screen_control.waiting_why"))
                 try {
                     if (withTimeoutOrNull(QUESTION_MS) { asked.await() } == true) setControl(true)
-                    else throw ScreenException("The user did not switch screen control on. Do not try again; go on without the screen or tell them what you need it for.")
+                    else {
+                        controlRefused = true
+                        throw ScreenException(NOT_SWITCHED_ON)
+                    }
                 } finally {
                     _wanted.value = null
                     if (away) KeepAliveService.clearAlert(app)
@@ -676,7 +701,18 @@ class ScreenService : AccessibilityService() {
         fun setControl(on: Boolean) {
             val target = service ?: return
             _control.value = on
-            if (on) target.refused.clear() else target.dismiss()
+            if (on) {
+                controlRefused = false
+                target.refused.clear()
+            } else target.dismiss()
+        }
+
+        /** The user wrote to the agent, which lifts what waited for their word. Main thread only. */
+        fun newMessage() {
+            controlRefused = false
+            val current = service?.takeIf { it.heldBack } ?: return
+            current.heldBack = false
+            _paused.value = false
         }
 
         /** Nobody is being acted for: hides the card until the next action, unless it hands a step over. Main thread only. */
@@ -687,7 +723,11 @@ class ScreenService : AccessibilityService() {
         /** Opening this app to look at the work takes the phone back too. Main thread only. */
         fun onAppOpened() {
             val current = service ?: return
-            if (gate.card != null) return current.dismiss()
+            if (gate.card != null) {
+                current.dismiss()
+                if ((current.application as App).agents.any { it.workingScreen }) current.holdBack()
+                return
+            }
             if (current.question != null) return
             current.main.removeCallbacks(current.goOnAlone)
             // The same questions are answered in the app from here on.
@@ -705,6 +745,7 @@ class ScreenService : AccessibilityService() {
 
         /** Goes on after a pause, back in the app the agent was working in. Main thread only. */
         fun resume() {
+            service?.heldBack = false
             _paused.value = false
             returnToTarget()
         }

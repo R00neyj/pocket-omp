@@ -642,6 +642,7 @@
     "screen_control.handover_ok": "OK",
     "screen_control.handover_back": "Back to omp",
     "screen_control.handover_pill": "Your turn",
+    "screen_control.handover_paused_why": "The task that handed you a step is still running. It goes on only when you press Continue",
     "tool.time_now": "Check the time",
     "tool.calendar_read": "Look at the calendar",
     "tool.calendar_add": "Add an event",

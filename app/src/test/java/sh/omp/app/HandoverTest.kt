@@ -33,6 +33,12 @@ class HandoverTest {
     }
 
     @Test
+    fun onlyTheStartOfAHugeInputIsRead() {
+        assertThrows(IllegalArgumentException::class.java) { Handover.of(" ".repeat(2_000) + "Pay", emptyList()) }
+        assertEquals("a", Handover.of("a" + " ".repeat(1_998) + "😀".repeat(100_000), emptyList()).what)
+    }
+
+    @Test
     fun anEmptyStepOrTooManyFactsAreRefused() {
         assertThrows(IllegalArgumentException::class.java) { Handover.of(" \n\u200B", emptyList()) }
         assertThrows(IllegalArgumentException::class.java) { Handover.of("https://only.a.link", emptyList()) }
