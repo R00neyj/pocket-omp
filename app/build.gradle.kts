@@ -16,6 +16,7 @@ android {
         // Must stay exactly as long as "com.termux": package binaries are relocated in place.
         applicationId = if (dev) "sh.omp.dev" else "sh.omp.app"
         manifestPlaceholders["label"] = if (dev) "omp dev" else "@string/app_name"
+        manifestPlaceholders["control"] = if (dev) "omp dev 화면 조작" else "omp 화면 조작"
         minSdk = 30
         // 29+ forbids exec() of files in the app data directory, which is where omp lives.
         targetSdk = 28
