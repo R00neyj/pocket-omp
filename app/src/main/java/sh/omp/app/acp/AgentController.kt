@@ -1039,8 +1039,13 @@ class AgentController(
             val auto = once != null && settings.approval.value == Settings.Approval.Auto
             val rule = if (auto) standing(asking.cwd, input) else null
             val command = input?.string("command")
-            val unmissed = auto && command != null && FIELDS.containsAll(input.keys) && withContext(Dispatchers.IO) {
-                deletesOnlyTemporary(command, environment.root.path, environment.temporary, ::realPath)
+            val unmissed = auto && command != null && FIELDS.containsAll(input.keys) && run {
+                val entries = withContext(Dispatchers.Main) { asking.transcript.entries.toList() }
+                val folder = input.string("cwd").let { if (it == null || it == ".") asking.cwd else if (it.startsWith("/")) it else "${asking.cwd}/$it" }
+                withContext(Dispatchers.IO) {
+                    val written by lazy { written(entries) }
+                    losesNothing(command, environment.root.path, environment.temporary, ::realPath, folder) { unchanged(it, written) }
+                }
             }
             val prompt = PermissionPrompt(
                 title = tool ?: title,

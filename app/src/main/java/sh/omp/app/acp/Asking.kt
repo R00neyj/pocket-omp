@@ -3,6 +3,7 @@ package sh.omp.app.acp
 import sh.omp.app.i18n.Language
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
 
 /** What a command would do that the user is asked about, worst first. [key] names its question and its short name. */
 internal enum class Deed(val key: String, pattern: String) {
@@ -184,26 +185,36 @@ internal fun simpleCommands(line: String): List<List<Word>>? {
 private val VARIABLE = Regex("""\$(?:\w+|\{\w+\})""")
 private val MADE = Regex("""(?<![\w$])([A-Za-z_]\w*)="?\$\(\s*mktemp((?:\s+(?:-[dq]+|--directory))*)(?:\s+"?[\w./$-]*X{3,}[\w.-]*"?)?\s*\)"?""")
 private const val MARK = "@made"
-/** Beside deleting temporary files, a command with any of these is asked about after all. */
+/** Beside deleting what nobody would miss, a command with any of these is asked about after all. */
 private val MORE = Regex(
     """\b(?:rm|rmdir|shred|unlink|delete|push|reset|clean|checkout|restore|stash|branch|publish|deploy|gh|collab|eval|exec|xargs|ln|mv|rsync|mount|read|source|trap|let|for|while|if|declare|local|export|unset|alias|sudo|su|mktemp)\b|printf\s+-v""",
 )
+private val MOVES = setOf("cd", "pushd", "popd")
 /** The shell sets these itself. */
 private val TAKEN = setOf("PWD", "OLDPWD", "IFS", "PATH", "HOME", "REPLY", "_")
 
 /**
- * Whether all that [command] deletes lies in [temporary] folders, so that nobody would miss it. Anything not
- * understood for certain counts as no. Names must be written out, or be a variable the same command got from `mktemp`:
+ * Whether nobody would miss what [command] deletes: all of it lies in [temporary] folders, or is a file whose content
+ * the conversation still has ([kept], given the file's path). A path without a leading slash starts at [folder],
+ * where every command does. Anything not understood for certain counts as no. Names must be written out, or be a variable the same command got from `mktemp`:
  * the shell lives on between calls, so any other variable, `$TMPDIR` too, may hold something else by now. The folders
  * lie in [files], and [real] tells where a path really is, past links.
  */
-internal fun deletesOnlyTemporary(command: String, files: String, temporary: List<String>, real: (String) -> String?): Boolean {
+internal fun losesNothing(
+    command: String, files: String, temporary: List<String>, real: (String) -> String?, folder: String = "", kept: (String) -> Boolean = { false },
+): Boolean {
     if (MARK in command || command.length > LONGEST) return false
     // After && or || the variable might keep an older value.
     if (MADE.findAll(command).any { made -> made.groupValues[1] in TAKEN || command.substring(0, made.range.first).any { it == '&' || it == '|' } }) return false
     val home = real(files) ?: return false
     val commands = simpleCommands(command.withoutQuiet().replace(MADE) { "${it.groupValues[1]}=$MARK" }) ?: return false
     val made = HashSet<String>()
+    var moved = false
+
+    fun known(word: Word): Boolean {
+        if (!word.plain || word.text.any { it in "*?[~" } || word.text.endsWith("/") || (moved && !word.text.startsWith("/"))) return false
+        return kept(if (word.text.startsWith("/")) word.text else "$folder/${word.text}")
+    }
 
     fun inside(word: Word): Boolean {
         if (!word.plain && made.any { word.text == "$$it" || word.text == "\${$it}" }) return true
@@ -228,14 +239,36 @@ internal fun deletesOnlyTemporary(command: String, files: String, temporary: Lis
         val name = words[0].text
         if (words.size == 1 && name.endsWith("=$MARK")) made += name.removeSuffix("=$MARK")
         else if (name == "rm" && words[0].plain) {
-            if (!targets(words).all(::inside)) return false
+            if (!targets(words).all { inside(it) || known(it) }) return false
             deletions++
         } else {
             val whole = words.joinToString(" ") { it.text }
+            if (name in MOVES) moved = true
             if (name == "." || MORE.containsMatchIn(whole) || MARK in whole || made.any { Regex("""\b$it(?:\[[^]]*])?\+?=""").containsMatchIn(whole) }) return false
         }
     }
     return deletions > 0
+}
+
+/** What the file tools last wrote in this conversation, by real path. */
+internal fun written(entries: List<Entry>): Map<String, String> = buildMap {
+    for (entry in entries) if (entry is Entry.Tool && entry.status == "completed") for (diff in entry.diffs) {
+        if (File(diff.path).isAbsolute) realPath(diff.path)?.let { put(it, diff.new) }
+    }
+}
+
+/** Whether the file at [path] still is exactly what [written] says. A link is not: what it leads to is not deleted with it. */
+internal fun unchanged(path: String, written: Map<String, String>): Boolean {
+    val file = File(path)
+    val real = realPath(path) ?: return false
+    val text = written[real] ?: return false
+    if (Files.isSymbolicLink(file.toPath()) || !file.isFile) return false
+    val bytes = text.toByteArray()
+    return try {
+        file.length() == bytes.size.toLong() && file.readBytes().contentEquals(bytes)
+    } catch (_: IOException) {
+        false
+    }
 }
 
 internal fun realPath(path: String): String? = try {
