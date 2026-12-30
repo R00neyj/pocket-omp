@@ -40,6 +40,8 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    // Libraries ship strings in about 80 languages; the app's own resources have these two.
+    androidResources { localeFilters += listOf("en", "ko") }
     buildFeatures {
         compose = true
         buildConfig = true

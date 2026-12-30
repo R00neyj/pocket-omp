@@ -1,0 +1,3 @@
+# Compile the app's own code ahead of time, so the first frames and screens are not interpreted.
+HSPLsh/omp/app/**->**(**)**
+Lsh/omp/app/**;
