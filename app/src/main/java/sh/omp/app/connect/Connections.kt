@@ -109,7 +109,7 @@ internal fun actionKey(service: String, action: String): String? {
         "search", "query", "find" -> "service.search"
         "get", "read", "fetch", "view", "download", "list" -> "service.read"
         "create", "add", "upload", "copy" -> "service.create"
-        "update", "edit", "move", "rename", "resolve" -> "service.update"
+        "update", "edit", "move", "rename" -> "service.update"
         "delete", "trash", "remove" -> "service.delete"
         else -> null
     }

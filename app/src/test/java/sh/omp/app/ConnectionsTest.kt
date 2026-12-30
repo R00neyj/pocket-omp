@@ -220,7 +220,8 @@ class ConnectionsTest {
         assertEquals("service.search", actionKey("notion", "notion-search"))
         assertEquals("service.draft", actionKey("gmail", "create_draft"))
         assertEquals("service.read", actionKey("gmail", "list_drafts"))
-        assertNull(actionKey("x", "ponder"))
+        // Looks something up, although "resolve" sounds like a change.
+        assertNull(actionKey("context7", "resolve-library-id"))
     }
 
     @Test
