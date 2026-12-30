@@ -94,6 +94,15 @@ class Settings(context: Context) {
         store.edit().putString("companion_name", name).apply()
     }
 
+    /** False until the user has been through what the assistant can use. */
+    private val _companionIntroduced = MutableStateFlow(store.getBoolean("companion_introduced", false))
+    val companionIntroduced: StateFlow<Boolean> = _companionIntroduced
+
+    fun introduceCompanion() {
+        _companionIntroduced.value = true
+        store.edit().putBoolean("companion_introduced", true).apply()
+    }
+
     /** The assistant's conversation, by session id. */
     var companion: String?
         get() = store.getString("companion", null)

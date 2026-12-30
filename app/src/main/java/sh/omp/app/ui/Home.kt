@@ -156,7 +156,10 @@ fun Home(app: App) {
                     app.settings.setNewsSeen(System.currentTimeMillis())
                     onDispose { app.settings.setNewsSeen(System.currentTimeMillis()) }
                 }
-                key(task) {
+                val introduced by app.settings.companionIntroduced.collectAsState()
+                // Someone who has everything on already is not stopped.
+                if (assistant != null && !introduced && remember { introNeeded(app) }) AssistantIntro(app, assistant.name, app.settings::introduceCompanion)
+                else key(task) {
                     TaskScreen(
                         TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }, agent.models, assistant),
                         TaskActions({ page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, { option, value -> agent.setOption(task, option, value) }) { page = Page.Files },

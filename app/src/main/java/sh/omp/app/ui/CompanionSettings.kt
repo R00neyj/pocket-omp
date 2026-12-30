@@ -91,7 +91,7 @@ internal fun CompanionSettings(app: App, onBack: () -> Unit) {
             Named(app, chosen, name)
             Text(t("companion.sent_to_ai"), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.ink2)
             Morning(app)
-            Access(app) { picking = true }
+            AccessRows(app) { picking = true }
             Reach()
             Planned(app)
             Remembered(app)
@@ -124,7 +124,7 @@ private fun Named(app: App, chosen: String?, name: String) {
 private const val MAX_NAME = 20
 
 @Composable
-private fun Morning(app: App) {
+internal fun Morning(app: App) {
     val schedules by app.schedules.all.collectAsState()
     val morning = schedules.firstOrNull { it.id == Schedule.MORNING }
     var choosing by remember { mutableStateOf(false) }
@@ -164,9 +164,11 @@ private fun TimeSheet(current: LocalTime, onDismiss: () -> Unit, onPick: (LocalT
     }
 }
 
-/** What the phone lets omp see. Both are off until the user turns them on. */
+/** What the phone lets omp see, and what leads to changing it. */
+internal class Access(val calendar: Boolean, val listening: Boolean, val changeCalendar: () -> Unit, val changeNotices: () -> Unit)
+
 @Composable
-private fun Access(app: App, onPickApps: () -> Unit) {
+internal fun rememberAccess(): Access {
     val context = LocalContext.current
     val activity = LocalActivity.current
     var calendar by remember { mutableStateOf(false) }
@@ -184,21 +186,25 @@ private fun Access(app: App, onPickApps: () -> Unit) {
         // No rationale before or after a refusal: the system no longer shows its dialog.
         if (!calendar && !couldAsk && !rationale()) openAppSettings(context)
     }
+    return Access(calendar, listening, {
+        if (calendar) openAppSettings(context) else {
+            couldAsk = rationale()
+            request.launch(CALENDAR)
+        }
+    }, { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) })
+}
+
+/** Both are off until the user turns them on. */
+@Composable
+private fun AccessRows(app: App, onPickApps: () -> Unit) {
+    val access = rememberAccess()
     Card(Modifier.fillMaxWidth()) {
-        NavRow(t("companion.calendar"), t(if (calendar) "companion.allowed" else "companion.off"), {
-            if (calendar) openAppSettings(context) else {
-                couldAsk = rationale()
-                request.launch(CALENDAR)
-            }
-        })
+        NavRow(t("companion.calendar"), t(if (access.calendar) "companion.allowed" else "companion.off"), access.changeCalendar)
     }
     val chosen by app.notices.apps.collectAsState()
     Card(Modifier.fillMaxWidth()) {
-        NavRow(
-            t("companion.notices"), t(if (listening) "companion.allowed" else "companion.off"),
-            { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
-        )
-        if (listening) {
+        NavRow(t("companion.notices"), t(if (access.listening) "companion.allowed" else "companion.off"), access.changeNotices)
+        if (access.listening) {
             NavRow(t("companion.apps"), t("companion.apps_count", "count" to chosen.size), onPickApps)
         }
         Text(t("companion.notices_help"), style = Type.caption, color = colors.ink3)
@@ -266,7 +272,7 @@ private fun Removable(title: String, detail: String?, onRemove: () -> Unit) = Ro
 }
 
 @Composable
-private fun AppPicker(app: App, onBack: () -> Unit) = Framed(t("companion.apps"), onBack) {
+internal fun AppPicker(app: App, onBack: () -> Unit) = Framed(t("companion.apps"), onBack) {
     val context = LocalContext.current
     val chosen by app.notices.apps.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
