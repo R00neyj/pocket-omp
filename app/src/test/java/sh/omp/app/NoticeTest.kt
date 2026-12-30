@@ -197,6 +197,35 @@ class NoticeTest {
     }
 
     @Test
+    fun aBurstIsWrittenOnceAndDeletionsAtOnce() {
+        val file = File(folder.root, "notices.json")
+        val delayed = ArrayList<Runnable>()
+        val store = NoticeStore(file, "sh.omp.app", { now }, { it.run() }, { delayed.add(it) })
+        store.setChosen(chat, true)
+        repeat(3) { store.add(posted("글 $it", key = "$it")) }
+        assertEquals(1, delayed.size)
+        assertEquals(emptyList<String>(), store().texts())
+        delayed.removeAt(0).run()
+        assertEquals(3, store().texts().size)
+        store.add(posted("더", key = "3"))
+        store.forget()
+        assertEquals(emptyList<String>(), store().texts())
+        // The write left waiting has nothing more to say.
+        file.delete()
+        delayed.removeAt(0).run()
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun aFileOfTheCurrentVersionIsNotHiddenAgain() {
+        val file = File(folder.root, "notices.json")
+        val content = """{"hiding":1,"apps":["$chat"],"notices":[{"key":"1","app":"$chat","name":"톡","title":"t","text":"password: hunter2","at":"$start"}]}"""
+        file.writeText(content)
+        assertEquals(listOf("password: hunter2"), store().texts())
+        assertEquals(content, file.readText())
+    }
+
+    @Test
     fun memoriesAreCutAndTheOldestMakesRoom() {
         val file = File(folder.root, "memories.json")
         val memories = Memories(file) { now }

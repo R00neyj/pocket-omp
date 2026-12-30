@@ -10,18 +10,22 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import sh.omp.app.App
 import java.time.Instant
+import java.util.concurrent.Executors
 
 /** Receives notifications once the user turns on notification access in the system settings. */
 class NoticeListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        val store = (application as App).notices
-        // Before touching the content of apps that were not chosen.
-        if (sbn.packageName !in store.apps.value) return
-        store.add(posted(sbn))?.let((application as App).watches::onNotice)
+        val app = application as App
+        worker.execute {
+            // Before touching the content of apps that were not chosen.
+            if (sbn.packageName !in app.notices.apps.value) return@execute
+            app.notices.add(posted(sbn))?.let(app.watches::onNotice)
+        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
-        (application as App).notices.removed(sbn.key, reason)
+        val app = application as App
+        worker.execute { app.notices.removed(sbn.key, reason) }
     }
 
     private fun posted(sbn: StatusBarNotification): Posted {
@@ -68,6 +72,9 @@ class NoticeListener : NotificationListenerService() {
     }
 
     companion object {
+        /** One for every instance, so that a post and its removal are handled in the order they came. */
+        private val worker = Executors.newSingleThreadExecutor()
+
         fun allowed(context: Context): Boolean = context.getSystemService(NotificationManager::class.java)
             .isNotificationListenerAccessGranted(ComponentName(context, NoticeListener::class.java))
     }
