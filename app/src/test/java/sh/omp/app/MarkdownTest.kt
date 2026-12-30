@@ -2,6 +2,9 @@ package sh.omp.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import androidx.compose.ui.text.LinkAnnotation
+import sh.omp.app.ui.DarkColors
+import sh.omp.app.ui.inline
 import sh.omp.app.ui.Block
 import sh.omp.app.ui.Block.Align.Center
 import sh.omp.app.ui.Block.Align.End
@@ -51,6 +54,33 @@ class MarkdownTest {
         val blocks = parseMarkdown("앞 글\n|a|b|\n|-|-|\n|1|2|\n- c | d\n\n뒤")
         assertEquals(listOf(Block.Paragraph("앞 글"), table("|a|b|\n|-|-|\n|1|2|"), Block.Item("•", 0, "c | d"), Block.Paragraph("뒤")), blocks)
     }
+
+    /** Shown text, and each link as "text -> where a tap leads". */
+    private fun links(source: String): Pair<String, List<String>> {
+        val text = inline(source, DarkColors)
+        return text.text to text.getLinkAnnotations(0, text.length).map { text.text.substring(it.start, it.end) + " -> " + (it.item as LinkAnnotation.Url).url }
+    }
+
+    @Test fun plainAddressesBecomeLinks() {
+        fun same(url: String) = "$url -> $url"
+        assertEquals("문서는 https://omp.sh/docs?a=1&b=2에서 보세요." to listOf(same("https://omp.sh/docs?a=1&b=2")), links("문서는 https://omp.sh/docs?a=1&b=2에서 보세요."))
+        assertEquals(listOf(same("https://a.com/x"), same("http://b.com")), links("(https://a.com/x), http://b.com.").second)
+        assertEquals(listOf(same("https://en.wikipedia.org/wiki/A_(b)")), links("https://en.wikipedia.org/wiki/A_(b)").second)
+        assertEquals(listOf(same("https://ko.wikipedia.org/wiki/한국")), links("https://ko.wikipedia.org/wiki/한국 참고").second)
+        assertEquals("보기 https://a.com 끝" to listOf(same("https://a.com")), links("보기 <https://a.com> 끝"))
+        assertEquals("https://a.com" to listOf(same("https://a.com")), links("**https://a.com**"))
+        assertEquals("https://a.com" to listOf(same("https://a.com")), links("`https://a.com`"))
+        assertEquals("curl https://a.com" to emptyList<String>(), links("`curl https://a.com`"))
+    }
+
+    @Test fun aHiddenAddressIsStillAskedAbout() {
+        assertEquals(listOf("문서 -> hidden:https://a.com/x"), links("[문서](https://a.com/x)").second)
+        assertEquals(listOf("https://a.com -> hidden:https://evil.com"), links("[https://a.com](https://evil.com)").second)
+        assertEquals(listOf("https://a.com -> https://a.com/"), links("[https://a.com](https://a.com/)").second)
+        assertEquals(listOf("https://google.com@evil.com/x -> hidden:https://google.com@evil.com/x"), links("https://google.com@evil.com/x").second)
+    }
+
+    @Test fun previewsKeepPlainAddresses() = assertEquals("see https://a.com/b.", plainText("see https://a.com/b."))
 
     @Test fun previewsHaveNoMarks() {
         assertEquals("docs and code, bold 2 * 3 * 4", plainText("[docs](https://omp.sh/?a=1) and `code`, **bold** 2 * 3 * 4"))

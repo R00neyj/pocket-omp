@@ -57,7 +57,34 @@ private val HEADER = Regex("^(#{1,6})\\s+(.*)")
 private val ITEM = Regex("^(\\s*)([-*+]|\\d+[.)])\\s+(.*)")
 // Not CommonMark on purpose: bold and italics must render with a Korean particle attached (**"결제"**를), and
 // `\w` would count Hangul on Android, so italics only refuse ASCII word characters as neighbours.
-private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)|(?<![A-Za-z0-9_*])\\*([^*\\s][^*]*)\\*(?![A-Za-z0-9_])")
+private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)|(?<![A-Za-z0-9_*])\\*([^*\\s][^*]*)\\*(?![A-Za-z0-9_])|<?(https?://$URL_PART+)>?")
+
+/**
+ * A Korean particle follows an address without a space, so Hangul ends one, except where a name in it begins.
+ * Brackets, pipes and stars end one too: they are Markdown.
+ */
+private const val URL_PART = "(?:[A-Za-z0-9\\-._~:/?#@!$&'+,;=%()]|(?<=[/=_\\-+])[가-힣]+)"
+
+/** Without what belongs to the sentence around it: a full stop, or the bracket the address stands in. */
+internal fun trimAddress(found: String): String {
+    var end = found.length
+    while (end > 0) {
+        val last = found[end - 1]
+        val open = last == ')' && found.take(end).let { text -> text.count { it == ')' } > text.count { it == '(' } }
+        if (last !in ".,;:!?'" && !open) break
+        end--
+    }
+    return found.take(end)
+}
+
+/** Marks an address the text does not show. */
+private const val HIDDEN = "hidden:"
+
+/** What a tap on a link in the text leads to. Google.com@evil.com is no more honest than a hidden address. */
+private fun linkTo(url: String, label: String): String {
+    val shown = label.removeSuffix("/") == url.removeSuffix("/") && '@' !in url.substringAfter("://").substringBefore('/')
+    return if (shown) url else HIDDEN + url
+}
 
 private val DELIMITER = Regex(":?-+:?")
 
@@ -128,7 +155,7 @@ private fun startsBlock(line: String) = line.trimStart().startsWith("```") || HE
 /** For one line in a list, where the marks would only be noise. */
 internal fun plainText(source: String): String = INLINE.replace(source.lineSequence().joinToString("\n") { it.replace(LEADING, "") }) { match ->
     val (code, bold, label, _, italic) = match.destructured
-    code.ifEmpty { bold.ifEmpty { label.ifEmpty { italic } } }
+    code.ifEmpty { bold.ifEmpty { label.ifEmpty { italic.ifEmpty { match.value } } } }
 }
 
 private val LEADING = Regex("^\\s*(#{1,6}\\s+|[-*+]\\s+|>\\s?)")
@@ -193,20 +220,30 @@ fun parseMarkdown(source: String): List<Block> {
     return blocks
 }
 
+private val ADDRESS = Regex("https?://$URL_PART+")
 private const val FADE_STEPS = 4
 
 /** The last [fresh] characters are fainter the newer they are. */
-private fun inline(text: String, colors: Colors, fresh: Int = 0, ink: Color = colors.ink): AnnotatedString = buildAnnotatedString {
+internal fun inline(text: String, colors: Colors, fresh: Int = 0, ink: Color = colors.ink): AnnotatedString = buildAnnotatedString {
+    fun link(url: String, label: String) = withLink(LinkAnnotation.Url(linkTo(url, label), TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)))) { append(label) }
     var at = 0
     for (match in INLINE.findAll(text)) {
         append(text, at, match.range.first)
         at = match.range.last + 1
-        val (code, bold, label, url, italic) = match.destructured
+        val (code, bold, label, url, italic, bare) = match.destructured
         when {
-            code.isNotEmpty() -> withStyle(SpanStyle(fontFamily = Type.code.fontFamily, fontSize = Type.code.fontSize, background = colors.card)) { append(code) }
-            url.isNotEmpty() -> withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)))) { append(label) }
+            code.isNotEmpty() -> withStyle(SpanStyle(fontFamily = Type.code.fontFamily, fontSize = Type.code.fontSize, background = colors.card)) {
+                if (ADDRESS.matches(code) && trimAddress(code) == code) link(code, code) else append(code)
+            }
+            url.isNotEmpty() -> link(url, label)
+            bare.isNotEmpty() -> {
+                val address = trimAddress(bare)
+                link(address, address)
+                append(bare.removePrefix(address))
+                if (match.value.endsWith('>') && !match.value.startsWith('<')) append('>')
+            }
             // Hangul has no italic face, so italics are bold too.
-            else -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(bold.ifEmpty { italic }) }
+            else -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(inline(bold.ifEmpty { italic }, colors)) }
         }
     }
     append(text, at, text.length)
@@ -222,12 +259,18 @@ private fun inline(text: String, colors: Colors, fresh: Int = 0, ink: Color = co
 @Composable
 fun Markdown(source: String, modifier: Modifier = Modifier, fresh: Int = 0) = AskBeforeOpening { Blocks(source, modifier, fresh) }
 
-/** A link's text can hide where it leads, and its address can carry something away: the whole address is shown first. */
+/** A link's text can hide where it leads, and its address can carry something away: the whole address is shown first, unless the text is the address. */
 @Composable
 private fun AskBeforeOpening(content: @Composable () -> Unit) {
     val browser = LocalUriHandler.current
     var asked by remember { mutableStateOf<String?>(null) }
-    val asking = remember { object : UriHandler { override fun openUri(uri: String) { asked = uri } } }
+    val asking = remember(browser) {
+        object : UriHandler {
+            override fun openUri(uri: String) {
+                if (uri.startsWith(HIDDEN)) asked = uri.removePrefix(HIDDEN) else runCatching { browser.openUri(uri) }
+            }
+        }
+    }
     CompositionLocalProvider(LocalUriHandler provides asking, content)
     asked?.let { url ->
         PickSheet(t("link.title"), { asked = null }) {
