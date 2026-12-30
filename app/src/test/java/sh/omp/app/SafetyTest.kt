@@ -28,11 +28,26 @@ class SafetyTest {
     }
 
     @Test
+    fun onlyMoneyAppsNotificationsMayBeShared() {
+        for (app in listOf("viva.republica.toss", "com.wooribank.smart.npib", "com.kakaopay.app")) {
+            assertTrue(app, BlockedApps.mayReadNotices(app))
+            assertFalse(app, BlockedApps.mayTouch(app))
+            assertTrue(app, BlockedApps.refusal(app, "sh.omp.app") != null)
+        }
+        val closed = listOf(
+            "com.android.settings", "com.android.permissioncontroller", "com.google.android.packageinstaller",
+            "com.x8bit.bitwarden", "com.samsung.android.samsungpassautofill", "com.google.android.apps.authenticator2",
+            "com.google.android.apps.messaging", "com.samsung.android.messaging",
+        )
+        for (app in closed) assertFalse(app, BlockedApps.mayReadNotices(app) || BlockedApps.isMoney(app))
+    }
+
+    @Test
     fun sensitiveAppsAreBlockedAndOrdinaryOnesAreNot() {
         for (app in listOf("com.android.settings", "com.google.android.permissioncontroller", "viva.republica.toss", "com.samsung.android.samsungpassautofill")) {
-            assertTrue(app, app in BlockedApps)
+            assertFalse(app, BlockedApps.mayTouch(app))
         }
-        for (app in listOf("com.google.android.calculator", "com.brave.browser", "com.android.settings.intelligence")) assertFalse(app, app in BlockedApps)
+        for (app in listOf("com.google.android.calculator", "com.brave.browser", "com.android.settings.intelligence")) assertTrue(app, BlockedApps.mayTouch(app))
     }
 
     @Test

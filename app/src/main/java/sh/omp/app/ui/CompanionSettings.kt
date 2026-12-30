@@ -49,6 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.Dispatchers
@@ -248,14 +250,42 @@ internal fun AppPicker(app: App, onBack: () -> Unit) = Framed(t("companion.apps"
         value = withContext(Dispatchers.IO) { launchableApps(context, first) }
     }
     val all = apps ?: return@Framed
+    var warning by rememberSaveable { mutableStateOf<String?>(null) }
+    all.firstOrNull { it.id == warning }?.let { money ->
+        MoneyWarning(money.name, onDismiss = { warning = null }) {
+            app.notices.setChosen(money.id, true, warned = true)
+            warning = null
+        }
+    }
     val typed = query.trim()
     val shown = if (typed.isEmpty()) all else all.filter { it.name.contains(typed, true) || it.id.contains(typed, true) }
     SearchField(query, { query = it }, t("companion.apps_search"), Modifier.padding(horizontal = space16, vertical = space8))
     if (shown.isEmpty()) Empty(t("companion.apps_none"))
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = space16)) {
         items(shown, key = { it.id }) {
-            MarkRow(Mark.Check, it.name, null, it.id in chosen, { on -> app.notices.setChosen(it.id, on) })
+            val money = BlockedApps.isMoney(it.id)
+            MarkRow(Mark.Check, it.name, if (money) t("companion.money_detail") else null, it.id in chosen, { on ->
+                if (on && money) warning = it.id else app.notices.setChosen(it.id, on)
+            })
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MoneyWarning(name: String, onDismiss: () -> Unit, onConfirm: () -> Unit) = ModalBottomSheet(
+    onDismiss, sheetState = feltSheetState(),
+    containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+) {
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = space16, end = space16, bottom = space12),
+        Arrangement.spacedBy(space12),
+    ) {
+        Text(t("companion.money_title", "app" to name), Modifier.semantics { heading() }, style = Type.heading, color = colors.ink)
+        Text(t("companion.money_sent"), style = Type.body, color = colors.ink)
+        Text(t("companion.money_screen"), style = Type.caption, color = colors.ink2)
+        OmpButton(t("companion.money_allow"), onConfirm)
+        OmpButton(t("companion.money_cancel"), onDismiss, kind = ButtonKind.Text)
     }
 }
 
@@ -265,7 +295,7 @@ private fun launchableApps(context: Context, first: Set<String>): List<Launchabl
     return manager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
         .asSequence()
         .distinctBy { it.activityInfo.packageName }
-        .filter { it.activityInfo.packageName != context.packageName && it.activityInfo.packageName !in BlockedApps }
+        .filter { it.activityInfo.packageName != context.packageName && BlockedApps.mayReadNotices(it.activityInfo.packageName) }
         .map { LaunchableApp(it.activityInfo.packageName, it.activityInfo.applicationInfo.loadLabel(manager).toString()) }
         .sortedWith(compareBy<LaunchableApp> { it.id !in first }.thenComparator { a, b -> collator.compare(a.name, b.name) })
         .toList()

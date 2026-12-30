@@ -401,12 +401,7 @@ class ScreenService : AccessibilityService() {
         windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.mapNotNullTo(HashSet()) { it.root?.packageName?.toString() } + root.packageName.toString()
 
     private fun requireAllowed(app: String) {
-        if (app == this.packageName) {
-            throw ScreenException("The omp app itself is on screen and cannot be read or controlled. Open the target app with app_open or press home.")
-        }
-        if (app in BlockedApps) {
-            throw ScreenException("$app is off limits: it handles permissions, payments or secrets. Ask the user to do this step.")
-        }
+        BlockedApps.refusal(app, packageName)?.let { throw ScreenException(it) }
     }
 
     private fun showsPassword(node: AccessibilityNodeInfo): Boolean =

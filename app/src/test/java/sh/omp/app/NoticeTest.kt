@@ -10,6 +10,7 @@ import org.junit.rules.TemporaryFolder
 import sh.omp.app.companion.Memories
 import sh.omp.app.companion.NoticeStore
 import sh.omp.app.companion.Posted
+import sh.omp.app.screen.BlockedApps
 import sh.omp.app.companion.Shared
 import sh.omp.app.companion.looksLikeOneTimeCode
 import java.io.File
@@ -73,8 +74,8 @@ class NoticeTest {
         val store = store()
         store.add(posted("고르기 전"))
         store.setChosen(chat, true)
-        store.setChosen("viva.republica.toss", true)
-        store.add(posted("결제", app = "viva.republica.toss"))
+        store.setChosen("com.android.settings", true, warned = true)
+        store.add(posted("설정", app = "com.android.settings"))
         store.add(posted("다른 앱", app = "com.other"))
         store.add(posted("다운로드 중", ongoing = true))
         store.add(posted("인증번호 123456", key = "2"))
@@ -112,6 +113,21 @@ class NoticeTest {
         val heard = store.add(posted("비밀번호: qwer1234!"))
         assertEquals("비밀번호: [hidden password]", heard?.text)
         assertFalse("qwer1234" in File(folder.root, "notices.json").readText())
+    }
+
+    @Test
+    fun moneyNoticesNeedTheWarningAndNeverOpenTheScreen() {
+        val store = store()
+        val bank = "viva.republica.toss"
+        store.setChosen(bank, true)
+        assertTrue(bank !in store.apps.value)
+        store.setChosen(bank, true, warned = true)
+        store.setChosen("com.android.settings", true, warned = true)
+        assertEquals(setOf(bank), store().apps.value)
+        store.add(posted("12,000원 결제", app = bank))
+        store.add(posted("인증번호 123456", app = bank, key = "2"))
+        assertEquals(listOf("12,000원 결제"), store.texts())
+        assertFalse(BlockedApps.mayTouch(bank))
     }
 
     @Test

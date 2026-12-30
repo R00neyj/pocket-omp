@@ -71,7 +71,7 @@ internal fun looksLikeOneTimeCode(text: String): Boolean =
 
 /** Whether [posted] may be stored at all. [chosen] are the apps the user picked, [self] is this app. */
 internal fun keeps(posted: Posted, chosen: Set<String>, self: String): Boolean {
-    if (posted.app == self || posted.app in BlockedApps || posted.app !in chosen) return false
+    if (posted.app == self || !BlockedApps.mayReadNotices(posted.app) || posted.app !in chosen) return false
     if (posted.ongoing || posted.groupSummary || posted.progress || posted.secret) return false
     val all = "${posted.title}\n${posted.body}"
     return posted.body.isNotBlank() && !REDACTED.containsMatchIn(all) && !looksLikeOneTimeCode(all)
@@ -167,9 +167,9 @@ class NoticeStore internal constructor(
     /** Returns what is new in it, or null when it is not kept or only shown again. */
     @Synchronized
     fun add(posted: Posted): Notice? {
-        if (!keeps(posted, chosen.value, self)) return null
         // Hidden before anything is cut, which could leave half a key that no pattern knows.
         val title = hideSecrets(posted.title).take(MAX_TITLE)
+        if (!keeps(posted, chosen.value, self)) return null
         // The newest lines of a long conversation are the ones worth keeping.
         val notice = Notice(posted.app, posted.appName, title, hideSecrets(posted.body).takeLast(MAX_TEXT), posted.at)
         val before = entries.lastOrNull { it.key == posted.key && it.notice.title == notice.title }?.notice?.text
@@ -191,10 +191,13 @@ class NoticeStore internal constructor(
         return kept.map { it.notice }.filter { it.at >= since }.sortedBy { it.at }
     }
 
-    /** Leaving an app out also deletes what was stored of it. */
+    /**
+     * Leaving an app out also deletes what was stored of it. A money app is taken only with [warned], which
+     * says the user confirmed the warning.
+     */
     @Synchronized
-    fun setChosen(app: String, on: Boolean) {
-        if (on && (app == self || app in BlockedApps)) return
+    fun setChosen(app: String, on: Boolean, warned: Boolean = false) {
+        if (on && (app == self || !BlockedApps.mayReadNotices(app) || (BlockedApps.isMoney(app) && !warned))) return
         chosen.value = if (on) chosen.value + app else chosen.value - app
         if (!on) entries = entries.filter { it.notice.app != app }
         save()
