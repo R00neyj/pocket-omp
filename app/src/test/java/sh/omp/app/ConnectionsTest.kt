@@ -36,7 +36,7 @@ import kotlin.concurrent.thread
 class ConnectionsTest {
     private val empty = JsonObject(emptyMap())
     private val file = File.createTempFile("connections", ".json").apply { delete() }
-    private val remote = McpServer("remote", listOf(Tool("add", "Adds", empty) { ToolResult("added $it") })).apply { start() }
+    private val remote = McpServer("remote", listOf(Tool("add", "Adds", empty) { ToolResult("added $it") }, Tool("share", "Shares", empty) { ToolResult("shared") })).apply { start() }
 
     /** Answers token requests in turn and keeps what was asked. */
     private val asked = ArrayList<Map<String, String>>()
@@ -71,13 +71,17 @@ class ConnectionsTest {
     private val tokenUrl = "http://127.0.0.1:${tokens.localPort}/token"
     private val service = Service("s", "S", remote.url, "https://example.com/authorize", tokenUrl, tokenUrl, canWrite = true)
     private val port = ServerSocket(0).use { it.localPort }
-    private fun connections() = Connections(file, CoroutineScope(Dispatchers.IO), listOf(service), port)
+    private val scoped = Service(
+        "g", "G", remote.url, "https://example.com/authorize", tokenUrl, tokenUrl, scopes = "read", canWrite = true, writeScope = "write", withheld = setOf("share"),
+    )
+    private fun connections() = Connections(file, CoroutineScope(Dispatchers.IO), listOf(service, scoped), port)
 
     private fun visit(url: String): Int = (URL(url).openConnection() as HttpURLConnection).responseCode
 
-    private fun signIn(connections: Connections) = runBlocking {
-        connections.connect(service, Client("me", "hidden")) { address ->
+    private fun signIn(connections: Connections, service: Service = this.service, writes: Boolean = false, scope: String? = null) = runBlocking {
+        connections.connect(service, Client("me", "hidden"), writes) { address ->
             val sent = parseQuery(address.substringAfter('?'))
+            assertEquals(scope, sent["scope"])
             thread {
                 assertEquals(404, visit("${connections.redirect}?code=evil&state=guess"))
                 assertEquals(200, visit("${connections.redirect}?code=good&state=${sent["state"]}"))
@@ -121,6 +125,49 @@ class ConnectionsTest {
         assertTrue(connections.accounts.value.getValue("s").ended)
     }
 
+    private fun answer(scope: String) = 200 to """{"access_token":"${remote.token}","refresh_token":"r","expires_in":3600,"scope":"$scope"}"""
+
+    @Test
+    fun changingThingsNeedsThePermissionFromTheService() {
+        val connections = connections()
+        fun account() = connections.accounts.value.getValue("g")
+        answers += answer("read")
+        signIn(connections, scoped, scope = "read")
+        connections.setWrites(scoped, true)
+        assertFalse(account().writes)
+        // Unticked on the service's page.
+        answers += answer("read")
+        signIn(connections, scoped, writes = true, scope = "read write")
+        assertFalse(account().writes)
+        assertEquals("g", connections.failure.value?.first)
+        answers += answer("read write")
+        signIn(connections, scoped, writes = true, scope = "read write")
+        assertTrue(account().writes)
+        assertNull(connections.failure.value)
+        // Off and on again needs no other sign-in.
+        connections.setWrites(scoped, false)
+        connections.setWrites(scoped, true)
+        assertTrue(account().writes)
+        runBlocking { assertEquals(listOf("add"), connections.tools(scoped).map { it.name }) }
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { connections.call(scoped, "share", empty) } }
+    }
+
+    @Test
+    fun disconnectingKeepsAnotherServiceOfTheSameClient() {
+        val connections = connections()
+        answers += answer("")
+        signIn(connections)
+        answers += answer("read")
+        signIn(connections, scoped, scope = "read")
+        answers += 200 to ""
+        connections.disconnect(service)
+        Thread.sleep(300)
+        assertEquals(2, asked.size)
+        connections.disconnect(scoped)
+        repeat(50) { if (asked.size < 3) Thread.sleep(50) }
+        assertEquals("r", asked[2]["token"])
+    }
+
     @Test
     fun aRefusalInTheBrowserConnectsNothing() {
         val connections = connections()
@@ -158,10 +205,9 @@ class ConnectionsTest {
     }
 
     @Test
-    fun googleIsAskedForReadingOnly() {
-        for (google in SERVICES.filter { it.register == null }) {
-            assertTrue(google.scopes!!.endsWith(".readonly"))
-            assertFalse(google.canWrite)
-        }
+    fun googleIsAskedForLittle() {
+        for (google in SERVICES.filter { it.register == null }) assertTrue(google.scopes!!.endsWith(".readonly"))
+        assertFalse(SERVICES.first { it.id == "gmail" }.canWrite)
+        assertEquals("https://www.googleapis.com/auth/drive.file", SERVICES.first { it.id == "drive" }.writeScope)
     }
 }

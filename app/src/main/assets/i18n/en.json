@@ -402,6 +402,8 @@
     "connections.return": "Back to the app",
     "connections.writes": "Make changes",
     "connections.writes_detail": "Creates and edits pages without asking",
+    "connections.writes_own": "Creates files and edits the ones omp made without asking. You sign in again the first time",
+    "connections.write_refused": "Connected without permission to write. Select every permission when signing in",
     "connections.google_help": "Google needs a client you create yourself. Follow the personal setup in the guide, choose Web application and add the address below as a redirect URI",
     "connections.google_guide": "Open Google’s guide",
     "connections.google_forget": "Change the Google client",

@@ -402,6 +402,8 @@
     "connections.return": "앱으로 돌아가기",
     "connections.writes": "내용 고치기",
     "connections.writes_detail": "켜면 묻지 않고 페이지를 만들고 고쳐요",
+    "connections.writes_own": "켜면 묻지 않고 새 파일을 만들고, omp가 만든 파일을 고쳐요. 처음 켤 때 다시 로그인해요",
+    "connections.write_refused": "쓰기 권한 없이 연결됨. 로그인 화면에서 권한을 모두 선택해 주세요",
     "connections.google_help": "Google은 사용자가 만든 클라이언트가 필요해요. 안내의 개인용 설정에서 웹 애플리케이션으로 만들고 아래 주소를 리디렉션 URI에 넣어 주세요",
     "connections.google_guide": "Google 안내 열기",
     "connections.google_forget": "Google 클라이언트 바꾸기",

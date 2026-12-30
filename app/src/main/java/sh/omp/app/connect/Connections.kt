@@ -51,14 +51,19 @@ class Service(
     /** Where the app introduces itself; null when the user has to make an OAuth client. */
     val register: String? = null,
     val scopes: String? = null,
-    /** Whether the sign-in covers changing things at all. */
+    /** Whether the user can allow changing things. */
     val canWrite: Boolean = false,
+    /** Asked for only when they do, with another sign-in; null when the first one covers it. */
+    val writeScope: String? = null,
+    /** Tools never offered. */
+    val withheld: Set<String> = emptySet(),
     val parameters: Map<String, String> = emptyMap(),
 )
 
-private fun google(id: String, name: String, host: String, scope: String) = Service(
+private fun google(id: String, name: String, host: String, scope: String, writeScope: String? = null, withheld: Set<String> = emptySet()) = Service(
     id, name, "https://$host.googleapis.com/mcp/v1", "https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token",
     "https://oauth2.googleapis.com/revoke", scopes = "https://www.googleapis.com/auth/$scope",
+    canWrite = writeScope != null, writeScope = writeScope?.let { "https://www.googleapis.com/auth/$it" }, withheld = withheld,
     // Without these Google gives no refresh token the second time.
     parameters = mapOf("access_type" to "offline", "prompt" to "consent"),
 )
@@ -69,7 +74,8 @@ val SERVICES = listOf(
         register = "https://mcp.notion.com/register", canWrite = true, parameters = mapOf("resource" to "https://mcp.notion.com/mcp"),
     ),
     google("gmail", "Gmail", "gmailmcp", "gmail.readonly"),
-    google("drive", "Google Drive", "drivemcp", "drive.readonly"),
+    // drive.file reaches only files this app made. Sharing could hand anything to anyone with a link.
+    google("drive", "Google Drive", "drivemcp", "drive.readonly", "drive.file", withheld = setOf("share_file")),
 )
 
 /** An OAuth client, the app's identity towards a service. */
@@ -82,6 +88,8 @@ data class Account(
     /** Epoch milliseconds. */
     val expires: Long,
     val writes: Boolean = false,
+    /** The sign-in included [Service.writeScope]. */
+    val wider: Boolean = false,
     /** The service took the sign-in back; only the user can renew it. */
     val ended: Boolean = false,
 )
@@ -124,16 +132,17 @@ class Connections(
         _googleClient = MutableStateFlow(root?.obj("google")?.let(::decodeClient))
     }
 
-    /** Opens the service's page with [openUrl] and waits for the browser to come back. */
-    fun connect(service: Service, client: Client?, openUrl: (String) -> Unit) {
+    /** Opens the service's page with [openUrl] and waits for the browser to come back. With [writes], also asks to change things. */
+    fun connect(service: Service, client: Client?, writes: Boolean = false, openUrl: (String) -> Unit) {
         login?.cancel()
         _failure.value = null
         _waiting.value = service.id
         val job = scope.launch {
             try {
-                val account = signIn(service, client, openUrl)
+                val account = signIn(service, client, writes, openUrl)
                 forget(service)
                 put(service.id, account)
+                if (writes && !account.writes) _failure.value = service.id to say("connections.write_refused")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -150,13 +159,15 @@ class Connections(
 
     fun setWrites(service: Service, on: Boolean) {
         val account = state.value[service.id] ?: return
-        put(service.id, account.copy(writes = on && service.canWrite))
+        put(service.id, account.copy(writes = on && service.canWrite && (service.writeScope == null || account.wider)))
     }
 
     fun disconnect(service: Service) {
         val account = state.value[service.id] ?: return
         forget(service)
         put(service.id, null)
+        // Google takes back everything the client was granted, and with it the user's other Google services.
+        if (state.value.values.any { it.client.id == account.client.id }) return
         scope.launch(Dispatchers.IO) {
             try {
                 postForm(service.revoke, identify(account.client) + ("token" to (account.refresh ?: account.access)))
@@ -196,12 +207,13 @@ class Connections(
     private suspend fun all(service: Service): List<RemoteTool> {
         account(service)
         listed[service.id]?.let { return it }
-        val tools = ArrayList<RemoteTool>()
+        var tools: List<RemoteTool> = emptyList()
         var cursor: String? = null
         do {
             val page = request(service, "tools/list", buildJsonObject { cursor?.let { put("cursor", it) } })
-            page.objects("tools").mapNotNullTo(tools) { tool ->
-                RemoteTool(tool.string("name") ?: return@mapNotNullTo null, tool.string("description").orEmpty(), tool.obj("inputSchema"), tool.obj("annotations")?.bool("readOnlyHint") == true)
+            tools = tools + page.objects("tools").mapNotNull { tool ->
+                val name = tool.string("name")?.takeIf { it !in service.withheld } ?: return@mapNotNull null
+                RemoteTool(name, tool.string("description").orEmpty(), tool.obj("inputSchema"), tool.obj("annotations")?.bool("readOnlyHint") == true)
             }
             cursor = page.string("nextCursor")
         } while (cursor != null)
@@ -255,7 +267,7 @@ class Connections(
         }
     }
 
-    private suspend fun signIn(service: Service, given: Client?, openUrl: (String) -> Unit): Account {
+    private suspend fun signIn(service: Service, given: Client?, writes: Boolean, openUrl: (String) -> Unit): Account {
         val client = given ?: withContext(Dispatchers.IO) { register(service) }
         val verifier = random()
         val state = random()
@@ -263,20 +275,20 @@ class Connections(
             mapOf(
                 "response_type" to "code", "client_id" to client.id, "redirect_uri" to redirect, "state" to state,
                 "code_challenge" to challenge(verifier), "code_challenge_method" to "S256",
-            ) + (service.scopes?.let { mapOf("scope" to it) }.orEmpty()) + service.parameters,
+            ) + (service.scopes?.let { mapOf("scope" to listOfNotNull(it, service.writeScope.takeIf { writes }).joinToString(" ")) }.orEmpty()) + service.parameters,
         )
         val answer = awaitBrowser(state) { openUrl(address) }
         val code = answer["code"] ?: throw IOException(answer["error_description"] ?: answer["error"] ?: "no code")
-        return withContext(Dispatchers.IO) {
-            accept(
-                postForm(
-                    service.token,
-                    identify(client) + mapOf("grant_type" to "authorization_code", "code" to code, "redirect_uri" to redirect, "code_verifier" to verifier) +
-                        service.parameters.filterKeys { it == "resource" },
-                ),
-                client, null,
+        val granted = withContext(Dispatchers.IO) {
+            postForm(
+                service.token,
+                identify(client) + mapOf("grant_type" to "authorization_code", "code" to code, "redirect_uri" to redirect, "code_verifier" to verifier) +
+                    service.parameters.filterKeys { it == "resource" },
             )
         }
+        // The user can untick a single permission on Google's page.
+        val wider = service.writeScope != null && service.writeScope in granted.string("scope").orEmpty().split(' ')
+        return accept(granted, client, null).copy(writes = writes && service.canWrite && (service.writeScope == null || wider), wider = wider)
     }
 
     private fun register(service: Service): Client {
@@ -318,7 +330,10 @@ class Connections(
     private fun accept(answer: JsonObject, client: Client, before: Account?): Account {
         val access = answer.string("access_token") ?: throw IOException("no access_token")
         val seconds = answer.int("expires_in") ?: DEFAULT_SECONDS
-        return Account(client, access, answer.string("refresh_token") ?: before?.refresh, System.currentTimeMillis() + seconds * 1000L, before?.writes == true)
+        return Account(
+            client, access, answer.string("refresh_token") ?: before?.refresh, System.currentTimeMillis() + seconds * 1000L,
+            before?.writes == true, before?.wider == true,
+        )
     }
 
     private fun identify(client: Client) = mapOf("client_id" to client.id) + (client.secret?.let { mapOf("client_secret" to it) }.orEmpty())
@@ -356,6 +371,7 @@ class Connections(
         account.refresh?.let { put("refresh", it) }
         put("expires", account.expires)
         put("writes", account.writes)
+        put("wider", account.wider)
         put("ended", account.ended)
     }
 
@@ -364,7 +380,7 @@ class Connections(
     private fun decode(o: JsonObject): Account? {
         return Account(
             o.obj("client")?.let(::decodeClient) ?: return null, o.string("access") ?: return null, o.string("refresh"),
-            (o["expires"] as? JsonPrimitive)?.longOrNull ?: 0, o.bool("writes") == true, o.bool("ended") == true,
+            (o["expires"] as? JsonPrimitive)?.longOrNull ?: 0, o.bool("writes") == true, o.bool("wider") == true, o.bool("ended") == true,
         )
     }
 

@@ -41,7 +41,7 @@ private fun ServiceCard(app: App, service: Service, google: Client?) = Card(Modi
     val waiting by connections.waiting.collectAsState()
     val failure by connections.failure.collectAsState()
     val account = accounts[service.id]
-    val connect = { connections.connect(service, (google ?: account?.client).takeIf { service.register == null }) { context.browse(it) } }
+    fun connect(writes: Boolean) = connections.connect(service, (google ?: account?.client).takeIf { service.register == null }, writes) { context.browse(it) }
     Text(service.name, style = Type.bodyStrong, color = colors.ink)
     Text(
         t(
@@ -60,10 +60,13 @@ private fun ServiceCard(app: App, service: Service, google: Client?) = Card(Modi
             Text(t("ai.waiting"), style = Type.caption, color = colors.ink2)
             OmpButton(t("ai.cancel"), connections::cancel, kind = ButtonKind.Text)
         }
-        account == null -> OmpButton(t("connections.connect"), connect, kind = ButtonKind.Quiet)
+        account == null -> OmpButton(t("connections.connect"), { connect(false) }, kind = ButtonKind.Quiet)
         else -> {
-            if (account.ended) OmpButton(t("connections.again"), connect, kind = ButtonKind.Quiet)
-            else if (service.canWrite) MarkRow(Mark.Switch, t("connections.writes"), t("connections.writes_detail"), account.writes, { connections.setWrites(service, it) })
+            if (account.ended) OmpButton(t("connections.again"), { connect(account.writes) }, kind = ButtonKind.Quiet)
+            else if (service.canWrite) MarkRow(
+                Mark.Switch, t("connections.writes"), t(if (service.writeScope == null) "connections.writes_detail" else "connections.writes_own"), account.writes,
+                { on -> if (on && service.writeScope != null && !account.wider) connect(true) else connections.setWrites(service, on) },
+            )
             OmpButton(t("connections.disconnect"), { connections.disconnect(service) }, kind = ButtonKind.Text)
         }
     }
