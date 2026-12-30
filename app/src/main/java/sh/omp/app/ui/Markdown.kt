@@ -275,13 +275,18 @@ private fun AskBeforeOpening(content: @Composable () -> Unit) {
         }
     }
     CompositionLocalProvider(LocalUriHandler provides asking, content)
-    asked?.let { url ->
-        PickSheet(t("link.title"), { asked = null }) {
-            item { Code(url, Modifier.fillMaxWidth(), wrap = true) }
-            item {
-                OmpButton(t("link.open"), { asked = null; runCatching { browser.openUri(url) } }, Modifier.padding(top = space12))
-                OmpButton(t("ai.cancel"), { asked = null }, kind = ButtonKind.Text)
-            }
+    asked?.let { url -> LinkSheet(url) { asked = null } }
+}
+
+/** Shows the whole address before it is opened. */
+@Composable
+internal fun LinkSheet(url: String, onDismiss: () -> Unit) {
+    val browser = LocalUriHandler.current
+    PickSheet(t("link.title"), onDismiss) {
+        item { Code(url, Modifier.fillMaxWidth(), wrap = true) }
+        item {
+            OmpButton(t("link.open"), { onDismiss(); runCatching { browser.openUri(url) } }, Modifier.padding(top = space12))
+            OmpButton(t("ai.cancel"), onDismiss, kind = ButtonKind.Text)
         }
     }
 }

@@ -15,7 +15,8 @@ sealed interface Entry {
     /** [at] is known for messages sent with the time, which only the assistant's are. */
     data class User(val text: String, val images: Int = 0, val at: Long? = null) : Entry
     data class Card(val news: News) : Entry
-    data class Agent(val text: String, val messageId: String?) : Entry
+    /** An [aside] was answered beside the conversation, and is not part of it. */
+    data class Agent(val text: String, val messageId: String?, val aside: Boolean = false) : Entry
     data class Thought(val text: String, val messageId: String?) : Entry
     data class Notice(val text: String, val error: Boolean = false) : Entry
     /** The link to this conversation that `/collab` made. Whoever has it sees the conversation; unless [readOnly], drives it too. */
@@ -100,7 +101,7 @@ class Transcript {
             val text = notice.string("key")?.let { say("command.$it") } ?: notice.string("text")
             if (text != null) entries += Entry.Notice(text)
         }
-        report.string("aside")?.let { entries += Entry.Agent(it, null) }
+        report.string("aside")?.let { entries += Entry.Agent(it, null, aside = true) }
     }
 
     /** What omp itself is busy with between steps: a string key with its arguments. */
@@ -154,7 +155,7 @@ class Transcript {
         val fresh = make(text, id)
         val last = entries.lastOrNull()
         when {
-            fresh is Entry.Agent && last is Entry.Agent && last.messageId == id ->
+            fresh is Entry.Agent && last is Entry.Agent && !last.aside && last.messageId == id ->
                 entries[entries.lastIndex] = last.copy(text = last.text + text)
             fresh is Entry.Thought && last is Entry.Thought && last.messageId == id ->
                 entries[entries.lastIndex] = last.copy(text = last.text + text)

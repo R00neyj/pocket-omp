@@ -93,10 +93,15 @@ enum class Begun { Conversation, Done, Refused }
 internal class Sharing(val task: AgentTask) {
     var job: Job? = null
     var omp: SharedOmp? = null
+    /** The app's omp was told to let go of the conversation, so it must load it again. */
+    var closed = false
     var ending = false
+    var link by mutableStateOf<String?>(null)
 }
 
 private const val SHARED_LOOK_MS = 2_000L
+/** The wake lock lapses after an hour, which an idle share would pass without anyone renewing it. */
+private const val SHARED_AWAKE_LOOKS = 300
 
 /** How long a command waits for omp's list of them. */
 private const val COMMANDS_WAIT = 5_000L
@@ -228,6 +233,10 @@ class AgentController(
     private var sharing by mutableStateOf<Sharing?>(null)
     /** Whether [task] is being shared, so that the app does not write to it. */
     fun isShared(task: AgentTask?) = task != null && sharing?.task === task
+    /** The link of the conversation being shared, once there is one. */
+    val sharedLink get() = sharing?.link
+    /** A sharing omp on its way out, which may still be writing its conversation. */
+    private var closing: Job? = null
     val waiting: List<AgentTask> get() = tasks.values.filter { it.prompts.isNotEmpty() }.sortedBy { it.waitingSince }
     val working: List<AgentTask> get() = tasks.values.filter { it.running && it.prompts.isEmpty() && !it.companion }.sortedByDescending { it.startedAt }
     fun task(session: String) = tasks[session]
@@ -315,6 +324,9 @@ class AgentController(
         if (connection != null || !settings.noticeAgreed.value) return
         status = AgentStatus.Starting
         signedOut = false
+        closing?.join()
+        // Another call may have connected meanwhile.
+        if (connection != null) return
         try {
             val next = withContext(Dispatchers.IO) { launchProcess() }
             connection = next
@@ -452,7 +464,7 @@ class AgentController(
         sharing?.let { shared ->
             sharing = null
             shared.job?.cancel()
-            shared.omp?.let { scope.launch { it.stop() } }
+            shared.omp?.let { closing = scope.launch { it.stop() } }
         }
         tasks.values.forEach { it.settle() }
         tasks.clear()
@@ -726,7 +738,7 @@ class AgentController(
                     tell(target, say("command.no_browser"))
                 }
             }
-            AppCommand.Restart -> restart()
+            AppCommand.Restart -> if (busy) tell(target, say("command.busy")) else restart()
             AppCommand.Leave -> if (sharing == null) tell(target, say("collab.off")) else endSharing()
             AppCommand.Collab -> when (args) {
                 "stop" -> if (sharing == null) tell(target, say("collab.off")) else endSharing()
@@ -740,11 +752,13 @@ class AgentController(
 
     /** Moves [target] out of the app's omp into one of its own, which shares it, until [endSharing]. */
     private fun share(target: AgentTask?, view: Boolean) {
-        if (target == null || target.transcript.entries.none { it is Entry.Agent }) return tell(target, say("collab.empty"))
+        if (target == null || target.transcript.entries.none { it is Entry.Agent && !it.aside }) return tell(target, say("collab.empty"))
         // It holds what notifications and the calendar said.
         if (target.companion) return tell(target, say("collab.companion"))
         if (sharing != null) return tell(target, say("collab.one"))
         if (target.running) return tell(target, say("command.busy"))
+        // A conversation left over from an omp that ended cannot be handed on.
+        if (connection == null || tasks[target.id] !== target) return tell(target, say("fail.not_running", "name" to engine.id))
         val shared = Sharing(target)
         sharing = shared
         keepAlive()
@@ -752,16 +766,25 @@ class AgentController(
         shared.job = scope.launch {
             try {
                 if (!environment.binary("script").exists()) environment.install(listOf("util-linux"))
+                shared.closed = true
                 request("session/close") { put("sessionId", target.id) }
                 val approval = settings.approval.value
                 val command = ompShareCommand(
                     environment.binary("omp").path, target.id, approval, environment.writePolicy(approval).path,
                     environment.writeSharing(view).path, environment.writeExtension().path,
                 )
-                val omp = SharedOmp.start(environment, command, File(target.cwd), target.id, view, settings.variables.value)
-                shared.omp = omp
-                target.transcript.entries += Entry.Share(omp.link, view)
-                while (omp.alive) delay(SHARED_LOOK_MS)
+                val folder = File(target.cwd)
+                val variables = settings.variables.value
+                // Kept before anything can cancel this, so that whatever ends the sharing ends the process.
+                val omp = SharedOmp.spawn(environment, command, folder, variables).also { shared.omp = it }
+                val link = omp.link(environment, folder, target.id, view, variables)
+                shared.link = link
+                target.transcript.entries += Entry.Share(link, view)
+                var looks = 0
+                while (omp.alive) {
+                    delay(SHARED_LOOK_MS)
+                    if (++looks % SHARED_AWAKE_LOOKS == 0) keepAlive()
+                }
                 endSharing()
             } catch (e: CancellationException) {
                 throw e
@@ -782,15 +805,23 @@ class AgentController(
             val task = shared.task
             if (sharing !== shared) return@act
             try {
+                if (!shared.closed) return@act tell(task, why)
                 val title = task.transcript.title
                 task.transcript.clear()
                 task.transcript.title = title
                 task.transcript.live = false
-                val result = request("session/load") {
-                    put("sessionId", task.id)
-                    session(task.cwd)
+                try {
+                    val result = request("session/load") {
+                        put("sessionId", task.id)
+                        session(task.cwd)
+                    }
+                    task.transcript.options = Transcript.parseOptions(result)
+                } catch (e: Exception) {
+                    // Kept, the empty conversation would pass for the real one the next time it is opened.
+                    tasks -= task.id
+                    tell(task, why)
+                    throw e
                 }
-                task.transcript.options = Transcript.parseOptions(result)
                 task.transcript.live = true
                 task.transcript.finishTurn()
                 tell(task, why)
@@ -863,7 +894,7 @@ class AgentController(
             target.startedAt = System.currentTimeMillis()
             target.transcript.agents.clear()
         }
-        if (fleet.none { it.busy }) ScreenService.rest()
+        if (fleet.none { agent -> agent.tasks.values.any { it.running } }) ScreenService.rest()
         if (!busy && stale && connection != null) scope.launch { if (stale && !busy) reload() }
         if (connection != null) keepAlive()
     }

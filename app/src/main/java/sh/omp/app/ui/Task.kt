@@ -192,6 +192,8 @@ class TaskView(
     val assistant: Assistant? = null,
     /** omp's conversations, where the app answers some commands itself. */
     val appCommands: Boolean = false,
+    /** The link while this conversation is shared. A card of an earlier sharing has nothing to open or end. */
+    val sharedLink: String? = null,
 )
 
 class TaskActions(
@@ -277,7 +279,7 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
                     is Entry.Agent -> if (view.assistant != null) Bubble { SelectionContainer { Reply(entry.text, live = i == 0 && view.running, animate) } }
                     else SelectionContainer { Reply(entry.text, live = i == 0 && view.running, animate) }
                     is Entry.Notice -> Remark(entry)
-                    is Entry.Share -> ShareCard(entry, actions.openShare, actions.endShare)
+                    is Entry.Share -> ShareCard(entry, entry.link == view.sharedLink, actions.openShare, actions.endShare)
                 is Entry.Compacted -> Text(
                     entry.before?.let { t("conversation.compacted_from", "before" to Format.tokens(it)) } ?: t("conversation.compacted"),
                     Modifier.fillMaxWidth(), style = Type.caption, color = colors.ink3, textAlign = TextAlign.Center,
@@ -297,11 +299,12 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
 }
 
 @Composable
-private fun ShareCard(share: Entry.Share, open: (String) -> Unit, end: () -> Unit) = Card(Modifier.fillMaxWidth()) {
+private fun ShareCard(share: Entry.Share, live: Boolean, open: (String) -> Unit, end: () -> Unit) = Card(Modifier.fillMaxWidth()) {
     val context = LocalContext.current
     Text(t(if (share.readOnly) "collab.title_view" else "collab.title"), Modifier.semantics { heading() }, style = Type.bodyStrong, color = colors.ink)
     Text(t(if (share.readOnly) "collab.warning_view" else "collab.warning"), style = Type.caption, color = colors.ink2)
     SelectionContainer { Text(share.link, style = Type.code, color = colors.ink2) }
+    if (!live) return@Card
     val subject = t("collab.send")
     Row(Modifier.padding(top = space4), Arrangement.spacedBy(space8)) {
         OmpButton(

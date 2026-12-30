@@ -197,7 +197,7 @@ fun Home(app: App) {
                 if (assistant != null && !introduced && remember { introNeeded(app) }) AssistantIntro(app, assistant.name, app.settings::introduceCompanion)
                 else key(task) {
                     TaskScreen(
-                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }, agent.models, assistant, agent.engine.extras),
+                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }, agent.models, assistant, agent.engine.extras, agent.sharedLink.takeIf { agent.isShared(task) }),
                         TaskActions(
                             { page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, { option, value -> agent.setOption(task, option, value) }, { page = Page.Files },
                             openShare = { sharedLink = it; page = Page.Shared }, endShare = { agent.endSharing() },
@@ -212,7 +212,11 @@ fun Home(app: App) {
                     page = Page.Task
                 }
             }
-            Page.Shared -> SharedPage(sharedLink) { page = Page.Task }
+            Page.Shared -> {
+                // The page is dead once the sharing ended, and after the app was made anew.
+                if (omp.sharedLink != sharedLink) LaunchedEffect(Unit) { page = Page.Task }
+                else SharedPage(sharedLink) { page = Page.Task }
+            }
             Page.Settings -> key(settingsFirst) { SettingsScreen(app, settingsFirst, serviceSearch, { serviceSearch = null }) { serviceSearch = null; page = if (settingsFirst.fromChat) Page.Task else Page.Hub } }
         }
     }
