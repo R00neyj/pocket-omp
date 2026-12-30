@@ -11,7 +11,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import sh.omp.app.acp.Standing
 
 /** Raise it when the notice changes, to show it again. */
-private const val NOTICE_VERSION = 2
+private const val NOTICE_VERSION = 3
 
 class Settings(context: Context) {
     private val store = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
