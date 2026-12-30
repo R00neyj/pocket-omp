@@ -5,6 +5,8 @@ plugins {
 
 // The release tag is this with a "v" in front; see docs/release.md.
 val appVersion = "0.1.5"
+// -Pdev builds an app of its own, to try things beside the real one without touching its data.
+val dev = providers.gradleProperty("dev").isPresent
 val releaseKeystore: String? = System.getenv("OMP_KEYSTORE_FILE")?.takeIf { it.isNotEmpty() }
 
 android {
@@ -12,7 +14,8 @@ android {
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
         // Must stay exactly as long as "com.termux": package binaries are relocated in place.
-        applicationId = "sh.omp.app"
+        applicationId = if (dev) "sh.omp.dev" else "sh.omp.app"
+        manifestPlaceholders["label"] = if (dev) "omp dev" else "@string/app_name"
         minSdk = 30
         // 29+ forbids exec() of files in the app data directory, which is where omp lives.
         targetSdk = 28
@@ -37,7 +40,10 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

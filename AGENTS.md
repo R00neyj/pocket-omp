@@ -88,4 +88,6 @@ Android SDK 37.2와 JDK 21이 필요하다. SDK 위치는 `local.properties`의 
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+`-Pdev`를 붙이면 `sh.omp.dev`(omp dev)로 빌드된다. 쓰고 있는 앱과 자료를 건드리지 않고 옆에 설치해 시험할 때 쓴다. 릴리즈에는 쓰지 않는다.
+
 omp 실행 파일이 arm64 전용이므로 설치, 대화, 화면 조작은 실제 폰에서 확인한다. 앱 내부 파일은 `adb shell run-as sh.omp.app`으로 볼 수 있다. 시험할 때 `am force-stop`과 `am start -S`를 쓰지 않는다. 둘 다 강제 종료라서 사용자가 켜 둔 접근성 권한이 꺼진다.
