@@ -43,6 +43,7 @@ class DiskTest {
     @Test
     fun onlyFoldersOfTheListAreCaches() {
         file("app/build/out", 30)
+        file("app/build.gradle.kts", 0)
         file("node_modules/a/dist/x", 20)
         file("builds/x")
         file("src/target", 5) // a file, not a folder
@@ -59,9 +60,36 @@ class DiskTest {
     }
 
     @Test
+    fun outputNamesWithoutTheirToolAreSource() {
+        file("src/main/java/com/acme/build/A.java")
+        file("docs/dist/a")
+        file("target/a")
+        file("web/package.json", 0)
+        file("web/target/a")
+        assertEquals(emptyList<String>(), measure(project).caches.map { it.path })
+        assertFalse(clearCaches(project, listOf("src/main/java/com/acme/build", "target", "web/target")))
+        assertTrue(File(project, "src/main/java/com/acme/build/A.java").exists())
+    }
+
+    @Test
+    fun nothingInABareRepositoryIsACache() {
+        file("mirror.git/HEAD")
+        File(project, "mirror.git/objects").mkdirs()
+        file("mirror.git/refs/heads/build/topic")
+        file("mirror.git/refs/heads/package.json")
+        file("mirror.git/refs/heads/node_modules/topic")
+        val measured = measure(project)
+        assertEquals(emptyList<String>(), measured.caches.map { it.path })
+        assertEquals(40L, measured.size)
+        assertFalse(clearCaches(project, listOf("mirror.git/refs/heads/build", "mirror.git/refs/heads/node_modules")))
+        assertTrue(File(project, "mirror.git/refs/heads/build/topic").exists())
+    }
+
+    @Test
     fun linksAreNeitherMeasuredNorFollowedWhenDeleting() {
         val kept = file("big", 1000, under = outside)
         file("own", 1)
+        file("package.json", 0)
         link(File(project, "node_modules"), outside)
         link(File(project, "dist/away"), outside)
         link(File(project, "file"), kept)
@@ -80,6 +108,7 @@ class DiskTest {
     @Test
     fun aCacheReachedThroughALinkIsLeftAlone() {
         val kept = file("build/x", under = outside)
+        file("build.gradle", 0, under = outside)
         link(File(project, "sub"), outside)
         assertFalse(clearCaches(project, listOf("sub/build")))
         assertTrue(kept.exists())

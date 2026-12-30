@@ -37,6 +37,7 @@ import sh.omp.app.acp.Spent
 import sh.omp.app.acp.parseLimits
 import sh.omp.app.acp.providerName
 import sh.omp.app.acp.readUsage
+import sh.omp.app.acp.sessionName
 import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
 
@@ -84,8 +85,9 @@ internal fun UsageSettings(app: App, onBack: () -> Unit) {
     }
     val byCost = remember(shown, days, companion, untitled, known) {
         shown.sortedByDescending { spentIn(it).cost }.map { session ->
-            val title = session.title ?: known.firstOrNull { it.id == session.id }?.title?.takeIf { it.isNotBlank() } ?: untitled
-            Group(session.id, title, projectName(session.cwd), spentIn(session))
+            val home = app.agent.companionHome.path
+            val title = sessionName(session, home, companion, known.firstOrNull { it.id == session.id }?.title, untitled)
+            Group(session.id, title, projectName(session.cwd).takeIf { session.cwd != home }, spentIn(session))
         }
     }
 

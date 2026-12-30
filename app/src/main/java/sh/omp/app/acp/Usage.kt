@@ -1,6 +1,13 @@
 package sh.omp.app.acp
 
 import java.io.File
+import java.io.IOException
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 import java.time.Instant
 import java.time.format.DateTimeParseException
 import kotlinx.serialization.json.Json
@@ -17,6 +24,26 @@ data class SessionUsage(val id: String, val cwd: String, val title: String?, val
 
 private const val DAY = 24 * 60 * 60 * 1000L
 
+private fun isFolder(file: File) = Files.isDirectory(file.toPath(), LinkOption.NOFOLLOW_LINKS)
+
+/** The session files under [folder], following no link: two links back into a folder would never end. */
+private fun sessionFiles(folder: File): List<File> {
+    val found = ArrayList<File>()
+    Files.walkFileTree(folder.toPath(), object : SimpleFileVisitor<Path>() {
+        override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+            if (attrs.isRegularFile && file.toString().endsWith(".jsonl")) found += file.toFile()
+            return FileVisitResult.CONTINUE
+        }
+
+        override fun visitFileFailed(file: Path, exc: IOException) = FileVisitResult.CONTINUE
+    })
+    return found.sorted()
+}
+
+/** The assistant's conversation goes by the assistant's name, any other by its title or the one omp [listed]. */
+internal fun sessionName(session: SessionUsage, assistantHome: String, assistant: String, listed: String?, untitled: String): String =
+    if (session.cwd == assistantHome) assistant else session.title ?: listed?.takeIf { it.isNotBlank() } ?: untitled
+
 /**
  * Sums omp's session files: `<folder>/<time>_<id>.jsonl`, and the files of its subagents under the folder of the same
  * name. Read line by line, as they grow to tens of megabytes. [check] is called per line so a caller can cancel.
@@ -26,10 +53,10 @@ internal fun readUsage(sessions: File, now: Long, check: () -> Unit = {}): List<
     val monthFrom = now - 30 * DAY
     // A forked conversation starts as a copy of its parent's lines.
     val seen = HashSet<String>()
-    return sessions.listFiles().orEmpty().filter { it.isDirectory }.sorted().flatMap { folder ->
+    return sessions.listFiles().orEmpty().filter(::isFolder).sorted().flatMap { folder ->
         folder.listFiles().orEmpty().groupBy { it.name.removeSuffix(".jsonl") }.toSortedMap().mapNotNull { (name, members) ->
-            val own = members.firstOrNull { it.isFile && it.name.endsWith(".jsonl") }
-            val children = members.filter { it.isDirectory }.flatMap { dir -> dir.walkTopDown().filter { it.isFile && it.name.endsWith(".jsonl") }.sorted().toList() }
+            val own = members.firstOrNull { it.name.endsWith(".jsonl") && Files.isRegularFile(it.toPath(), LinkOption.NOFOLLOW_LINKS) }
+            val children = members.filter(::isFolder).flatMap(::sessionFiles)
             // A file not written to since then holds nothing recent. The parent is still read, for its name and folder.
             val recent = (listOfNotNull(own) + children).filter { it.lastModified() >= monthFrom }
             if (recent.isEmpty()) return@mapNotNull null
@@ -57,7 +84,7 @@ internal class SessionTally(private val weekFrom: Long, private val monthFrom: L
     fun read(file: File, own: Boolean, check: () -> Unit) {
         try {
             file.bufferedReader().useLines { lines -> lines.forEach { check(); add(it, own) } }
-        } catch (_: java.io.IOException) {
+        } catch (_: IOException) {
             // Deleted or unreadable while being counted: what was read stays.
         }
     }

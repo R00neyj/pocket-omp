@@ -1,16 +1,21 @@
 package sh.omp.app
 
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
 import java.time.Instant
 import kotlin.io.path.createTempDirectory
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assume.assumeTrue
 import org.junit.Test
+import sh.omp.app.acp.SessionUsage
 import sh.omp.app.acp.Spent
 import sh.omp.app.acp.parseLimits
 import sh.omp.app.acp.readUsage
+import sh.omp.app.acp.sessionName
 
 class UsageTest {
     private val now = Instant.parse("2026-12-30T00:00:00Z").toEpochMilli()
@@ -54,6 +59,34 @@ class UsageTest {
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    @Test
+    fun linksInTheSessionsFolderAreNotFollowed() {
+        val root = createTempDirectory().toFile()
+        try {
+            val folder = File(root, "--p--").apply { mkdirs() }
+            val children = File(folder, "2026_abc").apply { mkdirs() }
+            children.resolve("Sub.jsonl").writeText(reply("a", "2026-12-29T00:00:00Z", 5, 1.0))
+            try {
+                for (name in listOf("one", "two")) Files.createSymbolicLink(File(children, name).toPath(), children.toPath())
+                Files.createSymbolicLink(File(root, "--q--").toPath(), folder.toPath())
+            } catch (e: IOException) {
+                assumeTrue("links cannot be made here", false)
+            }
+            assertEquals(Spent(5, 1.0), readUsage(root, now).single().month)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun theAssistantsConversationGoesByItsName() {
+        val own = SessionUsage("a", "/home/companion", "first words", 0, Spent(), Spent())
+        assertEquals("Pi", sessionName(own, "/home/companion", "Pi", "Untitled task", "Untitled"))
+        val other = own.copy(cwd = "/home/p", title = null)
+        assertEquals("Listed", sessionName(other, "/home/companion", "Pi", "Listed", "Untitled"))
+        assertEquals("Untitled", sessionName(other, "/home/companion", "Pi", " ", "Untitled"))
     }
 
     @Test

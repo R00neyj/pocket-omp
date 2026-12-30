@@ -10,7 +10,23 @@ import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
 
 /** Folders that building or installing makes again. */
-internal val CACHE_NAMES = setOf("node_modules", "build", ".gradle", "target", "dist", ".next", "__pycache__", ".venv")
+private val CACHE_NAMES = setOf("node_modules", ".gradle", ".next", "__pycache__", ".venv")
+
+/** Names that source folders carry too: one is a cache only beside a file of the tool that writes it. */
+private val OUTPUT_NAMES = mapOf(
+    "build" to listOf(
+        "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "package.json", "CMakeLists.txt", "pyproject.toml", "setup.py",
+    ),
+    "dist" to listOf("package.json", "pyproject.toml", "setup.py"),
+    "target" to listOf("Cargo.toml", "pom.xml", "build.sbt"),
+)
+
+private fun isCache(folder: File): Boolean =
+    folder.name in CACHE_NAMES || OUTPUT_NAMES[folder.name]?.any { File(folder.parentFile, it).isFile } == true
+
+/** `.git`, or a bare repository: a branch in either may be called `build`. */
+private fun isRepository(folder: File): Boolean =
+    folder.name == ".git" || File(folder, "HEAD").isFile && File(folder, "objects").isDirectory && File(folder, "refs").isDirectory
 
 /** [path] is relative to the project, with `/`. */
 data class CacheFolder(val path: String, val size: Long)
@@ -19,7 +35,7 @@ data class FolderSize(val size: Long, val caches: List<CacheFolder>)
 
 /**
  * The bytes of the files under [root] and of the cache folders in it, without following a link. A cache inside a cache
- * is part of the outer one; nothing in `.git` counts as a cache, since a branch may be called `build`.
+ * is part of the outer one; nothing in a repository's own folder counts as a cache.
  */
 internal fun measure(root: File, check: () -> Unit = {}): FolderSize {
     val top = root.toPath()
@@ -32,10 +48,10 @@ internal fun measure(root: File, check: () -> Unit = {}): FolderSize {
     Files.walkFileTree(top, object : SimpleFileVisitor<Path>() {
         override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
             check()
-            if (dir != top && cache == null && repository == null) {
-                val name = dir.fileName.toString()
-                if (name == ".git") repository = dir
-                else if (name in CACHE_NAMES) {
+            if (cache == null && repository == null) {
+                val folder = dir.toFile()
+                if (isRepository(folder)) repository = dir
+                else if (dir != top && isCache(folder)) {
                     cache = dir
                     inCache = 0
                 }
@@ -103,8 +119,8 @@ internal fun deleteTree(root: File): Boolean {
 }
 
 /**
- * Deletes the cache folders at [paths] of [project]. Each is looked at again: it must still be a folder with a name of
- * the list, reached without a link. False if one was left.
+ * Deletes the cache folders at [paths] of [project]. Each is looked at again: it must still be a folder that counts as
+ * a cache, reached without a link and outside any repository folder. False if one was left.
  */
 internal fun clearCaches(project: File, paths: List<String>): Boolean {
     val top = project.toPath().toRealPath()
@@ -115,8 +131,9 @@ internal fun clearCaches(project: File, paths: List<String>): Boolean {
         } catch (_: IOException) {
             return@map true
         }
-        folder.name in CACHE_NAMES && Files.isDirectory(folder.toPath(), LinkOption.NOFOLLOW_LINKS) &&
-            real == top.resolve(path) && real != top && deleteTree(folder)
+        real == top.resolve(path) && real != top && Files.isDirectory(folder.toPath(), LinkOption.NOFOLLOW_LINKS) &&
+            isCache(folder) && generateSequence(folder) { it.parentFile.takeUnless { _ -> it == project } }.none(::isRepository) &&
+            deleteTree(folder)
     }.all { it }
 }
 
