@@ -2,6 +2,7 @@ package sh.omp.app
 
 import android.content.res.Configuration
 import android.os.Bundle
+import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -29,6 +30,9 @@ class SampleActivity : ComponentActivity() {
         val sample = intent.getStringExtra("sample") ?: "empty"
         val font = intent.getStringExtra("font")?.toFloat() ?: 1f
         val width = intent.getStringExtra("width")?.toInt()
+        // For the picture in the README, which must not show the phone's own notifications.
+        val show = sample.startsWith("show")
+        if (show) window.insetsController?.hide(WindowInsets.Type.systemBars())
         setContent {
             val configuration = Configuration(LocalConfiguration.current)
             intent.getStringExtra("theme")?.let {
@@ -42,6 +46,7 @@ class SampleActivity : ComponentActivity() {
                     when {
                         sample == "parts" -> PartsSample()
                         sample == "notice" -> WelcomeScreen({}, {})
+                        sample == "show-hub" -> ShowHub(language.locale.language == "ko")
                         sample.startsWith("task") -> TaskSample(sample)
                         sample.startsWith("settings") -> SettingsSample(sample)
                         sample.startsWith("setup") -> SetupSample(sample)

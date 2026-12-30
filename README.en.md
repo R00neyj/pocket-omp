@@ -6,11 +6,14 @@ An **unofficial** app for using [omp](https://omp.sh) on an Android phone, witho
 
 > Not made, approved or endorsed by Stencil (omp) or Google (agy). The omp name and logo belong to their owners.
 
+<p align="center"><img src="docs/images/hub.png" width="640" alt="The home screen, in Korean on the left and English on the right"></p>
+
 ## What it does
 
 - **Develop on the phone:** installs tools such as Node.js, Python and Git on the device and lets omp work with them. No PC or server needed
 - **Control the screen:** reads and taps in the apps you allow. Touch the screen and it stops
-- **Pi, an assistant:** one lasting chat that speaks up at the times you set and hands work to omp. You can rename it
+- **Pi, an agent:** one lasting chat that speaks up at the times you set, or when an app you chose sends a notification, and hands work to omp. You can rename it
+- **Connected services:** use Notion, Gmail, Google Drive and Docs in a conversation. They start read-only, and Gmail goes no further than drafts. Search for other services to add them. Google needs [a client you create yourself](docs/connections.md) (docs in Korean)
 - **Choice of engine:** use Google's Antigravity CLI (agy) instead of omp
 - **Korean and English:** add other languages with a [language pack](docs/design/foundations/i18n.md) (docs in Korean)
 
@@ -26,7 +29,7 @@ New versions arrive in Settings > About.
 
 ## Before you use it
 
-- Your conversations, the screens omp reads, and the calendar and notifications you allow are sent to the AI you connect
+- Your conversations, the screens omp reads, the calendar and notifications you allow, and what is read from connected services are sent to the AI you connect
 - Commands really run on this device. It asks first for those that are hard to undo, such as deleting or uploading
 - Screen control is blocked in payment, authentication and major banking apps, but not every such app can be covered. See the [safety rules](docs/safety.md) (Korean)
 - Each AI's own terms and fees apply

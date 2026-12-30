@@ -17,6 +17,8 @@ import sh.omp.app.acp.PermissionPrompt
 import sh.omp.app.acp.Prompt
 import sh.omp.app.acp.Transcript
 import sh.omp.app.ui.Composer
+import sh.omp.app.ui.Hub
+import sh.omp.app.ui.HubState
 import sh.omp.app.ui.Projects
 import sh.omp.app.ui.TaskActions
 import sh.omp.app.ui.TaskScreen
@@ -74,6 +76,24 @@ fun TaskSample(name: String) {
     )
 }
 
+/** The hub of the README's picture. */
+@Composable
+internal fun ShowHub(korean: Boolean) {
+    fun say(ko: String, en: String) = if (korean) ko else en
+    val state = remember {
+        HubState(
+            listOf(HubState.Waiting("w", say("결제 모듈 배포", "Deploy the payment module"), "npm run deploy -- --prod", {}, {})),
+            listOf(HubState.Running("r", say("로그인 버그 수정", "Fix the login bug"), say("테스트 실행", "Running tests"), System.currentTimeMillis() - 252_000, 3, 5) {}),
+            listOf(
+                HubState.Done("a", say("회의록 정리", "Meeting notes"), say("답변 완료", "Answered"), say("12분 전", "12 min ago")) {},
+                HubState.Done("b", say("README 다듬기", "Polish the README"), say("파일 2개 변경", "2 files changed"), say("오전 9:20", "9:20 AM")) {},
+            ),
+            assistant = HubState.Assistant(say("파이", "Pi"), say("오후 3시 회의 30분 전이에요", "Your 3 PM meeting starts in 30 minutes"), say("방금", "now"), 1, false) {},
+        )
+    }
+    Hub(state, {}, {}) { SampleComposer("my-app") }
+}
+
 private fun Transcript.fill(name: String) {
     if (name == "task-new") return
     options(if (name == "task-long") "Some Provider Very Long Model Name With Preview Suffix 2026-12-30" else "Claude Opus 5.6")
@@ -101,11 +121,11 @@ private fun Transcript.fill(name: String) {
 }
 
 @Composable
-fun SampleComposer() {
+fun SampleComposer(name: String = "아주-긴-이름의-프로젝트-very-long-name") {
     val transcript = remember { Transcript().apply { options("Claude Opus 5.6") } }
     var draft by remember { mutableStateOf("") }
     val root = remember { File("/projects") }
-    var project by remember { mutableStateOf(File(root, "아주-긴-이름의-프로젝트-very-long-name")) }
+    var project by remember { mutableStateOf(File(root, name)) }
     val projects = Projects(root, project) { project = it }
     Composer(transcript, false, draft, projects.hint(), { draft = it }, { _, _ -> draft = "" }, {}, { _, _ -> }, projects = projects)
 }
