@@ -6,9 +6,9 @@ const shared = ((globalThis as any)[LINK] ??= { url: process.env.OMP_MOBILE_URL,
 delete process.env.OMP_MOBILE_URL;
 delete process.env.OMP_MOBILE_TOKEN;
 
-function report(body: unknown) {
+function report(body: unknown): Promise<unknown> | undefined {
 	if (!shared.url) return;
-	fetch(shared.url, {
+	return fetch(shared.url, {
 		method: "POST",
 		headers: { Authorization: `Bearer ${shared.token}`, "Content-Type": "application/json" },
 		body: JSON.stringify(body),
@@ -31,7 +31,54 @@ const MINUTE = 60_000;
 /** Below this the summary costs about what it saves, and details would be lost for nothing. The assistant's chat goes on for days, so it is cut sooner. */
 const WORTH = { companion: 15_000, task: 40_000 };
 
+/**
+ * Commands omp has only in its terminal screen that can run without one. Their results go to the app, not to the
+ * model. omp's internals are imported as each command runs: after an update of omp that moves one, that command
+ * says so and the rest of this extension still works.
+ */
+function commands(pi: any) {
+	const tell = (ctx: any, about: object) => report({ session: ctx.sessionManager.getSessionId(), ...about });
+	const fail = (ctx: any, error: any) => tell(ctx, { notice: { text: String(error?.message ?? error) } });
+
+	pi.registerCommand("btw", {
+		description: "Ask on the side, outside the conversation",
+		handler: async (args: string, ctx: any) => {
+			const question = args.trim();
+			if (!question) return tell(ctx, { notice: { key: "btw_usage" } });
+			try {
+				const { replyText } = await ctx.runEphemeralTurn({
+					promptText: `A side question, apart from the task. Answer briefly from what this conversation holds.\n\n${question}`,
+					tools: false,
+				});
+				await tell(ctx, { aside: replyText });
+			} catch (error: any) {
+				await fail(ctx, error);
+			}
+		},
+	});
+
+	/** omp's own prompt-writing commands, which `--trusted-extension` turns off along with the project's. */
+	const bundled = (name: string, description: string, load: () => Promise<new (api: any) => any>) =>
+		pi.registerCommand(name, {
+			description,
+			handler: async (args: string, ctx: any) => {
+				// omp writes what went wrong only to its log here.
+				const ui = { ...ctx.ui, notify: (text: string) => void tell(ctx, { notice: { text } }) };
+				try {
+					const Command = await load();
+					const prompt = await new Command({ cwd: ctx.cwd }).execute(args.split(/\s+/).filter(Boolean), { ...ctx, ui }, args);
+					if (prompt) pi.sendUserMessage(prompt);
+				} catch (error: any) {
+					await fail(ctx, error);
+				}
+			},
+		});
+	bundled("review", "Ask for a code review", async () => (await import("@oh-my-pi/pi-coding-agent/extensibility/custom-commands/bundled/review")).ReviewCommand);
+	bundled("green", "Fix until CI passes", async () => (await import("@oh-my-pi/pi-coding-agent/extensibility/custom-commands/bundled/ci-green")).GreenCommand);
+}
+
 export default function (pi: any) {
+	commands(pi);
 	const caches = new Map<string, { sent: number; lifetime: number }>();
 	const due = new Map<string, { at: number; run: () => Promise<void> }>();
 	let clock: ReturnType<typeof setInterval> | undefined;

@@ -50,6 +50,10 @@ class AgyEngine(private val environment: Environment, private val agy: Agy) : Ag
 /** The app updates agy itself; `agy update` does not work on Android. */
 internal val AGY_VARIABLES = mapOf("AGY_CLI_DISABLE_AUTO_UPDATE" to "true")
 
+/** The terminal omp that shares [session], under the same rules as the conversations. */
+internal fun ompShareCommand(binary: String, session: String, approval: Settings.Approval, policy: String, sharing: String, extension: String) =
+    listOf(binary, "--resume", session, "--approval-mode", if (approval == Settings.Approval.All) "yolo" else "write", "--config", policy, "--config", sharing, "--trusted-extension", extension)
+
 /** Only the app's own extension is loaded. Those lying in a project would run without a question as soon as it is opened. */
 internal fun ompCommand(binary: String, approval: Settings.Approval, policy: String, extension: String) =
     listOf(binary, "acp", "--approval-mode", if (approval == Settings.Approval.All) "yolo" else "write", "--config", policy, "--trusted-extension", extension)

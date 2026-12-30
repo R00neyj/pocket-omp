@@ -77,6 +77,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -122,6 +124,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import sh.omp.app.acp.AppCommand
 import sh.omp.app.acp.Attachment
 import sh.omp.app.acp.Choice
 import sh.omp.app.acp.Command
@@ -189,6 +192,11 @@ class TaskView(
     val catalog: Map<String, ModelInfo> = emptyMap(),
     /** Set for the one lasting chat, which looks like a chat. */
     val assistant: Assistant? = null,
+    /** omp's conversations, where the app answers some commands itself. */
+    val appCommands: Boolean = false,
+    /** The link while this conversation is shared. A card of an earlier sharing has nothing to open or end. */
+    val sharedLink: String? = null,
+    val images: SnapshotStateList<Attachment> = mutableStateListOf(),
 )
 
 class TaskActions(
@@ -198,6 +206,8 @@ class TaskActions(
     val stop: () -> Unit,
     val option: (ConfigOption, String) -> Unit,
     val files: () -> Unit,
+    val openShare: (String) -> Unit = {},
+    val endShare: () -> Unit = {},
 )
 
 @Composable
@@ -207,11 +217,11 @@ fun TaskScreen(view: TaskView, actions: TaskActions) {
         Column(Modifier.systemBarsPadding().imePadding()) {
             if (view.assistant != null) AssistantTop(view.assistant, view.running, actions.back) else Top(view.transcript.title, actions)
             if (view.running && view.resume != null) Banner(t("screen_control.paused_here"), t("screen_control.resume"), view.resume)
-            Talk(view, Modifier.weight(1f))
+            Talk(view, actions, Modifier.weight(1f))
             if (view.running) Live(view)
             if (view.running) SubAgents(view.transcript.agents)
             Todos(view.transcript.plan)
-            if (view.draft != null) Composer(view.transcript, view.running, view.draft, view.assistant?.let { t("omp.input", "name" to it.name) } ?: t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, catalog = view.catalog, start = view.assistant?.start, onStarted = { view.assistant?.started?.invoke() })
+            if (view.draft != null) Composer(view.transcript, view.running, view.draft, view.assistant?.let { t("omp.input", "name" to it.name) } ?: t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, images = view.images, catalog = view.catalog, start = view.assistant?.start, onStarted = { view.assistant?.started?.invoke() }, appCommands = view.appCommands)
         }
         Approval(view.prompts) { typing.requestFocus() }
     }
@@ -228,7 +238,7 @@ private fun Top(title: String?, actions: TaskActions) = Row(Modifier.fillMaxWidt
 }
 
 @Composable
-private fun Talk(view: TaskView, modifier: Modifier) {
+private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
     val transcript = view.transcript
     val lines by remember(transcript) { derivedStateOf { lines(transcript.entries).asReversed() } }
     val list = remember(transcript) { LazyListState() }
@@ -272,6 +282,7 @@ private fun Talk(view: TaskView, modifier: Modifier) {
                     is Entry.Agent -> if (view.assistant != null) Bubble { SelectionContainer { Reply(entry.text, live = i == 0 && view.running, animate) } }
                     else SelectionContainer { Reply(entry.text, live = i == 0 && view.running, animate) }
                     is Entry.Notice -> Remark(entry)
+                    is Entry.Share -> ShareCard(entry, entry.link == view.sharedLink, actions.openShare, actions.endShare)
                 is Entry.Compacted -> Text(
                     entry.before?.let { t("conversation.compacted_from", "before" to Format.tokens(it)) } ?: t("conversation.compacted"),
                     Modifier.fillMaxWidth(), style = Type.caption, color = colors.ink3, textAlign = TextAlign.Center,
@@ -288,6 +299,25 @@ private fun Talk(view: TaskView, modifier: Modifier) {
             OmpIconButton(Icons.Outlined.ArrowDownward, t("conversation.scroll_down"), { following = true })
         }
     }
+}
+
+@Composable
+private fun ShareCard(share: Entry.Share, live: Boolean, open: (String) -> Unit, end: () -> Unit) = Card(Modifier.fillMaxWidth()) {
+    val context = LocalContext.current
+    Text(t(if (share.readOnly) "collab.title_view" else "collab.title"), Modifier.semantics { heading() }, style = Type.bodyStrong, color = colors.ink)
+    Text(t(if (share.readOnly) "collab.warning_view" else "collab.warning"), style = Type.caption, color = colors.ink2)
+    SelectionContainer { Text(share.link, style = Type.code, color = colors.ink2) }
+    if (!live) return@Card
+    val subject = t("collab.send")
+    Row(Modifier.padding(top = space4), Arrangement.spacedBy(space8)) {
+        OmpButton(
+            subject,
+            { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, share.link), subject)) },
+            Modifier.weight(1f), ButtonKind.Quiet,
+        )
+        OmpButton(t("collab.open"), { open(share.link) }, Modifier.weight(1f))
+    }
+    OmpButton(t("collab.end"), end, Modifier.fillMaxWidth(), ButtonKind.Quiet)
 }
 
 @Composable
@@ -510,9 +540,9 @@ private val ENGINES = listOf("omp" to "omp", "agy" to "agy · Antigravity")
 internal fun Composer(
     transcript: Transcript, running: Boolean, draft: String, hint: String, onDraft: (String) -> Unit, onSend: (String, List<Attachment>) -> Unit,
     onStop: () -> Unit, onOption: (ConfigOption, String) -> Unit, typing: FocusRequester = remember { FocusRequester() }, projects: Projects? = null,
-    catalog: Map<String, ModelInfo> = emptyMap(), engines: EngineChoice? = null,
+    images: SnapshotStateList<Attachment> = remember { mutableStateListOf() }, catalog: Map<String, ModelInfo> = emptyMap(), engines: EngineChoice? = null,
     /** [Quick.TYPE] opens the keyboard, [Quick.SPEAK] listens. */
-    start: String? = null, onStarted: () -> Unit = {},
+    start: String? = null, onStarted: () -> Unit = {}, appCommands: Boolean = false,
 ) {
     val context = LocalContext.current
     val listen = rememberSpeech { heard -> onDraft(listOf(draft.trimEnd(), heard).filter(String::isNotEmpty).joinToString(" ")) }
@@ -526,13 +556,12 @@ internal fun Composer(
     var explaining by remember { mutableStateOf(false) }
     var choosingProject by remember { mutableStateOf(false) }
     var choosingEngine by remember { mutableStateOf(false) }
-    var images by remember(if (projects == null) transcript else Unit) { mutableStateOf(emptyList<Attachment>()) }
     var choosing by remember { mutableStateOf(false) }
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch { images = images + readImage(context, uri) }
+        if (uri != null) scope.launch { images += readImage(context, uri) }
     }
     fun pickImage() = photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-    if (draft.startsWith("/") && ' ' !in draft && '\n' !in draft) Commands(transcript.commands, draft.drop(1)) { onDraft("/$it ") }
+    if (draft.startsWith("/") && ' ' !in draft && '\n' !in draft) Commands(if (appCommands) withAppCommands(transcript.commands) else transcript.commands, draft.drop(1)) { onDraft("/$it ") }
     Column(Modifier.padding(start = space12, end = space12, top = space4, bottom = space12)) {
         // A session that has not begun holds only omp's own instructions.
         Gauge(transcript.usage.takeIf { projects == null }, transcript.compaction, transcript.compactions) { explaining = true }
@@ -552,7 +581,7 @@ internal fun Composer(
                 OmpIconButton(Icons.Outlined.Add, t(if (projects == null) "conversation.attach" else "composer.add"), { if (projects == null) pickImage() else adding = true })
                 if (images.isNotEmpty()) Text(
                     t("conversation.images", "count" to images.size) + " ✕",
-                    Modifier.pressable({ images = emptyList() }, shape = RoundedCornerShape(8.dp), role = Role.Button).padding(space8), style = Type.caption, color = colors.ink2, softWrap = false,
+                    Modifier.pressable(images::clear, shape = RoundedCornerShape(8.dp), role = Role.Button).padding(space8), style = Type.caption, color = colors.ink2, softWrap = false,
                 )
                 val model = transcript.options.firstOrNull { it.category == "model" }
                 val thinking = transcript.options.firstOrNull { it.category == "thought_level" }
@@ -574,9 +603,9 @@ internal fun Composer(
                     if (stops) OmpIconButton(Icons.Filled.Stop, t("common.stop"), onStop, solid = true)
                     else OmpIconButton(Icons.Outlined.ArrowUpward, t("common.send"), {
                         // The draft is cleared first: a refused message puts itself back.
-                        val sent = images
+                        val sent = images.toList()
                         onDraft("")
-                        images = emptyList()
+                        images.clear()
                         onSend(draft.trim(), sent)
                     }, solid = ready, enabled = ready)
                 }
@@ -686,6 +715,16 @@ private fun UsageSheet(usage: Usage, compaction: Compaction?, compactions: Int, 
         if (onCompact != null) OmpButton(t("conversation.compact_now"), { onCompact(); onDismiss() }, kind = ButtonKind.Quiet)
     }
 }
+
+/** omp's list with the app's own commands, and in the app's words those its extension added. */
+@Composable
+private fun withAppCommands(listed: List<Command>): List<Command> {
+    val names = listed.mapTo(HashSet()) { it.name }
+    val own = AppCommand.entries.map { it.names.first() }.filterNot(names::contains).map { Command(it, t("command.$it"), null) }
+    return listed.map { if (it.name in EXTENSION_COMMANDS) it.copy(description = t("command.${it.name}")) else it } + own
+}
+
+private val EXTENSION_COMMANDS = setOf("btw", "review", "green")
 
 @Composable
 private fun Commands(commands: List<Command>, typed: String, onPick: (String) -> Unit) {

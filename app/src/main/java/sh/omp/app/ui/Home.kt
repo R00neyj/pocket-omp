@@ -28,6 +28,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,6 +50,9 @@ import sh.omp.app.acp.AgentController
 import sh.omp.app.acp.Moment
 import sh.omp.app.acp.AgentStatus
 import sh.omp.app.acp.AgentTask
+import sh.omp.app.acp.AppCommand
+import sh.omp.app.acp.Attachment
+import sh.omp.app.acp.Begun
 import sh.omp.app.acp.Entry
 import sh.omp.app.acp.FormPrompt
 import sh.omp.app.acp.PermissionPrompt
@@ -59,7 +63,7 @@ import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
 import sh.omp.app.screen.ScreenService
 
-private enum class Page { Hub, Task, Files, Settings }
+private enum class Page { Hub, Task, Files, Shared, Settings }
 
 @Composable
 fun Home(app: App) {
@@ -74,13 +78,14 @@ fun Home(app: App) {
     var settingsFirst by rememberSaveable { mutableStateOf(Sub.List) }
     // What the agent offered to connect, searched for as the page opens.
     var serviceSearch by rememberSaveable { mutableStateOf<String?>(null) }
+    var sharedLink by rememberSaveable { mutableStateOf("") }
     fun openSettings(first: Sub) {
         settingsFirst = first
         page = Page.Settings
     }
     // Survives rotation but not a new process: the launch animation belongs to a cold start.
     var launching by remember { mutableStateOf(!launched) }
-    BackHandler(page != Page.Hub) { page = if (page == Page.Files) Page.Task else Page.Hub }
+    BackHandler(page != Page.Hub) { page = if (page == Page.Files || page == Page.Shared) Page.Task else Page.Hub }
 
     // How the assistant's composer begins, when it was asked for from outside the app.
     var starting by remember { mutableStateOf<String?>(null) }
@@ -124,9 +129,22 @@ fun Home(app: App) {
         shownEngine = agent.engine.id
         page = Page.Task
     }
+    LaunchedEffect(omp) {
+        omp.screens.collect {
+            when (it) {
+                // The hub holds both the composer for a new session and the old ones.
+                AppCommand.New, AppCommand.Resume -> page = Page.Hub
+                AppCommand.Settings -> openSettings(Sub.List)
+                AppCommand.Accounts -> openSettings(Sub.Ai)
+                AppCommand.Models -> openSettings(Sub.Models)
+                else -> {}
+            }
+        }
+    }
     val focus = LocalFocusManager.current
     // Kept here, so that it survives a turn between one column and two.
     var draft by rememberSaveable { mutableStateOf("") }
+    val pictures = remember { mutableStateListOf<Attachment>() }
     val show: @Composable (Page) -> Unit = { shown ->
         when (shown) {
             Page.Hub -> Hub(
@@ -148,11 +166,13 @@ fun Home(app: App) {
                     if (!agent.engine.extras) EngineProblem(agent) { openSettings(Sub.Ai) }
                     Composer(
                         transcript, running = false, draft, if (agent.engine.extras) projects.hint() else "${agent.engine.id} · ${projects.hint()}", { draft = it },
+                        appCommands = agent.engine.extras, images = pictures,
                         onSend = { text, images ->
-                            agent.begin(text, images)
+                            val began = agent.begin(text, images)
                             // Beside an open page the hub stays, and with it the keyboard.
                             focus.clearFocus()
-                            openOn(agent)
+                            if (began == Begun.Conversation) openOn(agent) else pictures += images
+                            if (began == Begun.Refused) draft = text
                         },
                         onStop = {}, catalog = agent.models, onOption = { option, value -> agent.setOption(agent.fresh, option, value) }, projects = projects,
                         engines = if (agyVersion != null) EngineChoice(agent.engine.id, app.settings::setEngine) else null,
@@ -181,8 +201,11 @@ fun Home(app: App) {
                 if (assistant != null && !introduced && remember { introNeeded(app) }) AssistantIntro(app, assistant.name, app.settings::introduceCompanion)
                 else key(task) {
                     TaskScreen(
-                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }, agent.models, assistant),
-                        TaskActions({ page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, { option, value -> agent.setOption(task, option, value) }) { page = Page.Files },
+                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }, agent.models, assistant, agent.engine.extras, agent.sharedLink.takeIf { agent.isShared(task) }, task?.images ?: pictures),
+                        TaskActions(
+                            { page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, { option, value -> agent.setOption(task, option, value) }, { page = Page.Files },
+                            openShare = { sharedLink = it; page = Page.Shared }, endShare = { agent.endSharing() },
+                        ),
                     )
                 }
             }
@@ -192,6 +215,11 @@ fun Home(app: App) {
                     agent.current?.run { draft = (draft.trimEnd() + " @" + path.path + " ").trimStart() }
                     page = Page.Task
                 }
+            }
+            Page.Shared -> {
+                // The page is dead once the sharing ended, and after the app was made anew.
+                if (omp.sharedLink != sharedLink) LaunchedEffect(Unit) { page = Page.Task }
+                else SharedPage(sharedLink) { page = Page.Task }
             }
             Page.Settings -> key(settingsFirst) { SettingsScreen(app, settingsFirst, serviceSearch, { serviceSearch = null }) { serviceSearch = null; page = if (settingsFirst.fromChat) Page.Task else Page.Hub } }
         }
