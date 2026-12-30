@@ -6,7 +6,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import sh.omp.app.acp.Entry
+import sh.omp.app.acp.Fingerprint
 import sh.omp.app.acp.Transcript
+import sh.omp.app.acp.compactDiff
+import sh.omp.app.ui.changedLines
 
 class TranscriptTest {
     private val transcript = Transcript()
@@ -40,6 +43,25 @@ class TranscriptTest {
         transcript.entries += Entry.User("hi")
         chunk("user_message_chunk", "hi", "u")
         assertEquals(1, transcript.entries.size)
+    }
+
+    @Test
+    fun aCutDownDiffShowsTheSameLinesAndRemembersTheWholeText() {
+        val long = (1..500).joinToString("\n") { "line $it" }
+        val cases = listOf(
+            null to long,
+            long to "",
+            long to long.replace("line 250", "changed"),
+            long to long.replace("line 250\n", "line 250\n\n"),
+            "\n$long" to long,
+            "a\nx\nz" to "a\n" + "b\n".repeat(198) + "x\n" + "c\n".repeat(50) + "z",
+            "x" to "b\n".repeat(198) + "x\nx\nend",
+        )
+        for ((old, new) in cases) {
+            val diff = compactDiff("f", old, new)
+            assertEquals(changedLines(old.orEmpty(), new), changedLines(diff.old.orEmpty(), diff.new))
+            assertEquals(Fingerprint.of(new), diff.whole ?: Fingerprint.of(diff.new))
+        }
     }
 
     @Test
