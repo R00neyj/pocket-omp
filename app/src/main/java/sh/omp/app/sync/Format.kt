@@ -4,7 +4,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.time.Instant
 import java.time.LocalDate
-import kotlinx.serialization.ExperimentalSerializationApi
+import java.time.OffsetDateTime
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -57,17 +57,37 @@ internal fun kindOf(path: String): Kind? = when {
 internal fun skillOf(path: String): Pair<String, Boolean>? =
     SKILL_PATH.matchEntire(path)?.let { it.groupValues[1] to false } ?: CHANGE_PATH.matchEntire(path)?.let { it.groupValues[1] to true }
 
-@OptIn(ExperimentalSerializationApi::class)
-private val PRETTY = Json {
-    prettyPrint = true
-    prettyPrintIndent = "  "
+/** A JSON string exactly as JavaScript's JSON.stringify writes it, which the PC side uses; a YAML string too. */
+private fun quote(value: String): String = buildString(value.length + 2) {
+    append('"')
+    var i = 0
+    while (i < value.length) {
+        val c = value[i]
+        when {
+            c == '"' -> append("\\\"")
+            c == '\\' -> append("\\\\")
+            c == '\b' -> append("\\b")
+            c == '\u000c' -> append("\\f")
+            c == '\n' -> append("\\n")
+            c == '\r' -> append("\\r")
+            c == '\t' -> append("\\t")
+            c.isHighSurrogate() && i + 1 < value.length && value[i + 1].isLowSurrogate() -> append(c).append(value[++i])
+            // A lone surrogate has no UTF-8 form.
+            c < ' ' || c.isSurrogate() -> append("\\u").append(c.code.toString(16).padStart(4, '0'))
+            else -> append(c)
+        }
+        i++
+    }
+    append('"')
 }
 
-private fun pretty(vararg fields: Pair<String, JsonElement>) = PRETTY.encodeToString(JsonElement.serializer(), JsonObject(linkedMapOf(*fields))) + "\n"
+private fun text(value: String?) = value?.let(::quote) ?: "null"
 
-private fun text(value: String?): JsonElement = if (value == null) JsonNull else JsonPrimitive(value)
+/** As JSON.stringify(x, null, 2) writes an object, with a final newline. */
+private fun pretty(vararg fields: Pair<String, String>) =
+    fields.joinToString(",\n", "{\n", "\n}\n") { (key, value) -> "  ${quote(key)}: $value" }
 
-internal val MARKER_CONTENT = pretty("format" to JsonPrimitive(FORMAT))
+internal val MARKER_CONTENT = pretty("format" to FORMAT.toString())
 
 internal fun serialize(path: String, item: Item): String = when (item) {
     is Item.Note -> item.memory.run { pretty("id" to text(id), "text" to text(this.text), "at" to text(at.toString())) }
@@ -76,9 +96,8 @@ internal fun serialize(path: String, item: Item): String = when (item) {
     }
     is Item.Written -> {
         val (name, change) = skillOf(path)!!
-        // A JSON string is a YAML string too.
         if (change) item.text + "\n"
-        else "---\nname: ${JsonPrimitive(name)}\ndescription: ${JsonPrimitive(item.description)}\n---\n\n${item.text}\n"
+        else "---\nname: ${quote(name)}\ndescription: ${quote(item.description)}\n---\n\n${item.text}\n"
     }
 }
 
@@ -92,11 +111,11 @@ internal fun utf8(bytes: ByteArray): String? = try {
 /** The item of a repository file, or null when it does not follow the format. */
 internal fun parse(path: String, content: String): Item? {
     MEMORY_PATH.matchEntire(path)?.let { match ->
-        val o = fields(content, "id", "text", "at") ?: return null
+        val o = element(content) as? JsonObject ?: return null
         return Item.Note(Memory(o.id(match.groupValues[1]) ?: return null, o.body() ?: return null, o.instant("at") ?: return null))
     }
     TODO_PATH.matchEntire(path)?.let { match ->
-        val o = fields(content, "id", "text", "due", "created", "done") ?: return null
+        val o = element(content) as? JsonObject ?: return null
         val due = if (o["due"] == JsonNull) null else o.string("due")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
         val done = if (o["done"] == JsonNull) null else o.instant("done") ?: return null
         return Item.Task(Todo(o.id(match.groupValues[1]) ?: return null, o.body() ?: return null, due, o.instant("created") ?: return null, done))
@@ -109,9 +128,11 @@ internal fun parse(path: String, content: String): Item? {
     if (end < 0) return null
     val head = source.substring(4, end).split('\n')
     if (head.size != 2 || quoted(head[0], "name") != name) return null
+    val body = source.substring(end + 5)
+    if (!body.startsWith("\n")) return null
     val description = cleanDescription(quoted(head[1], "description") ?: return null)
     if (description.isEmpty() || description.length > MAX_SKILL_DESCRIPTION) return null
-    return written(description, cleanText(source.substring(end + 5)))
+    return written(description, cleanText(body))
 }
 
 private fun written(description: String, body: String) =
@@ -126,15 +147,16 @@ private fun element(source: String): JsonElement? = try {
     null
 }
 
-private fun fields(content: String, vararg keys: String) = (element(content) as? JsonObject)?.takeIf { it.keys == keys.toSet() }
-
 private fun JsonObject.string(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 private fun JsonObject.id(expected: String) = string("id")?.takeIf { it == expected }
 
-private fun JsonObject.body() = string("text")?.takeIf { it.isNotBlank() && it.length <= MAX_SYNCED_TEXT }
+private fun JsonObject.body() = string("text")?.takeIf { it.length <= MAX_SYNCED_TEXT }
 
-private fun JsonObject.instant(key: String) = string(key)?.takeIf { it.endsWith("Z") }?.let { runCatching { Instant.parse(it) }.getOrNull() }
+private val INSTANT = Regex("\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d(:\\d\\d(\\.\\d{1,9})?)?Z")
+
+private fun JsonObject.instant(key: String) =
+    string(key)?.takeIf(INSTANT::matches)?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
 
 /** The format of the marker file, or null when it cannot be read. */
 internal fun markerFormat(content: String): Int? = ((element(content) as? JsonObject)?.get("format") as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toIntOrNull()

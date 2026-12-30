@@ -101,6 +101,9 @@ class Skills internal constructor(private val file: File, private val builtins: 
 
     fun find(name: String): Skill? = list.value.firstOrNull { it.name == name }
 
+    /** Whether what was kept is there to read, so that having none is the user's doing. */
+    fun stored() = file.readJson() != null
+
     fun isBuiltin(name: String) = builtins.any { it.name == name }
 
     /** All the user's text there is, on or off, for sync. */

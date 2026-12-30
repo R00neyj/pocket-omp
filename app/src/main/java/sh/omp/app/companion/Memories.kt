@@ -29,6 +29,9 @@ class Memories internal constructor(private val file: File, private val now: () 
         },
     )
 
+    /** Whether what was kept is there to read, so that an empty list is the user's doing. */
+    fun stored() = file.readJson() != null
+
     /** Oldest first. */
     val all: StateFlow<List<Memory>> = list
 

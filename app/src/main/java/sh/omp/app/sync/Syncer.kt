@@ -22,7 +22,7 @@ sealed interface Outcome {
 
 private const val ATTEMPTS = 3
 
-/** One round: fetch, merge, push on top of what was fetched, and only then change this device. */
+/** One round: fetch, merge, change this device, and push on top of what was fetched. */
 internal class Syncer(
     private val git: Git,
     private val stores: Stores,
@@ -35,11 +35,11 @@ internal class Syncer(
      * Throws [java.io.IOException] when git or saving fails.
      */
     fun run(restore: Boolean? = null): Outcome {
-        val before = state.load()
         // At the first connection a public repository is refused before anything is read.
-        if (!before.connected) check()?.let { return it }
+        if (!state.load().connected) check()?.let { return it }
         git.start()
         repeat(ATTEMPTS) {
+            val before = state.load()
             val head = git.fetch()
             val tree = head?.let(git::tree).orEmpty()
             val paths = tree.mapTo(HashSet()) { it.path }
@@ -72,7 +72,7 @@ internal class Syncer(
             }
             frozen += stores.unusable(theirs.keys)
 
-            val merge = Merge(before.base, mine, theirs, frozen, before.refused, now())
+            val merge = Merge(before.base, mine, theirs, frozen, before.refused, now(), stores.lost())
             val emptied = merge.emptied()
             if (emptied.isNotEmpty() && restore == null) return Outcome.Ask(emptied)
             val merged = merge.merge(if (restore == true) emptied.mapTo(HashSet()) { it.kind } else emptySet())
@@ -84,25 +84,33 @@ internal class Syncer(
                 val next = merged.remote[path]
                 if (next != theirs[path]) changes[path] = next?.let { serialize(path, it) }
             }
-            if (changes.isNotEmpty()) {
-                val commit = git.commit(head, changes)
-                if (commit != null) {
-                    check()?.let { return it }
-                    if (!git.push(commit)) return@repeat
+            val commit = if (changes.isEmpty()) null else git.commit(head, changes)
+
+            // What was fetched is applied here first, and is then what both sides have had, whether or not the
+            // push works. A change still to be sent stays a difference from it.
+            val fetched = LinkedHashMap(merged.base)
+            for (path in changes.keys) {
+                val had = when (kindOf(path)) {
+                    null -> continue
+                    Kind.Skills -> before.base?.get(path)
+                    else -> theirs[path]
                 }
+                if (had == null) fetched -= path else fetched[path] = had
             }
             stores.apply(mine, merged.local)
-            state.save(
-                before.copy(
-                    connected = true,
-                    base = merged.base,
-                    refused = before.refused.filterKeys { it in theirs || it in merged.base },
-                    waiting = merged.waiting,
-                    held = merged.held,
-                    skipped = frozen.size,
-                    last = now(),
-                ),
+            val applied = before.copy(
+                base = fetched,
+                refused = before.refused.filterKeys { it in theirs || it in merged.base },
+                waiting = merged.waiting,
+                held = merged.held,
+                skipped = frozen.size,
             )
+            state.save(applied)
+            if (commit != null) {
+                check()?.let { return it }
+                if (!git.push(commit)) return@repeat
+            }
+            state.save(applied.copy(connected = true, base = merged.base, last = now()))
             return Outcome.Done
         }
         return Outcome.Busy

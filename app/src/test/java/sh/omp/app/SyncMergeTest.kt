@@ -2,6 +2,7 @@ package sh.omp.app
 
 import java.time.Instant
 import java.time.LocalDate
+import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -11,6 +12,7 @@ import sh.omp.app.companion.Todo
 import sh.omp.app.sync.Emptied
 import sh.omp.app.sync.Item
 import sh.omp.app.sync.Kind
+import sh.omp.app.sync.MARKER_CONTENT
 import sh.omp.app.sync.Merge
 import sh.omp.app.sync.Refusal
 import sh.omp.app.sync.hash
@@ -32,8 +34,8 @@ class SyncMergeTest {
 
     private fun merge(
         base: Map<String, Item>?, mine: Map<String, Item>, theirs: Map<String, Item>,
-        frozen: Set<String> = emptySet(), refused: Map<String, Refusal> = emptyMap(),
-    ) = Merge(base, mine, theirs, frozen, refused, NOW)
+        frozen: Set<String> = emptySet(), refused: Map<String, Refusal> = emptyMap(), lost: Set<Kind> = emptySet(),
+    ) = Merge(base, mine, theirs, frozen, refused, NOW, lost)
 
     @Test
     fun theSideThatChangedAloneIsTaken() {
@@ -93,15 +95,39 @@ class SyncMergeTest {
     @Test
     fun aSideSuddenlyEmptyStopsAndAsks() {
         val old = items(note("aaaa"), note("bbbb"), task("cccc"))
-        val here = merge(old, items(task("cccc")), old)
+        val here = merge(old, items(task("cccc")), old, lost = setOf(Kind.Memories))
         assertEquals(listOf(Emptied(Kind.Memories, here = true)), here.emptied())
         assertEquals(old, here.merge(setOf(Kind.Memories)).local)
         assertEquals(setOf("todos/cccc.json"), here.merge().remote.keys)
+        // The user's own deletion, even of the last item, is not asked about.
+        assertTrue(merge(old, emptyMap(), old).emptied().isEmpty())
         val there = merge(old, old, emptyMap())
-        assertEquals(listOf(Emptied(Kind.Memories, here = false)), there.emptied())
-        assertEquals(items(note("aaaa"), note("bbbb")), there.merge(setOf(Kind.Memories)).remote)
-        // One item alone is an ordinary removal.
-        assertTrue(merge(items(note("aaaa")), emptyMap(), items(note("aaaa"))).emptied().isEmpty())
+        assertEquals(listOf(Emptied(Kind.Memories, here = false), Emptied(Kind.Todos, here = false)), there.emptied())
+        assertEquals(old, there.merge(setOf(Kind.Memories, Kind.Todos)).remote)
+        // Notes and to-dos count together.
+        assertTrue(merge(old, old, items(task("cccc"))).emptied().isEmpty())
+    }
+
+    @Test
+    fun theBytesAreThoseThePcSideWrites() {
+        // Printed by memoryBytes, todoBytes, skillBytes and FORMAT_BYTES of pc/format.ts.
+        fun pc(base64: String) = String(Base64.getDecoder().decode(base64), Charsets.UTF_8)
+        val text = "a/b \"q\" \\ 한글 😀 \u0001\b\u000c\n\r\t\u001f\u007f\u2028 \ud800"
+        assertEquals(pc("ewogICJmb3JtYXQiOiAxCn0K"), MARKER_CONTENT)
+        assertEquals(
+            pc("ewogICJpZCI6ICJhYmNkIiwKICAidGV4dCI6ICJhL2IgXCJxXCIgXFwg7ZWc6riAIPCfmIAgXHUwMDAxXGJcZlxuXHJcdFx1MDAxZn/igKggXHVkODAwIiwKICAiYXQiOiAiMjAyNi0xMi0zMFQxMDowMDowMFoiCn0K"),
+            serialize("memories/abcd.json", Item.Note(Memory("abcd", text, AT))),
+        )
+        assertEquals(
+            pc("ewogICJpZCI6ICJhYmNkIiwKICAidGV4dCI6ICJ0IiwKICAiZHVlIjogbnVsbCwKICAiY3JlYXRlZCI6ICIyMDI2LTEyLTMwVDEwOjAwOjAwWiIsCiAgImRvbmUiOiAiMjAyNi0xMi0zMVQwMDowMDowMFoiCn0K"),
+            serialize("todos/abcd.json", Item.Task(Todo("abcd", "t", null, AT, Instant.parse("2026-12-31T00:00:00Z")))),
+        )
+        val skill = pc("LS0tCm5hbWU6ICJvd24iCmRlc2NyaXB0aW9uOiAic2F5IFwiYS9iXCIg7ZWcIgotLS0KCkJvZHkuCg==")
+        assertEquals(skill, serialize("skills/own/SKILL.md", Item.Written("say \"a/b\" 한", "Body.")))
+        assertEquals(Item.Written("say \"a/b\" 한", "Body."), parse("skills/own/SKILL.md", skill))
+        // The PC writes times with milliseconds and drops other keys.
+        val written = "{\"id\": \"abcd\", \"text\": \"abcd\", \"at\": \"2026-12-30T10:00:00.000Z\", \"more\": 1}"
+        assertEquals(note("abcd").second, parse("memories/abcd.json", written))
     }
 
     @Test
@@ -188,7 +214,6 @@ class SyncMergeTest {
     fun itemsOutsideTheFormatAreRefused() {
         val good = serialize("memories/abcd.json", note("abcd").second)
         assertNull(parse("memories/efgh.json", good))
-        assertNull(parse("memories/abcd.json", good.replace("\"at\"", "\"more\": 1, \"at\"")))
         assertNull(parse("memories/abcd.json", good.replace("10:00:00Z", "10:00:00+09:00")))
         assertNull(parse("memories/abcd.json", serialize("memories/abcd.json", note("abcd", "x".repeat(501)).second)))
         assertNull(parse("skills/own/SKILL.md", serialize("skills/other/SKILL.md", skill("other", "b").second)))

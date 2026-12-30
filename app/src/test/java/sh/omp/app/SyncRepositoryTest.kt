@@ -239,6 +239,27 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun whatWasFetchedStaysAppliedWhenThePushIsRefused() {
+        val phone = Device("phone")
+        val tablet = Device("tablet")
+        val first = phone.memories.add("one")
+        phone.sync()
+        tablet.sync()
+        tablet.memories.add("two")
+        tablet.sync()
+        phone.memories.add("three")
+        privacy = Privacy.Unknown
+        assertEquals(Outcome.Unchecked, phone.sync())
+        assertEquals(setOf("one", "two", "three"), phone.texts())
+        // Deleting what was just received is a deletion, and what was never sent is still sent.
+        phone.memories.remove(first.id)
+        privacy = Privacy.Private
+        assertEquals(Outcome.Done, phone.sync())
+        tablet.sync()
+        assertEquals(setOf("two", "three"), tablet.texts())
+    }
+
+    @Test
     fun whatGitsOwnConfigSaysDoesNotCount() {
         val phone = Device("phone")
         phone.memories.add("one")

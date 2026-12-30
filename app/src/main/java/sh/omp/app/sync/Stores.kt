@@ -16,6 +16,13 @@ internal class Stores(private val memories: Memories, private val todos: Todos, 
             item(path, Item.Written(own.description, own.text))
         }
 
+    /** The kinds whose file is not there or cannot be read. */
+    fun lost(): Set<Kind> = setOfNotNull(
+        Kind.Memories.takeUnless { memories.stored() },
+        Kind.Todos.takeUnless { todos.stored() },
+        Kind.Skills.takeUnless { skills.stored() },
+    )
+
     private fun item(path: String, value: Item): Pair<String, Item>? =
         if (kindOf(path) == null) null else parse(path, serialize(path, value))?.let { path to it }
 

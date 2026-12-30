@@ -12,7 +12,7 @@ data class Refusal(val theirs: String, val mine: String)
 /** A skill changed elsewhere that waits for the user. A null [theirs] is a deletion. */
 data class Waiting(val path: String, val theirs: Item.Written?, val mine: Item.Written?)
 
-/** Where a kind that had items is suddenly empty. */
+/** A kind that would be deleted as a whole: lost [here], or gone from the repository. */
 data class Emptied(val kind: Kind, val here: Boolean)
 
 internal class Merged(
@@ -39,7 +39,8 @@ private fun looksSecret(text: String) = hideSecrets(text) != text
 /** Both sides changed a note or to-do differently. The same answer whichever side asks. */
 private fun winner(path: String, a: Item, b: Item): Item {
     if (a is Item.Task && b is Item.Task && (a.todo.done == null) != (b.todo.done == null)) return if (a.todo.done != null) a else b
-    fun time(item: Item) = if (item is Item.Note) item.memory.at else (item as Item.Task).todo.created
+    // Milliseconds, as far as the PC side reads a time.
+    fun time(item: Item) = (if (item is Item.Note) item.memory.at else (item as Item.Task).todo.created).toEpochMilli()
     fun words(item: Item) = if (item is Item.Note) item.memory.text else (item as Item.Task).todo.text
     val order = compareValuesBy(a, b, { time(it) }, { words(it) }, { serialize(path, it) })
     return if (order >= 0) a else b
@@ -60,7 +61,8 @@ private fun droppedByItself(base: Map<String, Item>, mine: Map<String, Item>, no
 
 /**
  * Three-way merge per item. A null [base] is a first connection: everything is a union.
- * [frozen] paths hold something this app cannot read, and are left alone on both sides.
+ * [frozen] paths hold something this app cannot read, and are left alone on both sides. [lost] kinds are those
+ * whose file on this device is missing or unreadable: their absence here is not the user's deletion.
  */
 internal class Merge(
     base: Map<String, Item>?,
@@ -69,20 +71,25 @@ internal class Merge(
     private val frozen: Set<String>,
     private val refused: Map<String, Refusal>,
     now: Instant,
+    private val lost: Set<Kind> = emptySet(),
 ) {
     private val kept = base.orEmpty()
     private val base = kept - frozen
-    private val mine = (mine - frozen).let { it + droppedByItself(this.base, it, now) }
+    private val present = mine - frozen
+    private val mine = present.let { it + droppedByItself(this.base, it, now) }
     private val theirs = theirs - frozen
 
-    /** Kinds that would delete everything they had; the user is asked before anything happens. */
-    fun emptied(): List<Emptied> = Kind.entries.mapNotNull { kind ->
-        fun count(side: Map<String, Item>) = side.keys.count { kindOf(it) == kind }
-        // Removing one's only item is an ordinary thing to do.
-        if (count(base) < 2) return@mapNotNull null
-        val here = count(mine) == 0
-        val there = count(theirs) == 0
-        if (here == there) null else Emptied(kind, here)
+    /**
+     * What would delete everything there was; the user is asked before anything happens. What the user deleted
+     * on this device is not asked about here. The repository counts as emptied when it has no note and no to-do.
+     */
+    fun emptied(): List<Emptied> {
+        fun has(side: Map<String, Item>, kind: Kind) = side.keys.any { kindOf(it) == kind }
+        val here = lost.filter { has(base, it) && !has(present, it) }.map { Emptied(it, here = true) }
+        val notes = listOf(Kind.Memories, Kind.Todos)
+        val there = if (frozen.any { kindOf(it) in notes } || notes.any { has(theirs, it) } || notes.none { has(mine, it) }) emptyList()
+        else notes.filter { has(base, it) }.map { Emptied(it, here = false) }
+        return here + there
     }
 
     /** With [restore], the [emptied] kinds are united again instead of deleted. */
