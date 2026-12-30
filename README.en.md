@@ -36,6 +36,8 @@ You need Android 11 or later on a 64-bit (arm64) device, and a subscription or A
 
 New versions arrive in Settings > About.
 
+On iPhone or iPad, try [Tern](https://stencil.so/tern), which drives your computer's sessions remotely.
+
 ## Before you use it
 
 - Your conversations, the screens omp reads, the calendar and notifications you allow, and what is read from connected services are sent to the AI you connect
