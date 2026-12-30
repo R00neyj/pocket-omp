@@ -28,6 +28,7 @@ import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.view.accessibility.AccessibilityWindowInfo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,6 +60,12 @@ class ScreenService : AccessibilityService() {
 
     @Volatile
     private var elements = emptyList<Element>()
+    /**
+     * The list the agent got last. Null once that may no longer be what it knows. Which conversation got it cannot be
+     * told: all of them share one address, so the short answer built on it always points to screen_read.
+     */
+    @Volatile
+    private var lastRead: String? = null
     /** The app driven last. */
     private var target: String? = null
     private val windowManager get() = getSystemService(WindowManager::class.java)
@@ -157,7 +164,7 @@ class ScreenService : AccessibilityService() {
         _paused.value = false
         waiting = false
         folded = false
-        elements = emptyList()
+        forgetScreen()
         window.toTop()
         if (locked) {
             // The facts stay off the lock screen.
@@ -206,7 +213,10 @@ class ScreenService : AccessibilityService() {
         // After a hand-over the touches are the point.
         if (gate.card != null || question != null || SystemClock.uptimeMillis() < ownTouchUntil || (application as App).agent.visible) return
         when {
-            approvals.value.isNotEmpty() -> touched = true
+            approvals.value.isNotEmpty() -> {
+                touched = true
+                lastRead = null
+            }
             waiting -> Unit
             paused.value -> waitForQuiet()
             else -> {
@@ -220,7 +230,7 @@ class ScreenService : AccessibilityService() {
         _paused.value = true
         touched = true
         actions = 0
-        elements = emptyList()
+        forgetScreen()
         window.unmark()
         pausedText = title to why
         this.goesOn = goesOn
@@ -299,6 +309,7 @@ class ScreenService : AccessibilityService() {
         main.removeCallbacks(goOnAlone)
         approvals.value = emptyList()
         actions = 0
+        lastRead = null
         _paused.value = false
         heldBack = false
         waiting = false
@@ -316,9 +327,15 @@ class ScreenService : AccessibilityService() {
         heldBack = true
         _paused.value = true
         touched = true
-        elements = emptyList()
+        forgetScreen()
         pausedText = text("paused") to text("handover_paused_why")
         goesOn = false
+    }
+
+    /** After the user had the phone, neither the ids nor the list the agent holds can be trusted. */
+    private fun forgetScreen() {
+        elements = emptyList()
+        lastRead = null
     }
 
     /** Before each step: waits while the user has the phone, checks the apps on screen, says what happens next. */
@@ -461,7 +478,7 @@ class ScreenService : AccessibilityService() {
         }
         visit(root, 0)
         elements = found
-        return out.toString()
+        return out.toString().also { lastRead = it }
     }
 
     /** Passwords never leave the phone, not even through descriptions. */
@@ -575,13 +592,22 @@ class ScreenService : AccessibilityService() {
         active()
         startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         delay(1200)
-        return after()
+        // Opening an app is how a conversation starts on the screen, so it may hold no list yet.
+        return after(brief = false)
     }
 
-    private suspend fun after(): String {
+    /** The screen after an action; with [brief], only a note when it lists the same as the agent got last. */
+    private suspend fun after(brief: Boolean = true): String {
         delay(700)
         return try {
-            read()
+            val root = step(text("reading"), looks = true)
+            // Taken after step, which may wait through a pause that forgets it.
+            val before = lastRead
+            // Listed again either way, so the ids lead to the nodes there are now.
+            val now = describe(root)
+            if (brief && now == before) {
+                "app: ${root.packageName}\nScreen unchanged: it lists the same as the last list you were given, and those element ids still work. If you do not have that list, call screen_read."
+            } else now
         } catch (e: ScreenException) {
             "Done. ${e.message}"
         }
@@ -609,26 +635,44 @@ class ScreenService : AccessibilityService() {
 
     suspend fun screenshot(): ByteArray {
         if (showsPassword(step(text("reading"), looks = true))) throw ScreenException("A password field is on screen, so no screenshot was taken. Use screen_read.")
-        withContext(Dispatchers.Main) { window.setVisible(false) }
-        delay(80)
-        val bitmap = suspendCancellableCoroutine<Bitmap?> { next ->
-            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
-                override fun onSuccess(result: ScreenshotResult) {
-                    val image = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
-                    result.hardwareBuffer.close()
-                    next.resume(image)
+        var image: Bitmap? = null
+        try {
+            try {
+                withContext(Dispatchers.Main) { window.setVisible(false) }
+                delay(80)
+                image = capture()
+            } finally {
+                withContext(NonCancellable + Dispatchers.Main) { window.setVisible(true) }
+            }
+            val bitmap = image ?: throw ScreenException("Screenshot refused; the window may be protected, or the last one was under a second ago.")
+            return withContext(Dispatchers.Default) {
+                val factor = scale
+                val scaled = Bitmap.createScaledBitmap(bitmap, (bitmap.width * factor).roundToInt(), (bitmap.height * factor).roundToInt(), true)
+                try {
+                    ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+                } finally {
+                    // At a factor of 1 it is the source itself.
+                    if (scaled !== bitmap) scaled.recycle()
                 }
+            }
+        } finally {
+            image?.recycle()
+        }
+    }
 
-                override fun onFailure(code: Int) = next.resume(null)
-            })
-        }
-        withContext(Dispatchers.Main) { window.setVisible(true) }
-        bitmap ?: throw ScreenException("Screenshot refused; the window may be protected, or the last one was under a second ago.")
-        return withContext(Dispatchers.Default) {
-            val factor = scale
-            val scaled = Bitmap.createScaledBitmap(bitmap, (bitmap.width * factor).roundToInt(), (bitmap.height * factor).roundToInt(), true)
-            ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
-        }
+    private suspend fun capture(): Bitmap? = suspendCancellableCoroutine { next ->
+        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+            override fun onSuccess(result: ScreenshotResult) {
+                val hardware = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                val image = hardware?.copy(Bitmap.Config.ARGB_8888, false)
+                hardware?.recycle()
+                result.hardwareBuffer.close()
+                // Nobody takes it when the call was cancelled meanwhile.
+                next.resume(image) { _, unused, _ -> unused?.recycle() }
+            }
+
+            override fun onFailure(code: Int) = next.resume(null)
+        })
     }
 
     companion object {
@@ -712,6 +756,8 @@ class ScreenService : AccessibilityService() {
         /** The user wrote to the agent, which lifts what waited for their word. Main thread only. */
         fun newMessage() {
             controlRefused = false
+            // It may start another conversation, which has seen nothing.
+            service?.lastRead = null
             val current = service?.takeIf { it.heldBack } ?: return
             current.heldBack = false
             _paused.value = false
@@ -742,6 +788,7 @@ class ScreenService : AccessibilityService() {
             }
             _paused.value = true
             current.touched = true
+            current.lastRead = null
             current.window.hide()
         }
 
