@@ -1,5 +1,6 @@
 package sh.omp.app.acp
 
+import sh.omp.app.env.deleteTree
 import java.io.File
 
 private val ID = Regex("[A-Za-z0-9-]{8,}")
@@ -13,5 +14,5 @@ internal fun deleteSessionFiles(sessions: File, id: String): Boolean {
     val kept = sessions.listFiles().orEmpty().flatMap { project ->
         project.listFiles { file -> file.name.endsWith("_$id.jsonl") || file.name.endsWith("_$id") }.orEmpty().asList()
     }
-    return kept.isNotEmpty() && kept.map { it.deleteRecursively() }.all { it }
+    return kept.isNotEmpty() && kept.map(::deleteTree).all { it }
 }

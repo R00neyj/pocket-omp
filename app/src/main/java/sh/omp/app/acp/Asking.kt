@@ -14,8 +14,10 @@ internal enum class Deed(val key: String, pattern: String) {
     Merge("merge", """gh\s+pr\s+merge\b"""),
     GitHubDelete("github_delete", """gh\s+(?:release\s+delete\b|api\b$REST\bDELETE\b)"""),
     RemoteBranch("remote_branch", """git\b$REST\bpush\b$REST\s--delete\b"""),
-    Files("files", """(?:rm|rmdir|shred)\s|find\s$REST\s-delete\b"""),
-    Changes("changes", """git\b$REST\b(?:reset\b$REST--hard|clean\b|checkout\b$REST\s--\s|restore\b|stash\s+(?:drop|clear)\b)"""),
+    Files("files", """(?:rm|rmdir|shred)(?=[\s;&|)]|$)|find\s$REST\s-delete\b"""),
+    Commits("commits", """git\b$REST\breset\s+(?:$REST--hard\s+[^\s;&|]|(?!--hard)[^\s;&|]+\s$REST--hard)"""),
+    Untracked("untracked", """git\b$REST\bclean\b"""),
+    Changes("changes", """git\b$REST\b(?:reset\s+--hard\s*(?:$|[;&|\n])|checkout\b$REST\s--\s|restore\b|stash\s+(?:drop|clear)\b)"""),
     Branch("branch", """git\b$REST\bbranch\b$REST\s-\w*D"""),
     Link("link", """omp\s+collab\b""");
 
@@ -30,42 +32,51 @@ private val OUTSIDE = Regex("""\b(?:curl|wget|ssh|scp|sftp|rsync|nc|telnet|gh)\b
 /** A question in the user's words: what happens, and what is known about it. */
 class Question(val title: String, val about: String)
 
-private const val NAMED = 3
+/** Longer commands are not searched: the patterns would take too long, and nobody would learn it from a sentence. */
+private const val LONGEST = 4_000
+private const val LONG_NAME = 60
 
 /** Made from the command itself, not from what the agent says about it. What cannot be told is said to be unknown. */
-internal fun Language.question(command: String): Question {
+internal fun Language.question(command: String, folder: String? = null): Question {
+    if (command.length > LONGEST) return Question(text("approval.ask.unknown"), text("approval.ask.unknown_why"))
     val deeds = Deed.entries.filter { it.regex.containsMatchIn(command) }
     val outside = OUTSIDE.containsMatchIn(command)
     val first = deeds.firstOrNull() ?: return Question(text(if (outside) "approval.ask.outside" else "approval.ask.unknown"), text("approval.ask.unknown_why"))
     val about = buildList {
-        if (Deed.Files in deeds) {
-            val targets = deleted(command)
-            if (targets != null) add(targets.take(NAMED).joinToString(", ") + if (targets.size > NAMED) " " + text("conversation.more_agents", "count" to targets.size - NAMED) else "")
-            else add(text("approval.ask.unclear"))
-        }
+        if (first in GONE) add(text("approval.delete_warning"))
         if (deeds.size > 1) add(text("approval.ask.also", "what" to deeds.drop(1).joinToString(", ") { text("approval.deed.${it.key}") }))
         // These reach other people anyway; for the rest it is worth saying.
-        if (outside && deeds.all { it in LOCAL }) add(text("approval.ask.also_outside"))
-        if (first in GONE) add(text("approval.delete_warning"))
+        if (outside && deeds.all { it in LOCAL || it == Deed.Link }) add(text("approval.ask.also_outside"))
+        // Names come last and all of them: a long one must not push a warning out of sight, nor many hide the one that matters.
+        if (Deed.Files in deeds) add(deleted(command, folder)?.joinToString("\n") { if (it.length <= LONG_NAME) it else it.take(LONG_NAME / 2) + "…" + it.takeLast(LONG_NAME / 2) } ?: text("approval.ask.unclear"))
     }
     return Question(text("approval.ask.${first.key}"), about.joinToString("\n"))
 }
 
-private val LOCAL = setOf(Deed.Files, Deed.Changes, Deed.Branch)
+private val LOCAL = setOf(Deed.Files, Deed.Commits, Deed.Untracked, Deed.Changes, Deed.Branch)
 private val GONE = LOCAL + setOf(Deed.Repository, Deed.GitHubDelete, Deed.RemoteBranch, Deed.ForcePush)
 
-/** The names of everything [command] deletes, or null if not every one can be told. */
-internal fun deleted(command: String): List<String>? {
+/** The names of everything [command], started in [folder], deletes; null if not every one can be told. */
+internal fun deleted(command: String, folder: String? = null): List<String>? {
+    var at = folder
     val names = simpleCommands(command.withoutQuiet())?.flatMap { words ->
         val name = words.firstOrNull()?.text ?: return@flatMap emptyList()
+        if (name == "cd") {
+            val to = words.getOrNull(1)?.takeIf { it.plain && words.size == 2 && it.text != "-" } ?: return null
+            at = within(at, to.text)
+            return@flatMap emptyList()
+        }
+        if (name == "pushd" || name == "popd") return null
         if (name != "rm" && name != "rmdir") {
             if (Deed.Files.regex.containsMatchIn(words.joinToString(" ") { it.text })) return null
             return@flatMap emptyList()
         }
-        targets(words).map { if (it.plain) it.text else return null }
+        targets(words).map { if (it.plain) within(at, it.text) else return null }
     }
     return names?.ifEmpty { null }
 }
+
+private fun within(folder: String?, name: String) = if (folder == null || name.startsWith("/") || name.startsWith("~")) name else folder.trimEnd('/') + "/" + name
 
 private fun targets(words: List<Word>): List<Word> {
     val end = words.indexOfFirst { it.text == "--" }
@@ -130,7 +141,12 @@ internal fun simpleCommands(line: String): List<List<Word>>? {
                     when (val inside = line.getOrNull(i) ?: return null) {
                         '"' -> break
                         '`' -> return null
-                        '\\' -> word.append(line.getOrNull(++i) ?: return null)
+                        '\\' -> {
+                            val next = line.getOrNull(++i) ?: return null
+                            // Inside double quotes it stays before anything that needs no escape.
+                            if (next !in "$`\"\\\n") word.append(inside)
+                            if (next != '\n') word.append(next)
+                        }
                         '$' -> if (!variable()) return null
                         else -> word.append(inside)
                     }
@@ -155,33 +171,40 @@ private val MADE = Regex("""(?<![\w$])([A-Za-z_]\w*)="?\$\(\s*mktemp((?:\s+(?:-[
 private const val MARK = "@made"
 /** Beside deleting temporary files, a command with any of these is asked about after all. */
 private val MORE = Regex(
-    """\b(?:rm|rmdir|shred|unlink|delete|push|reset|clean|checkout|restore|stash|branch|publish|deploy|gh|collab|eval|exec|xargs|ln|mount|read|source|trap|let|for|while|if|declare|local|export|unset|alias|sudo|su|mktemp)\b|printf\s+-v""",
+    """\b(?:rm|rmdir|shred|unlink|delete|push|reset|clean|checkout|restore|stash|branch|publish|deploy|gh|collab|eval|exec|xargs|ln|mv|rsync|mount|read|source|trap|let|for|while|if|declare|local|export|unset|alias|sudo|su|mktemp)\b|printf\s+-v""",
 )
-private val HOMES = Regex("""\b(?:HOME|TMPDIR|PREFIX)=""")
+/** The shell sets these itself. */
+private val TAKEN = setOf("PWD", "OLDPWD", "IFS", "PATH", "HOME", "REPLY", "_")
 
 /**
  * Whether all that [command] deletes lies in [temporary] folders, so that nobody would miss it. Anything not
- * understood for certain counts as no. [names] are the variables the shell has, `~` among them, and [real] tells where
- * a folder really is, past links.
+ * understood for certain counts as no. Names must be written out, or be a variable the same command got from `mktemp`:
+ * the shell lives on between calls, so any other variable, `$TMPDIR` too, may hold something else by now. The folders
+ * lie in [files], and [real] tells where a path really is, past links.
  */
-internal fun deletesOnlyTemporary(command: String, temporary: List<String>, names: Map<String, String>, real: (String) -> String?): Boolean {
-    if (MARK in command || HOMES.containsMatchIn(command)) return false
+internal fun deletesOnlyTemporary(command: String, files: String, temporary: List<String>, real: (String) -> String?): Boolean {
+    if (MARK in command || command.length > LONGEST) return false
+    // After && or || the variable might keep an older value.
+    if (MADE.findAll(command).any { made -> made.groupValues[1] in TAKEN || command.substring(0, made.range.first).any { it == '&' || it == '|' } }) return false
+    val home = real(files) ?: return false
     val commands = simpleCommands(command.withoutQuiet().replace(MADE) { "${it.groupValues[1]}=$MARK" }) ?: return false
     val made = HashSet<String>()
 
     fun inside(word: Word): Boolean {
         if (!word.plain && made.any { word.text == "$$it" || word.text == "\${$it}" }) return true
-        val name = names.keys.firstOrNull { word.text.startsWith("$it/") }
-        val path = if (name != null && word.plain == (name == "~")) names.getValue(name) + word.text.removePrefix(name) else word.text
-        if ('$' in path || path.split('/').any { it == ".." || it == "." }) return false
+        val path = word.text
+        if (!word.plain || path.split('/').any { it == ".." || it == "." }) return false
         val folder = path.trimEnd('/').substringBeforeLast('/')
         if (folder.any { it in "*?[" }) return false
         return temporary.any { root ->
             val first = path.removePrefix("$root/").substringBefore('/')
             val at = real(folder)
-            val top = real(root)
+            // The folder itself may have become a link to somewhere else.
+            val top = real(root)?.takeIf { it == home + root.removePrefix(files) }
             // The folder is shared: "*" would take the files of other tasks too.
-            path.startsWith("$root/") && first.takeWhile { it !in "*?[" }.length >= 3 && at != null && top != null && (at == top || at.startsWith("$top/"))
+            path.startsWith("$root/") && first.takeWhile { it !in "*?[" }.length >= 3 && at != null && top != null && (at == top || at.startsWith("$top/")) &&
+                // With a slash at its end, a link is followed.
+                (!path.endsWith("/") || real(path) == at + "/" + path.trimEnd('/').substringAfterLast('/'))
         }
     }
 
@@ -194,7 +217,7 @@ internal fun deletesOnlyTemporary(command: String, temporary: List<String>, name
             deletions++
         } else {
             val whole = words.joinToString(" ") { it.text }
-            if (name == "." || MORE.containsMatchIn(whole) || MARK in whole || made.any { Regex("""\b$it=""").containsMatchIn(whole) }) return false
+            if (name == "." || MORE.containsMatchIn(whole) || MARK in whole || made.any { Regex("""\b$it(?:\[[^]]*])?\+?=""").containsMatchIn(whole) }) return false
         }
     }
     return deletions > 0

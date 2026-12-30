@@ -245,9 +245,13 @@ private fun parse(source: String, depth: Int): List<Block> {
             flush()
             // Without its end it is still streaming in.
             val inside = StringBuilder(line)
-            fun open() = DETAILS_ANY.findAll(inside).sumOf { (if (it.groupValues[1].isEmpty()) 1 else -1).toInt() }
-            while (open() > 0 && i < lines.size) inside.append('\n').append(lines[i++])
-            val body = inside.replace(DETAILS, "").let { text -> DETAILS_ANY.findAll(text).lastOrNull()?.takeIf { it.groupValues[1] == "/" && open() <= 0 }?.let { text.take(it.range.first) + text.drop(it.range.last + 1) } ?: text }
+            fun opened(text: String) = DETAILS_ANY.findAll(text).sumOf { (if (it.groupValues[1].isEmpty()) 1 else -1).toInt() }
+            var open = opened(line)
+            while (open > 0 && i < lines.size) {
+                open += opened(lines[i])
+                inside.append('\n').append(lines[i++])
+            }
+            val body = inside.replace(DETAILS, "").let { text -> DETAILS_ANY.findAll(text).lastOrNull()?.takeIf { it.groupValues[1] == "/" && open <= 0 }?.let { text.take(it.range.first) + text.drop(it.range.last + 1) } ?: text }
             val summary = SUMMARY.find(body)
             blocks += Block.Details(summary?.groupValues?.get(1)?.trim().orEmpty(), parse(if (summary == null) body else body.removeRange(summary.range), depth + 1))
             continue

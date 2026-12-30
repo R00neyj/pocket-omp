@@ -35,6 +35,8 @@ class MarkdownTest {
         assertEquals(listOf(Block.Quote("warning", listOf(Block.Paragraph("조심")))), parseMarkdown("> [!WARNING]\n> 조심"))
         // Still streaming in.
         for (partial in listOf(">", "> [!WARN", "> [!NOTE]")) assertEquals(partial, 1, parseMarkdown(partial).size)
+        // Long and unclosed, it must not take ever longer.
+        parseMarkdown("<details>\n" + "\n".repeat(90_000))
         // Deep nesting ends in plain text instead of an overflow.
         parseMarkdown(">".repeat(5000) + " x")
     }

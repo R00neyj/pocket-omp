@@ -140,6 +140,8 @@ class PermissionPrompt(
     val remember: (() -> Unit)? = null,
     /** What would run. The user is asked about it in a sentence, and sees it on request. */
     val command: String? = null,
+    /** Where it would run, if not in the project. */
+    val folder: String? = null,
 ) : Prompt<String?>(null) {
     enum class Kind { Command, Delete, Other }
     data class Option(val id: String, val name: String, val kind: String)
@@ -1023,9 +1025,7 @@ class AgentController(
             val rule = if (auto) standing(asking.cwd, input) else null
             val command = input?.string("command")
             val unmissed = auto && command != null && FIELDS.containsAll(input.keys) && withContext(Dispatchers.IO) {
-                val names = environment.variables().filterKeys { it == "HOME" || it == "PREFIX" || it == "TMPDIR" }
-                    .flatMap { (name, value) -> listOf("$$name" to value, "\${$name}" to value) }.toMap() + ("~" to environment.home.path)
-                deletesOnlyTemporary(command, environment.temporary, names, ::realPath)
+                deletesOnlyTemporary(command, environment.root.path, environment.temporary, ::realPath)
             }
             val prompt = PermissionPrompt(
                 title = tool ?: title,
@@ -1040,9 +1040,10 @@ class AgentController(
                 options = options,
                 remember = rule?.let { { settings.setStanding(it, true) } },
                 command = command ?: input?.string("code"),
+                folder = input?.string("cwd")?.takeIf { it != "." && it.trimEnd('/') != asking.cwd.trimEnd('/') },
             )
             val choice = if (unmissed || (rule != null && rule in settings.standing.value)) once
-            else ask(asking, prompt, prompt.command?.let { speaking()?.question(it)?.title } ?: prompt.title)
+            else ask(asking, prompt, prompt.command?.let { speaking()?.question(it, prompt.folder)?.title } ?: prompt.title)
             buildJsonObject {
                 putJsonObject("outcome") {
                     put("outcome", if (choice == null) "cancelled" else "selected")

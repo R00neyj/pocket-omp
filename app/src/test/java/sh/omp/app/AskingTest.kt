@@ -16,36 +16,44 @@ import java.io.File
 class AskingTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private val names = mapOf("~" to "/h", "\$HOME" to "/h", "\${HOME}" to "/h", "\$TMPDIR" to "/p/tmp", "\${TMPDIR}" to "/p/tmp", "\$PREFIX" to "/p")
-    private fun temporary(command: String, real: (String) -> String? = { it }) = deletesOnlyTemporary(command, listOf("/p/tmp", "/h/tmp"), names, real)
+    private fun temporary(command: String, real: (String) -> String? = { it.trimEnd('/') }) = deletesOnlyTemporary(command, "/f", listOf("/f/p/tmp", "/f/h/tmp"), real)
 
     @Test
     fun cleaningUpTemporaryFilesIsNotAsked() {
         for (command in listOf(
-            "rm -rf /p/tmp/clone", "rm -rf ~/tmp/clone", "rm -rf \"\$TMPDIR/clone\" 2>/dev/null", "rm -f \$PREFIX/tmp/a.txt \${TMPDIR}/build*.txt",
-            "git clone https://a.b/c /p/tmp/clone && ls /p/tmp/clone; rm -rf /p/tmp/clone",
-            "d=\$(mktemp -d)\ncd \"\$d\" && node test.js\nrm -rf \"\$d\"", "f=\$(mktemp \$TMPDIR/x.XXXXXX); echo hi; rm -- \"\${f}\"",
+            "rm -rf /f/p/tmp/clone", "rm -rf \"/f/h/tmp/clone\" 2>/dev/null", "rm -f /f/p/tmp/build*.txt", "rm -rf /f/p/tmp/clone/",
+            "git clone https://a.b/c /f/p/tmp/clone && ls /f/p/tmp/clone; rm -rf /f/p/tmp/clone",
+            "d=\$(mktemp -d)\ncd \"\$d\" && node test.js\nrm -rf \"\$d\"", "f=\$(mktemp /f/p/tmp/x.XXXXXX); echo hi; rm -- \"\${f}\"",
         )) assertTrue(command, temporary(command))
     }
 
     @Test
     fun anythingElseIsStillAsked() {
         for (command in listOf(
-            "ls", "rm -rf build", "rm -rf /p/tmp", "rm -rf /p/tmp/", "rm -rf /p/tmp/*", "rm -rf /p/tmp/../usr", "rm -rf /p/tmpfoo", "rm -rf ~/tmp/clone ~/projects",
-            "rm -rf \$d", "d=\$(mktemp -d); rm -rf \"\$d/../x\"", "d=\$(mktemp -d); d=/h; rm -rf \$d", "rm -rf \$d; d=\$(mktemp -d)", "d=\$(mktemp -d); read d; rm -rf \$d",
-            "d=@made; rm -rf \$d", "HOME=/h/projects; rm -rf ~/tmp/abc", "rm -rf \$(cat list)", "rm -rf `cat list`", "rm -rf /p/tmp/abc && git push -f",
-            "rm -rf /p/tmp/abc; for i in *; do rm \$i; done", "ln -s ~/projects /p/tmp/abc; rm -rf /p/tmp/abc/x", "cat <<E\nrm -rf /p/tmp/abc\nE", "rm -rf '~/tmp/abc'", "rm -rf \\~/tmp/abc", "rm -rf /p/tmp/b*", "d=\$(mktemp -d); rm -rf '\$d'",
-            "sh -c 'rm -rf ~'; rm /p/tmp/abc", "rm -rf /p/tmp/abc/*/x", ". ./env; rm -rf /p/tmp/abc", "rm -rf /p/tmp/abc || rm -rf \"unclosed",
+            "ls", "rm -rf build", "rm -rf /f/p/tmp", "rm -rf /f/p/tmp/", "rm -rf /f/p/tmp/*", "rm -rf /f/p/tmp/../usr", "rm -rf /f/p/tmpfoo", "rm -rf /f/p/tmp/clone /f/h/projects",
+            "rm -rf \$d", "d=\$(mktemp -d); rm -rf \"\$d/../x\"", "d=\$(mktemp -d); d=/f/h; rm -rf \$d", "rm -rf \$d; d=\$(mktemp -d)", "d=\$(mktemp -d); read d; rm -rf \$d",
+            "d=@made; rm -rf \$d", "rm -rf \$(cat list)", "rm -rf `cat list`", "rm -rf /f/p/tmp/abc && git push -f",
+            "rm -rf /f/p/tmp/abc; for i in *; do rm \$i; done", "ln -s /f/h/projects /f/p/tmp/abc; rm -rf /f/p/tmp/abc/x", "cat <<E\nrm -rf /f/p/tmp/abc\nE",
+            "sh -c 'rm -rf ~'; rm /f/p/tmp/abc", "rm -rf /f/p/tmp/abc/*/x", ". ./env; rm -rf /f/p/tmp/abc", "rm -rf /f/p/tmp/abc || rm -rf \"unclosed", "rm -rf /f/p/tmp/b*",
+            // The shell keeps its variables between calls, so they may have changed.
+            "rm -rf \"\$TMPDIR/build\"", "rm -rf ~/tmp/abc", "rm -rf '~/tmp/abc'", "rm -rf \\~/tmp/abc", "d=\$(mktemp -d); rm -rf '\$d'",
+            "mv /f/h/projects/app /f/h/tmp/app; rm -rf /f/h/tmp/app", "d=\$(mktemp -d); d+=/../../h; rm -rf \"\$d\"", "d=\$(mktemp -d); d[0]=/f/h; rm -rf \"\$d\"",
+            "[ -n \"\$d\" ] || d=\$(mktemp -d); rm -rf \"\$d\"", "PWD=\$(mktemp -d); cd /f/h; rm -rf \"\$PWD\"", "rm -rf \"/f/p/tmp/.\\\n./bin\"", "rm -rf /f/p/tmp/abc # " + "x".repeat(5000),
         )) assertFalse(command, temporary(command))
-        // A link inside the folder that leads out of it.
-        assertFalse(temporary("rm -rf /p/tmp/link/x") { if (it == "/p/tmp/link") "/h/projects" else it })
+        // Links that lead out: inside the folder, the folder itself, and what a slash at the end follows.
+        assertFalse(temporary("rm -rf /f/p/tmp/link/x") { if (it == "/f/p/tmp/link") "/f/h/projects" else it })
+        assertFalse(temporary("rm -rf /f/h/tmp/app") { it.replaceFirst("/f/h/tmp", "/f/h/projects") })
+        assertFalse(temporary("rm -rf /f/h/tmp/app/") { if (it == "/f/h/tmp/app/") "/f/h/projects/app" else it.trimEnd('/') })
     }
 
     @Test
     fun theSentenceNamesWhatIsDeleted() {
         assertEquals(listOf("build", "my dir", "*.log"), deleted("rm -rf build 'my dir' && ls\nrm *.log"))
         assertEquals(listOf("-x"), deleted("rm -f -- -x"))
-        for (unclear in listOf("rm -rf \$DIR", "find . -name x -delete", "for i in *; do rm \$i; done", "sh -c 'rm x'")) assertNull(unclear, deleted(unclear))
+        assertEquals(listOf("/p/app/*", "/x"), deleted("cd /p/app && rm -rf * /x"))
+        assertEquals(listOf("/other/a"), deleted("rm a", "/other"))
+        assertEquals(6, deleted("rm a b c d e projects")!!.size)
+        for (unclear in listOf("rm -f a; find . -type f | xargs rm", "cd \$X; rm a", "rm -rf \$DIR", "find . -name x -delete", "for i in *; do rm \$i; done", "sh -c 'rm x'")) assertNull(unclear, deleted(unclear))
     }
 
     @Test
@@ -54,7 +62,7 @@ class AskingTest {
         for ((command, deed) in listOf(
             "git push --force" to Deed.ForcePush, "git -C a push origin main -f" to Deed.ForcePush, "git push origin --delete x" to Deed.RemoteBranch,
             "npm run deploy -- --prod" to Deed.Deploy, "npm publish" to Deed.Publish, "gh release create v1" to Deed.Release, "gh repo delete a/b" to Deed.Repository,
-            "gh api -X DELETE repos/a" to Deed.GitHubDelete, "gh pr merge 3" to Deed.Merge, "git reset --hard" to Deed.Changes, "git checkout -- a" to Deed.Changes,
+            "gh api -X DELETE repos/a" to Deed.GitHubDelete, "gh pr merge 3" to Deed.Merge, "git reset --hard" to Deed.Changes, "git reset --hard HEAD~5" to Deed.Commits, "git reset HEAD~5 --hard" to Deed.Commits, "git clean -fdx" to Deed.Untracked, "git checkout -- a" to Deed.Changes,
             "git stash drop" to Deed.Changes, "git branch -D x" to Deed.Branch, "/bin/rm x" to Deed.Files, "omp collab link" to Deed.Link,
         )) assertEquals(command, listOf(deed), deeds(command))
         for (command in listOf("git push", "echo form", "npm run build", "gh pr list", "git branch -a", "git checkout main")) assertEquals(command, emptyList<Deed>(), deeds(command))

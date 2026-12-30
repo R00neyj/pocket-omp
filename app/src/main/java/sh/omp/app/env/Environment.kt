@@ -45,6 +45,7 @@ class Environment(context: Context) {
     private val shims = File(files, "shims")
     private val ompConfig = File(home, ".omp/agent/config.yml")
     val sessions = File(home, ".omp/agent/sessions")
+    val root: File get() = files
     /** Where commands leave files nobody misses. */
     val temporary get() = listOf("${prefix.path}/tmp", "${home.path}/tmp")
     private val record = File(prefix, "var/lib/omp-mobile/installed.json")

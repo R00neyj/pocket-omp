@@ -921,11 +921,13 @@ private fun ColumnScope.Permission(prompt: PermissionPrompt, waiting: Int, onRed
     LaunchedEffect(Unit) { delay(300 + APPROVE_DELAY_MS); armed = true }
     val language = LocalLanguage.current
     // A sentence says what the command does; the command itself is there for those who want it.
-    val question = remember(prompt, language) { prompt.command?.let(language::question) }
+    val question = remember(prompt, language) { prompt.command?.let { language.question(it, prompt.folder) } }
     var open by remember { mutableStateOf(question == null) }
-    // Without a sentence, allowing needs the end of the request to have been on screen.
-    var read by remember { mutableStateOf(question != null) }
-    if (scroll.maxValue != Int.MAX_VALUE && !scroll.canScrollForward) LaunchedEffect(Unit) { read = true }
+    // Allowing needs the end of what is said, the sentence's or else the request's, to have been on screen.
+    var read by remember { mutableStateOf(false) }
+    val aboutScroll = rememberScrollState()
+    val telling = if (question != null) aboutScroll else scroll
+    if (telling.maxValue != Int.MAX_VALUE && !telling.canScrollForward) LaunchedEffect(Unit) { read = true }
     val line = with(LocalDensity.current) { Type.code.lineHeight.toPx() }
     val haptic = LocalView.current
 
@@ -944,7 +946,9 @@ private fun ColumnScope.Permission(prompt: PermissionPrompt, waiting: Int, onRed
         if (waiting > 1) Text(t("approval.number", "index" to 1, "count" to waiting), Modifier.padding(horizontal = space4), style = Type.captionNumber, color = colors.ink3)
     }
     val about = question?.about ?: if (prompt.kind == PermissionPrompt.Kind.Delete) t("approval.delete_warning") else prompt.why
-    if (!about.isNullOrBlank()) Text(about, Modifier.padding(horizontal = space4), style = Type.body, color = colors.ink2, maxLines = 6, overflow = TextOverflow.Ellipsis)
+    if (!about.isNullOrBlank()) Text(
+        about, Modifier.heightIn(max = 200.dp).verticalScroll(aboutScroll).padding(horizontal = space4), style = Type.body, color = colors.ink2,
+    )
     // The agent's own words may not match what it runs, so they are marked as its own.
     if (question != null && !prompt.why.isNullOrBlank()) Text(
         t("approval.agent_says", "why" to prompt.why), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.ink3, maxLines = 3, overflow = TextOverflow.Ellipsis,
