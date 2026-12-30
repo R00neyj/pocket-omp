@@ -1,0 +1,142 @@
+package sh.omp.app.sync
+
+import java.time.Instant
+
+/** Whether the repository may receive the user's notes. */
+enum class Privacy { Private, Public, Unknown }
+
+sealed interface Outcome {
+    data object Done : Outcome
+    /** Nothing was changed; the user says whether to delete or bring back. */
+    data class Ask(val emptied: List<Emptied>) : Outcome
+    data object Public : Outcome
+    /** Whether it is private could not be checked, so nothing was sent. */
+    data object Unchecked : Outcome
+    /** Written by a newer app. */
+    data object Newer : Outcome
+    /** Holds something else where this app's files belong. */
+    data object Unreadable : Outcome
+    /** Others kept pushing meanwhile. */
+    data object Busy : Outcome
+}
+
+private const val ATTEMPTS = 3
+
+/** One round: fetch, merge, push on top of what was fetched, and only then change this device. */
+internal class Syncer(
+    private val git: Git,
+    private val stores: Stores,
+    private val state: SyncStateFile,
+    private val privacy: () -> Privacy,
+    private val now: () -> Instant = Instant::now,
+) {
+    /**
+     * [restore] answers [Outcome.Ask]: true brings the emptied kinds back, false deletes them on the other side.
+     * Throws [java.io.IOException] when git or saving fails.
+     */
+    fun run(restore: Boolean? = null): Outcome {
+        val before = state.load()
+        // At the first connection a public repository is refused before anything is read.
+        if (!before.connected) check()?.let { return it }
+        git.start()
+        repeat(ATTEMPTS) {
+            val head = git.fetch()
+            val tree = head?.let(git::tree).orEmpty()
+            val paths = tree.mapTo(HashSet()) { it.path }
+            val marker = tree.firstOrNull { it.path == MARKER }
+            // A file or link where a folder of ours belongs would be replaced by writing into it.
+            if (FOLDERS.any { it in paths } || tree.any { it.path.startsWith("skills/") && it.path.count { c -> c == '/' } == 1 && !it.regular }) return Outcome.Unreadable
+            if (marker != null) {
+                if (!marker.regular || marker.size > MAX_FILE) return Outcome.Unreadable
+                val format = utf8(git.read(listOf(marker.sha))[0])?.let(::markerFormat) ?: return Outcome.Unreadable
+                if (format > FORMAT) return Outcome.Newer
+                if (format < FORMAT) return Outcome.Unreadable
+            } else if (MARKER in paths.map { it.substringBefore('/') }) return Outcome.Unreadable
+
+            val ours = tree.filter { kindOf(it.path) != null }
+            val readable = ours.filter { it.regular && it.size <= MAX_FILE }
+            val contents = git.read(readable.map { it.sha })
+            val theirs = LinkedHashMap<String, Item>()
+            readable.forEachIndexed { i, entry -> utf8(contents[i])?.let { parse(entry.path, it) }?.let { theirs[entry.path] = it } }
+            val mine = stores.items()
+            val frozen = HashSet<String>()
+            ours.forEach { if (it.path !in theirs) frozen += it.path }
+            // A folder where a file of ours belongs cannot be written over either.
+            for (path in paths) {
+                var slash = path.lastIndexOf('/')
+                while (slash > 0) {
+                    val parent = path.substring(0, slash)
+                    if (kindOf(parent) != null) frozen += parent
+                    slash = parent.lastIndexOf('/')
+                }
+            }
+            frozen += stores.unusable(theirs.keys)
+
+            val merge = Merge(before.base, mine, theirs, frozen, before.refused, now())
+            val emptied = merge.emptied()
+            if (emptied.isNotEmpty() && restore == null) return Outcome.Ask(emptied)
+            val merged = merge.merge(if (restore == true) emptied.mapTo(HashSet()) { it.kind } else emptySet())
+
+            val changes = LinkedHashMap<String, String?>()
+            if (marker == null) changes[MARKER] = MARKER_CONTENT
+            for (path in theirs.keys + merged.remote.keys) {
+                if (path in frozen) continue
+                val next = merged.remote[path]
+                if (next != theirs[path]) changes[path] = next?.let { serialize(path, it) }
+            }
+            if (changes.isNotEmpty()) {
+                val commit = git.commit(head, changes)
+                if (commit != null) {
+                    check()?.let { return it }
+                    if (!git.push(commit)) return@repeat
+                }
+            }
+            stores.apply(mine, merged.local)
+            state.save(
+                before.copy(
+                    connected = true,
+                    base = merged.base,
+                    refused = before.refused.filterKeys { it in theirs || it in merged.base },
+                    waiting = merged.waiting,
+                    held = merged.held,
+                    skipped = frozen.size,
+                    last = now(),
+                ),
+            )
+            return Outcome.Done
+        }
+        return Outcome.Busy
+    }
+
+    private fun check(): Outcome? = when (privacy()) {
+        Privacy.Private -> null
+        Privacy.Public -> Outcome.Public
+        Privacy.Unknown -> Outcome.Unchecked
+    }
+
+    /**
+     * The user's answer to a waiting skill. False when there is no room for another skill.
+     * The next [run] sends what follows from it.
+     */
+    fun answer(waiting: Waiting, save: Boolean): Boolean {
+        val before = state.load()
+        if (waiting !in before.waiting) return true
+        val path = waiting.path
+        val left = before.waiting - waiting
+        if (save) {
+            if (waiting.theirs != null && !stores.fits(path)) return false
+            stores.save(path, waiting.theirs)
+            val base = before.base.orEmpty()
+            val theirs = waiting.theirs
+            state.save(before.copy(base = if (theirs == null) base - path else base + (path to theirs), refused = before.refused - path, waiting = left))
+        } else {
+            val mine = stores.items()[path]
+            state.save(before.copy(refused = before.refused + (path to Refusal(hash(path, waiting.theirs), hash(path, mine))), waiting = left))
+        }
+        return true
+    }
+
+    private companion object {
+        val FOLDERS = listOf("memories", "todos", "skills", "skill-changes")
+    }
+}

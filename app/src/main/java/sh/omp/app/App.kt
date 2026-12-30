@@ -28,6 +28,7 @@ import sh.omp.app.env.Environment
 import sh.omp.app.i18n.Appearance
 import sh.omp.app.i18n.Languages
 import sh.omp.app.i18n.speaking
+import sh.omp.app.sync.Sync
 import sh.omp.app.mcp.DeviceTools
 import sh.omp.app.mcp.McpServer
 import sh.omp.app.mcp.instructions
@@ -70,6 +71,9 @@ class App : Application() {
         private set
     lateinit var connections: Connections
         private set
+    /** Notes, to-dos and skills through the user's own private repository; off until the user sets it up. */
+    lateinit var sync: Sync
+        private set
 
     /** Where an intent asked the app to open; taken by the first screen that sees it. */
     val route = MutableStateFlow<String?>(null)
@@ -96,6 +100,7 @@ class App : Application() {
         todos = Todos(this)
         news = NewsStore(this)
         skills = Skills(this, companionFolder(environment.home))
+        sync = Sync(this)
         connections = Connections(File(filesDir, "connections.json"), MainScope())
         serviceName = { id -> connections.services.value.firstOrNull { it.id == id }?.name }
         thread(name = "shared-prune") { Shared.prune(File(environment.home, "shared")) }

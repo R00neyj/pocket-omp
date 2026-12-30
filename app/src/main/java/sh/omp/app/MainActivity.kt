@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
         app.agents.forEach { it.show(true) }
         ScreenService.onAppOpened()
         app.agents.forEach { it.start() }
+        app.sync.front()
     }
 
     override fun onStop() {

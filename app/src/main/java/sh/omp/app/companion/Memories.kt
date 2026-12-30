@@ -12,8 +12,11 @@ import java.util.UUID
 
 data class Memory(val id: String, val text: String, val at: Instant)
 
-private const val MAX_MEMORIES = 200
+internal const val MAX_MEMORIES = 200
 private const val MAX_MEMORY = 500
+
+/** Long enough that two devices do not make the same one. */
+internal fun newId() = UUID.randomUUID().toString().replace("-", "").take(16)
 
 /** What omp keeps for later. The oldest entry makes room for a new one. Safe to call from any thread. */
 class Memories internal constructor(private val file: File, private val now: () -> Instant) {
@@ -33,11 +36,21 @@ class Memories internal constructor(private val file: File, private val now: () 
     @Synchronized
     fun add(text: String): Memory {
         var id: String
-        do id = UUID.randomUUID().toString().take(6) while (list.value.any { it.id == id })
+        do id = newId() while (list.value.any { it.id == id })
         val memory = Memory(id, text.trim().take(MAX_MEMORY), now())
-        save((list.value + memory).takeLast(MAX_MEMORIES))
+        save(newest(list.value, MAX_MEMORIES - 1) + memory)
         return memory
     }
+
+    /** Replaces the whole list in one step, ids kept, for sync. Throws [java.io.IOException] when it cannot be saved. */
+    @Synchronized
+    fun update(change: (List<Memory>) -> List<Memory>) {
+        val next = newest(change(list.value), MAX_MEMORIES)
+        if (next != list.value) save(next)
+    }
+
+    /** By time: what sync brought in does not arrive in order. */
+    private fun newest(memories: List<Memory>, limit: Int) = memories.sortedBy { it.at }.takeLast(limit)
 
     /** The returned call puts the memory back in its place. */
     @Synchronized

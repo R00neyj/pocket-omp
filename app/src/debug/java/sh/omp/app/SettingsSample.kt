@@ -69,7 +69,7 @@ fun SettingsSample(name: String) {
     else {
         var query by remember { mutableStateOf(if (name == "settings_search") "도구" else "") }
         SettingsList(
-            SettingsValues(LONG, "$LONG · high", "자동", "접근성을 켜야 해요", "omp 19.8.16", "한국어", "0.1.0", LONG, "Notion, Gmail, Google Drive"),
+            SettingsValues(LONG, "$LONG · high", "자동", "접근성을 켜야 해요", "omp 19.8.16", "한국어", "0.1.0", LONG, "Notion, Gmail, Google Drive", "켜짐"),
             rememberScrollState(), query, { query = it },
             AdvancedView(advanced, null, emptySet(), emptyMap(), retry = {}, write = { _, _, _ -> }),
             onBack = {}, onOpen = { _, _ -> },

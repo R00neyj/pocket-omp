@@ -50,7 +50,7 @@ import sh.omp.app.update.Updates
 import sh.omp.app.update.compareVersions
 import java.io.File
 
-internal enum class Sub { List, Ai, AddAi, Models, Instructions, Commands, Screen, Companion, Connections, Usage, Storage, Tools, Advanced, Appearance, About, Notice }
+internal enum class Sub { List, Ai, AddAi, Models, Instructions, Commands, Screen, Companion, Connections, Sync, Usage, Storage, Tools, Advanced, Appearance, About, Notice }
 
 /** A page the search finds and the rows on it, by title key. The first row is the page itself, listed [under] another. */
 internal class PageRows(val page: Sub, val rows: List<String>, val under: String = "settings.title")
@@ -72,6 +72,7 @@ internal val SETTINGS_INDEX: List<PageRows> by lazy {
             ),
         ),
         PageRows(Sub.Connections, listOf("settings.connections", "connections.add")),
+        PageRows(Sub.Sync, listOf("sync.title", "sync.now", "sync.disconnect")),
         PageRows(Sub.Usage, listOf("settings.usage", "usage.limits", "usage.projects", "usage.sessions")),
         PageRows(Sub.Storage, listOf("settings.storage", "storage.installed", "storage.temporary", "storage.projects")),
         PageRows(
@@ -97,6 +98,7 @@ class SettingsValues(
     val version: String,
     val companion: String,
     val connections: String?,
+    val sync: String?,
 )
 
 /** Pages a conversation opens; leaving one opened so goes back there. */
@@ -121,6 +123,7 @@ internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSear
     val connected by ScreenService.connected.collectAsState()
     val control by ScreenService.control.collectAsState()
     val installed by app.environment.installed.collectAsState()
+    val sync by app.sync.view.collectAsState()
     val version = appVersion()
     val updates = remember { Updates.of(app) }
     val found by updates.state.collectAsState()
@@ -146,6 +149,7 @@ internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSear
                     version = newer?.let { t("update.new_version", "version" to it) } ?: version,
                     companion = name ?: t("omp.name"),
                     connections = services.filter { it.id in accounts }.joinToString { it.name }.ifEmpty { t("settings.ai.none") },
+                    sync = t(if (sync.problem != null) "sync.row_failed" else if (sync.state.waiting.isNotEmpty() || sync.emptied.isNotEmpty()) "sync.row_waiting" else if (sync.state.connected) "sync.row_on" else "sync.row_off"),
                 ),
                 scroll, query, { query = it }, searched.view(), onBack,
             ) { page, prefill ->
@@ -167,6 +171,7 @@ internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSear
             Sub.Screen -> SettingsPage(t("settings.screen"), toList) { ScreenSettings(app) }
             Sub.Companion -> CompanionSettings(app, leave)
             Sub.Connections -> ConnectionsPage(app, serviceSearch, onSearched, leave)
+            Sub.Sync -> SyncPage(app, toList)
             Sub.Usage -> UsageSettings(app, toList)
             Sub.Storage -> StorageSettings(app, toList)
             Sub.Tools -> SettingsPage(t("settings.tools"), toList) { ToolsSettings(app) }
@@ -218,6 +223,7 @@ internal fun SettingsList(
             Card(Modifier.fillMaxWidth()) {
                 NavRow(t("settings.companion", "name" to values.companion), t("settings.companion_detail"), open(Sub.Companion))
                 NavRow(t("settings.connections"), values.connections, open(Sub.Connections))
+                NavRow(t("sync.title"), values.sync, open(Sub.Sync))
             }
             Card(Modifier.fillMaxWidth()) {
                 NavRow(t("settings.usage"), t("settings.usage_detail"), open(Sub.Usage), valueLines = 2)
