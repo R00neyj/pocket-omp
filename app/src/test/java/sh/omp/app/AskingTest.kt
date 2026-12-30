@@ -12,6 +12,7 @@ import sh.omp.app.acp.deleteSessionFiles
 import sh.omp.app.acp.deleted
 import sh.omp.app.acp.Diff
 import sh.omp.app.acp.Entry
+import sh.omp.app.acp.Fingerprint
 import sh.omp.app.acp.losesNothing
 import sh.omp.app.acp.question
 import sh.omp.app.acp.unchanged
@@ -66,7 +67,7 @@ class AskingTest {
         assertTrue(unchanged(file.path, written(calls)))
         assertFalse(unchanged(file.path, written(calls.take(1))))
         assertFalse(unchanged(file.path, written(calls.map { it.copy(status = "failed") })))
-        val whole = Entry.Tool("b", "", "edit", "completed", path = file.path, wrote = "print(1)")
+        val whole = Entry.Tool("b", "", "edit", "completed", path = file.path, wrote = Fingerprint.of("print(1)"))
         assertTrue(unchanged(file.path, written(calls.take(1) + whole)))
         file.writeText("print(2)")
         assertFalse(unchanged(file.path, written(calls)))

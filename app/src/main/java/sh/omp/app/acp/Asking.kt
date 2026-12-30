@@ -251,25 +251,24 @@ internal fun losesNothing(
 }
 
 /** What the file tools last wrote in this conversation, by real path. */
-internal fun written(entries: List<Entry>): Map<String, String> = buildMap {
-    fun wrote(path: String, text: String) {
+internal fun written(entries: List<Entry>): Map<String, Fingerprint> = buildMap {
+    fun wrote(path: String, text: Fingerprint) {
         if (File(path).isAbsolute) realPath(path)?.let { put(it, text) }
     }
     for (entry in entries) if (entry is Entry.Tool && entry.status == "completed") {
         if (entry.path != null && entry.wrote != null) wrote(entry.path, entry.wrote)
-        for (diff in entry.diffs) wrote(diff.path, diff.new)
+        for (diff in entry.diffs) wrote(diff.path, diff.whole ?: Fingerprint.of(diff.new))
     }
 }
 
 /** Whether the file at [path] still is exactly what [written] says. A link is not: what it leads to is not deleted with it. */
-internal fun unchanged(path: String, written: Map<String, String>): Boolean {
+internal fun unchanged(path: String, written: Map<String, Fingerprint>): Boolean {
     val file = File(path)
     val real = realPath(path) ?: return false
     val text = written[real] ?: return false
     if (Files.isSymbolicLink(file.toPath()) || !file.isFile) return false
-    val bytes = text.toByteArray()
     return try {
-        file.length() == bytes.size.toLong() && file.readBytes().contentEquals(bytes)
+        file.length() == text.bytes && Fingerprint.of(file.readBytes()) == text
     } catch (_: IOException) {
         false
     }

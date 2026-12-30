@@ -8,8 +8,52 @@ import androidx.compose.runtime.setValue
 import kotlinx.serialization.json.JsonObject
 import sh.omp.app.companion.AppContext
 import sh.omp.app.companion.News
+import java.math.BigInteger
+import java.security.MessageDigest
 
-data class Diff(val path: String, val old: String?, val new: String)
+/** Enough of a text to tell whether a file still holds exactly it, without keeping it. */
+data class Fingerprint(val bytes: Long, val sha256: String) {
+    companion object {
+        fun of(content: ByteArray) = Fingerprint(content.size.toLong(), BigInteger(1, MessageDigest.getInstance("SHA-256").digest(content)).toString(16))
+        fun of(text: String) = of(text.toByteArray())
+    }
+}
+
+/** [old] and [new] may be cut down to what is shown; [whole] then is all of the new text. */
+data class Diff(val path: String, val old: String?, val new: String, val whole: Fingerprint? = null)
+
+/** changedLines, which draws and counts a diff, looks at no more changed lines than this. */
+private const val LINES_SHOWN = 200
+
+/** A diff that changedLines reads the same as the whole texts, without holding all of them. */
+internal fun compactDiff(path: String, old: String?, new: String): Diff {
+    val before = if (old.isNullOrEmpty()) emptyList() else old.lines()
+    val after = if (new.isEmpty()) emptyList() else new.lines()
+    val shorter = minOf(before.size, after.size)
+    var head = 0
+    while (head < shorter && before[head] == after[head]) head++
+    var tail = 0
+    while (tail < shorter - head && before[before.size - 1 - tail] == after[after.size - 1 - tail]) tail++
+    var removed = before.subList(head, before.size - tail)
+    var added = after.subList(head, after.size - tail)
+    if (removed.size >= LINES_SHOWN) {
+        removed = removed.subList(0, LINES_SHOWN)
+        added = emptyList()
+    } else if (added.size > LINES_SHOWN - removed.size) {
+        var end = LINES_SHOWN - removed.size
+        // Ending on the same line, the two would lose it as one they have in common.
+        while (end < added.size && added[end - 1] == removed.lastOrNull()) end++
+        added = added.subList(0, end)
+    }
+    // A lone empty line would read as no text at all, so it keeps a common neighbour.
+    if (removed.singleOrNull() == "" || added.singleOrNull() == "") {
+        val context = listOf(if (head > 0) before[head - 1] else before[before.size - tail])
+        removed = if (head > 0) context + removed else removed + context
+        added = if (head > 0) context + added else added + context
+    }
+    val shown = added.joinToString("\n")
+    return Diff(path, old?.let { removed.joinToString("\n") }, shown, if (shown == new) null else Fingerprint.of(new))
+}
 
 sealed interface Entry {
     /** [at] is known for messages sent with the time, which only the assistant's are. */
@@ -39,7 +83,7 @@ sealed interface Entry {
         val service: String? = null,
         val action: String? = null,
         /** All of the file at [path], from a call that wrote it whole: omp sends no diff for that. */
-        val wrote: String? = null,
+        val wrote: Fingerprint? = null,
     ) : Entry {
         val running get() = status == "pending" || status == "in_progress"
     }
@@ -191,7 +235,7 @@ class Transcript {
             .filter { it.isNotEmpty() && it != title.trimEnd() }
             .distinct().joinToString("\n")
         val diffs = content.filter { it.string("type") == "diff" }
-            .map { Diff(it.string("path").orEmpty(), it.string("oldText"), it.string("newText").orEmpty()) }
+            .map { compactDiff(it.string("path").orEmpty(), it.string("oldText"), it.string("newText").orEmpty()) }
         val input = update.obj("rawInput")?.takeIf { "service_" in title }
         val next = old.copy(
             title = title,
@@ -203,7 +247,7 @@ class Transcript {
             diffs = diffs.ifEmpty { old.diffs },
             intent = update.obj("_meta")?.string("intent") ?: old.intent,
             path = update.objects("locations").firstOrNull()?.string("path") ?: old.path,
-            wrote = update.takeIf { it.string("kind") == "edit" }?.obj("rawInput")?.string("content") ?: old.wrote,
+            wrote = update.takeIf { it.string("kind") == "edit" }?.obj("rawInput")?.string("content")?.let { Fingerprint.of(it) } ?: old.wrote,
         )
         val now = if (live) System.currentTimeMillis() else null
         val timed = next.copy(startedAt = next.startedAt ?: now.takeIf { at < 0 }, endedAt = next.endedAt ?: now.takeIf { !next.running })
