@@ -50,7 +50,7 @@ import sh.omp.app.update.Updates
 import sh.omp.app.update.compareVersions
 import java.io.File
 
-internal enum class Sub { List, Ai, AddAi, Models, Instructions, Commands, Screen, Companion, Connections, Usage, Storage, Tools, Advanced, Appearance, About, Notice }
+internal enum class Sub { List, Ai, AddAi, Models, Instructions, Commands, Screen, Background, Companion, Connections, Usage, Storage, Tools, Advanced, Appearance, About, Notice }
 
 /** A page the search finds and the rows on it, by title key. The first row is the page itself, listed [under] another. */
 internal class PageRows(val page: Sub, val rows: List<String>, val under: String = "settings.title")
@@ -62,7 +62,7 @@ internal val SETTINGS_INDEX: List<PageRows> by lazy {
         PageRows(Sub.Models, listOf("settings.models") + MODEL_SLOTS.map { it.title }),
         PageRows(Sub.Instructions, listOf("settings.instructions")),
         PageRows(Sub.Commands, listOf("settings.commands") + Approval.entries.map { it.title } + "standing.title"),
-        PageRows(Sub.Screen, listOf("settings.screen", "screen_control.access_title", "screen_control.allowed", "screen_control.notes")),
+        PageRows(Sub.Screen, listOf("settings.screen", "screen_control.access_title", "screen_control.background.title", "screen_control.allowed", "screen_control.notes")),
         PageRows(
             Sub.Companion,
             listOf(
@@ -111,7 +111,13 @@ internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSear
     LaunchedEffect(Unit) { models.load() }
     val toList = { sub = Sub.List }
     val leave = if (first.fromChat && sub == first) onBack else toList
-    BackHandler(sub != Sub.List) { if (sub == Sub.AddAi) sub = Sub.Ai else leave() }
+    BackHandler(sub != Sub.List) {
+        when (sub) {
+            Sub.AddAi -> sub = Sub.Ai
+            Sub.Background -> sub = Sub.Screen
+            else -> leave()
+        }
+    }
 
     val choices = modelChoices(app)
     val approval by app.settings.approval.collectAsState()
@@ -164,7 +170,8 @@ internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSear
                 val standing by app.settings.standing.collectAsState()
                 StandingRules(standing) { app.settings.setStanding(it, false) }
             }
-            Sub.Screen -> SettingsPage(t("settings.screen"), toList) { ScreenSettings(app) }
+            Sub.Screen -> SettingsPage(t("settings.screen"), toList) { ScreenSettings(app) { sub = Sub.Background } }
+            Sub.Background -> SettingsPage(t("screen_control.background.title"), { sub = Sub.Screen }) { BackScreenSettings(app) }
             Sub.Companion -> CompanionSettings(app, leave)
             Sub.Connections -> ConnectionsPage(app, serviceSearch, onSearched, leave)
             Sub.Usage -> UsageSettings(app, toList)

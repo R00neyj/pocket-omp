@@ -81,6 +81,8 @@ class ScreenService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
 
+    /** The screen tools work on Agent-VScreen's screen, where the user's touches and apps do not concern the agent. */
+    private val background get() = (application as App).background.enabled.value
     private val language get() = (application as App).languages.select(null)
     private val settings get() = (application as App).settings
     private val window by lazy { ControlWindow(this, ::onTouch) }
@@ -142,7 +144,7 @@ class ScreenService : AccessibilityService() {
     }
 
     /** Puts the step over the app and refuses the screen to the agent from here on. */
-    suspend fun handOver(card: Handover): String = withContext(Dispatchers.Main) {
+    suspend fun handOver(card: Handover, moved: String? = null): String = withContext(Dispatchers.Main) {
         active()
         // The card would take the place of the question.
         requireNoApproval()
@@ -151,7 +153,9 @@ class ScreenService : AccessibilityService() {
         }
         val locked = locked
         val front = rootInActiveWindow?.packageName?.toString()
-        if (!locked && front != null && front != packageName && front != home) target = front
+        // An app moved over from the background screen may not be in front yet.
+        if (moved != null) target = moved
+        else if (!locked && front != null && front != packageName && front != home) target = front
         gate.hold(card)
         main.removeCallbacks(goOnAlone)
         _paused.value = false
@@ -204,7 +208,7 @@ class ScreenService : AccessibilityService() {
 
     private fun onTouch() {
         // After a hand-over the touches are the point.
-        if (gate.card != null || question != null || SystemClock.uptimeMillis() < ownTouchUntil || (application as App).agent.visible) return
+        if (background || gate.card != null || question != null || SystemClock.uptimeMillis() < ownTouchUntil || (application as App).agent.visible) return
         when {
             approvals.value.isNotEmpty() -> touched = true
             waiting -> Unit
@@ -244,7 +248,10 @@ class ScreenService : AccessibilityService() {
         showGoingOn()
     }
 
-    private fun showGoingOn() = window.show(text("resuming"), text("caption"), PlanetState.Run, listOf(stopAction))
+    /** In the background Agent-VScreen shows its own window, and no card of ours covers the user's screen. */
+    private fun showGoingOn() {
+        if (background) window.hide() else window.show(text("resuming"), text("caption"), PlanetState.Run, listOf(stopAction))
+    }
 
     private fun openApp() = startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
@@ -323,6 +330,20 @@ class ScreenService : AccessibilityService() {
 
     /** Before each step: waits while the user has the phone, checks the apps on screen, says what happens next. */
     private suspend fun step(doing: String, looks: Boolean = false): AccessibilityNodeInfo {
+        waitForUser()
+        if (looks) touched = false else {
+            requireUntouched()
+            countAction()
+        }
+        val root = root()
+        visibleApps(root).forEach { permit(it) }
+        announce(doing, root.packageName.toString())
+        // The question may have taken a while.
+        return root()
+    }
+
+    /** Waits while a command is asked about or the screen is paused. */
+    private suspend fun waitForUser() {
         if (approvals.value.isNotEmpty()) {
             withTimeoutOrNull(PAUSE_MS) { approvals.first { it.isEmpty() } } ?: throw ScreenException("The user has not answered a question about a command yet; nothing was done. Stop here and tell them.")
             active()
@@ -331,18 +352,33 @@ class ScreenService : AccessibilityService() {
             withTimeoutOrNull(PAUSE_MS) { paused.first { !it } } ?: throw ScreenException("The user is using the phone; nothing was done. Stop here and tell them how to go on.")
             active()
         }
-        if (looks) touched = false else {
-            requireUntouched()
-            if (++actions > MAX_ACTIONS) {
-                withContext(Dispatchers.Main) { pause(text("many", "count" to MAX_ACTIONS), text("many_why"), goesOn = false) }
-                throw ScreenException("$MAX_ACTIONS actions in a row; the user was asked whether to go on. Call screen_read, which waits for them.")
-            }
+    }
+
+    private suspend fun countAction() {
+        if (++actions <= MAX_ACTIONS) return
+        withContext(Dispatchers.Main) { pause(text("many", "count" to MAX_ACTIONS), text("many_why"), goesOn = false) }
+        throw ScreenException("$MAX_ACTIONS actions in a row; the user was asked whether to go on. Call screen_read, which waits for them.")
+    }
+
+    /** [step] for the background screen. */
+    suspend fun backStep(acts: Boolean) {
+        waitForUser()
+        if (locked) throw ScreenException("The phone is locked.")
+        if (acts) {
+            requireNoApproval()
+            countAction()
         }
-        val root = root()
-        visibleApps(root).forEach { permit(it) }
-        announce(doing, root.packageName.toString())
-        // The question may have taken a while.
-        return root()
+        // The user answered in the app; the card that called them there has done its work.
+        if (waiting) withContext(Dispatchers.Main) {
+            waiting = false
+            window.hide()
+        }
+    }
+
+    /** [permit] for the background screen, where nobody can ask on a locked phone. */
+    suspend fun backPermit(app: String) {
+        if (app !in settings.allowedApps.value && locked) throw ScreenException("The phone is locked, so the user cannot be asked about $app.")
+        permit(app)
     }
 
     private fun requireUntouched() {
@@ -632,7 +668,7 @@ class ScreenService : AccessibilityService() {
     }
 
     companion object {
-        private const val LONG_SIDE = 1280f
+        const val LONG_SIDE = 1280f
         private const val MAX_ELEMENTS = 500
         private const val MAX_ACTIONS = 100
         private const val ABOUT_FITS = 90
@@ -702,6 +738,7 @@ class ScreenService : AccessibilityService() {
         /** Main thread only. */
         fun setControl(on: Boolean) {
             val target = service ?: return
+            if (!on) (target.application as App).background.end(release = true)
             _control.value = on
             if (on) {
                 controlRefused = false
@@ -717,8 +754,14 @@ class ScreenService : AccessibilityService() {
             _paused.value = false
         }
 
+        /** The user stopped the only task at work on the screen. Main thread only. */
+        fun stopped() {
+            service?.let { (it.application as App).background.end(release = true) }
+        }
+
         /** Nobody is being acted for: hides the card until the next action, unless it hands a step over. Main thread only. */
         fun rest() {
+            service?.let { (it.application as App).background.end(release = false) }
             if (gate.card == null) service?.dismiss()
         }
 
@@ -787,7 +830,8 @@ class ScreenService : AccessibilityService() {
                 current.handedFrom = route
                 return true
             }
-            if (_paused.value || current.locked) return false
+            // The user never left their own app, so there is nothing to come back from.
+            if (current.background || _paused.value || current.locked) return false
             val front = current.rootInActiveWindow?.packageName?.toString()
             if (front == null || (front != current.target && front != current.home)) return false
             (current.application as App).route.value = route
@@ -797,7 +841,7 @@ class ScreenService : AccessibilityService() {
 
         /** Approving brings this app to the front, where the agent can do nothing; this goes back to its work. */
         fun returnToTarget() {
-            val current = service?.takeIf { _control.value } ?: return
+            val current = service?.takeIf { _control.value && !it.background } ?: return
             val intent = current.target?.let(current.packageManager::getLaunchIntentForPackage) ?: return
             current.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }

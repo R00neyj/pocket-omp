@@ -29,6 +29,7 @@ import sh.omp.app.i18n.Appearance
 import sh.omp.app.i18n.Languages
 import sh.omp.app.i18n.speaking
 import sh.omp.app.mcp.DeviceTools
+import sh.omp.app.screen.BackLink
 import sh.omp.app.mcp.McpServer
 import sh.omp.app.mcp.instructions
 import java.io.File
@@ -38,6 +39,8 @@ import kotlinx.coroutines.launch
 
 class App : Application() {
     lateinit var environment: Environment
+        private set
+    lateinit var background: BackLink
         private set
     lateinit var settings: Settings
         private set
@@ -96,6 +99,7 @@ class App : Application() {
         todos = Todos(this)
         news = NewsStore(this)
         skills = Skills(this, companionFolder(environment.home))
+        background = BackLink(this)
         connections = Connections(File(filesDir, "connections.json"), MainScope())
         serviceName = { id -> connections.services.value.firstOrNull { it.id == id }?.name }
         thread(name = "shared-prune") { Shared.prune(File(environment.home, "shared")) }

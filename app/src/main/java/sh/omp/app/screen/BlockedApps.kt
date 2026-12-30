@@ -13,6 +13,8 @@ object BlockedApps {
         "com.android.permissioncontroller", "com.google.android.permissioncontroller",
         "com.android.packageinstaller", "com.google.android.packageinstaller", "com.samsung.android.packageinstaller",
         "com.android.vending", "com.sec.android.app.samsungapps", "org.fdroid.fdroid", "com.termux",
+        // What gives shell rights, and what drives apps for agents: its settings hold tokens and permissions.
+        "moe.shizuku.privileged.api", "com.kilon.agentvscreen",
         "com.samsung.knox.securefolder", "com.samsung.android.kgclient",
         // Codes and passwords.
         "com.google.android.apps.authenticator2", "com.azure.authenticator", "com.authy.authy",

@@ -29,7 +29,7 @@ import sh.omp.app.screen.ScreenService
 import java.text.Collator
 
 @Composable
-fun ScreenSettings(app: App) {
+internal fun ScreenSettings(app: App, onBackground: () -> Unit) {
     val context = LocalContext.current
     val connected by ScreenService.connected.collectAsState()
     val control by ScreenService.control.collectAsState()
@@ -38,6 +38,13 @@ fun ScreenSettings(app: App) {
             Mark.Switch, t("settings.screen"),
             t(if (!connected) "screen_control.needs_access" else if (control) "screen_control.on_detail" else "screen_control.off_detail"),
             control, { ScreenService.setControl(it) }, enabled = connected,
+        )
+    }
+    val background by app.background.enabled.collectAsState()
+    Card(Modifier.fillMaxWidth()) {
+        NavRow(
+            t("screen_control.background.title"),
+            t(if (background) "screen_control.background.row_on" else "screen_control.background.row_off"), onBackground,
         )
     }
     if (!connected) Card(Modifier.fillMaxWidth()) {

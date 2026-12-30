@@ -981,6 +981,7 @@ class AgentController(
 
     private fun cancel(target: AgentTask) {
         val peer = connection?.peer ?: return
+        if (target.usesScreen && fleet.none { other -> other.tasks.values.any { it !== target && it.running && it.usesScreen } }) ScreenService.stopped()
         target.prompts.toList().forEach { it.cancel() }
         scope.launch(Dispatchers.IO) {
             try {
