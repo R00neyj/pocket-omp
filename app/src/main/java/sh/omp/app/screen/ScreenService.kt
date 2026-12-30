@@ -3,7 +3,10 @@ package sh.omp.app.screen
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Path
@@ -12,7 +15,11 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Display
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -31,6 +38,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import sh.omp.app.App
 import sh.omp.app.KeepAliveService
 import sh.omp.app.MainActivity
+import sh.omp.app.R
 import sh.omp.app.acp.PermissionPrompt
 import sh.omp.app.acp.question
 import sh.omp.app.ui.PlanetState
@@ -113,8 +121,85 @@ class ScreenService : AccessibilityService() {
         (application as App).agents.forEach { it.cancelAll() }
     }
 
+    private var folded = false
+    /** The conversation whose turn ended on a hand-over. */
+    private var handedFrom: String? = null
+    private var alerted = false
+    private var awaitingUnlock = false
+    private val unlocked = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            stopAwaitingUnlock()
+            if (approvals.value.isEmpty()) showHandover()
+        }
+    }
+
+    private fun stopAwaitingUnlock() {
+        if (awaitingUnlock) unregisterReceiver(unlocked)
+        awaitingUnlock = false
+    }
+
+    /** Puts the step over the app and refuses the screen to the agent from here on. */
+    suspend fun handOver(card: Handover): String = withContext(Dispatchers.Main) {
+        active()
+        if ((application as App).agents.any { it.visible }) {
+            throw ScreenException("The omp app is in front, so there is no app to hand over. Say it in the chat instead.")
+        }
+        val locked = locked
+        val front = rootInActiveWindow?.packageName?.toString()
+        if (!locked && front != null && front != packageName && front != home) target = front
+        gate.hold(card)
+        main.removeCallbacks(goOnAlone)
+        _paused.value = false
+        waiting = false
+        folded = false
+        elements = emptyList()
+        window.toTop()
+        if (locked) {
+            // The facts stay off the lock screen.
+            registerReceiver(unlocked, IntentFilter(Intent.ACTION_USER_PRESENT))
+            awaitingUnlock = true
+        } else showHandover()
+        if (locked || !getSystemService(PowerManager::class.java).isInteractive) {
+            val app = target?.let(packageManager::getLaunchIntentForPackage) ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            KeepAliveService.alert(this@ScreenService, text("handover_title"), card.what, app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            alerted = true
+        } else window.vibrate(Tap.On)
+        "The card is on screen and the step is now the user's. Screen actions are refused until they come back. End your turn now with one or two lines saying what is left for them."
+    }
+
+    private fun showHandover() {
+        val card = gate.card ?: return
+        if (locked) return
+        if (folded) return window.pill(text("handover_pill")) {
+            folded = false
+            window.toTop()
+            showHandover()
+        }
+        val body = SpannableStringBuilder()
+        for ((label, value) in card.facts) {
+            val from = body.length
+            body.append(label)
+            body.setSpan(ForegroundColorSpan(getColor(R.color.control_ink2)), from, body.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            body.append("  ").append(value).append('\n')
+        }
+        if (body.isNotEmpty()) body.append('\n')
+        body.append(card.what)
+        window.handOver(text("handover_title"), text("handover_note"), body, listOf(
+            ControlWindow.Action(text("handover_back")) {
+                handedFrom?.let { (application as App).route.value = it }
+                // Coming to the front releases the hand-over.
+                openApp()
+            },
+            ControlWindow.Action(text("handover_ok"), primary = true, allows = false) {
+                folded = true
+                showHandover()
+            },
+        ))
+    }
+
     private fun onTouch() {
-        if (question != null || SystemClock.uptimeMillis() < ownTouchUntil || (application as App).agent.visible) return
+        // After a hand-over the touches are the point.
+        if (gate.card != null || question != null || SystemClock.uptimeMillis() < ownTouchUntil || (application as App).agent.visible) return
         when {
             approvals.value.isNotEmpty() -> touched = true
             waiting -> Unit
@@ -189,6 +274,11 @@ class ScreenService : AccessibilityService() {
         when {
             next != null -> showApproval(next)
             waiting -> showWaiting()
+            gate.card != null -> {
+                // The approval card had a frame and its own place.
+                window.toTop()
+                showHandover()
+            }
             paused.value -> showPaused()
             else -> showGoingOn()
         }
@@ -202,6 +292,11 @@ class ScreenService : AccessibilityService() {
         _paused.value = false
         waiting = false
         question?.complete(null)
+        gate.release()
+        handedFrom = null
+        stopAwaitingUnlock()
+        if (alerted) KeepAliveService.clearAlert(this)
+        alerted = false
         window.hide()
     }
 
@@ -539,6 +634,10 @@ class ScreenService : AccessibilityService() {
 
         @Volatile
         private var service: ScreenService? = null
+        private val gate = HandoverGate()
+
+        /** Throws while a step is the user's. */
+        fun requireFree() = gate.requireFree()
         private val _connected = MutableStateFlow(false)
         val connected: StateFlow<Boolean> = _connected
 
@@ -579,14 +678,15 @@ class ScreenService : AccessibilityService() {
             if (on) target.refused.clear() else target.dismiss()
         }
 
-        /** Nobody is being acted for: hides the card until the next action. Main thread only. */
+        /** Nobody is being acted for: hides the card until the next action, unless it hands a step over. Main thread only. */
         fun rest() {
-            service?.dismiss()
+            if (gate.card == null) service?.dismiss()
         }
 
         /** Opening this app to look at the work takes the phone back too. Main thread only. */
         fun onAppOpened() {
             val current = service ?: return
+            if (gate.card != null) return current.dismiss()
             if (current.question != null) return
             current.main.removeCallbacks(current.goOnAlone)
             // The same questions are answered in the app from here on.
@@ -637,6 +737,11 @@ class ScreenService : AccessibilityService() {
          */
         fun bringBack(route: String): Boolean {
             val current = service?.takeIf { _control.value } ?: return false
+            // A handed-over step keeps the user in that app, and needs no other notification.
+            if (gate.card != null) {
+                current.handedFrom = route
+                return true
+            }
             if (_paused.value || current.locked) return false
             val front = current.rootInActiveWindow?.packageName?.toString()
             if (front == null || (front != current.target && front != current.home)) return false

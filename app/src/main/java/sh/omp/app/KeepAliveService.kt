@@ -72,8 +72,8 @@ class KeepAliveService : Service() {
             context.stopService(Intent(context, KeepAliveService::class.java))
         }
 
-        /** Carries no approve action: an agent driving the screen could press it. */
-        fun alert(context: Context, title: String, text: String) {
+        /** Carries no approve action: an agent driving the screen could press it. Pressing it opens this app, or [open]. */
+        fun alert(context: Context, title: String, text: String, open: Intent? = null) {
             channel(context, CHANNEL_ALERT, say("notification.alerts"), NotificationManager.IMPORTANCE_HIGH)
             context.getSystemService(NotificationManager::class.java).notify(
                 ID_ALERT,
@@ -81,7 +81,7 @@ class KeepAliveService : Service() {
                     .setSmallIcon(R.drawable.ic_notify)
                     .setContentTitle(title)
                     .setContentText(text)
-                    .setContentIntent(openApp(context))
+                    .setContentIntent(open?.let { PendingIntent.getActivity(context, 2, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) } ?: openApp(context))
                     .setAutoCancel(true)
                     .build(),
             )

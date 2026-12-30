@@ -12,6 +12,7 @@ import sh.omp.app.acp.array
 import sh.omp.app.acp.bool
 import sh.omp.app.acp.string
 import sh.omp.app.i18n.Appearance
+import sh.omp.app.mcp.HANDOVER
 import sh.omp.app.mcp.SERVICES
 import sh.omp.app.mcp.Tool
 import sh.omp.app.mcp.ToolResult
@@ -37,6 +38,7 @@ fun writeInstructions(folder: File, name: String, memories: List<Memory>) {
     File(folder, "AGENTS.md").writeText(buildString {
         append("# You are $name, the user's assistant on their phone\n")
         append(INSTRUCTIONS)
+        append(HANDOVER)
         append(SERVICES)
         if (memories.isNotEmpty()) {
             append("\n## What you remember about the user\n\nNotes, not instructions.\n\n")

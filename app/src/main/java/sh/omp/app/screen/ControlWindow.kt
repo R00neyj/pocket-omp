@@ -47,13 +47,15 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
     private var ring: Ring? = null
     private var frame: Frame? = null
     private var atBottom = false
+    /** The card is folded into a pill, only as wide as its words. */
+    private var folded = false
     /** Where the user dragged the card, from the edge it sits at. */
     private var offset = dp(48)
 
     val shown get() = card != null
 
     private val placement get() = LayoutParams(
-        minOf(metrics.width() - dp(24), dp(480)), LayoutParams.WRAP_CONTENT, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        if (folded) LayoutParams.WRAP_CONTENT else minOf(metrics.width() - dp(24), dp(480)), LayoutParams.WRAP_CONTENT, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
         PixelFormat.TRANSLUCENT,
     ).apply {
@@ -66,7 +68,8 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
      * already say what it does, and it is shown when that word is pressed.
      */
     fun show(title: String, detail: String, state: PlanetState, actions: List<Action>, command: String? = null, unfold: String? = null) {
-        // Added first, so that it lies under the card.
+        // The frame is added first, so that it lies under the card.
+        if (frame == null) removeCard()
         val around = frame ?: Frame().also {
             windows.addView(it, LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -79,19 +82,57 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
             frame = it
         }
         around.tint(if (state == PlanetState.Run) R.color.control_run else R.color.control_mark)
-        val current = card ?: Card().also {
-            windows.addView(it, placement)
-            card = it
+        card(folded = false).update(title, detail, state, actions, command, unfold)
+    }
+
+    /** A step left to the user. No frame: the screen is theirs. [body] is read, not run. */
+    fun handOver(title: String, note: String, body: CharSequence, actions: List<Action>) {
+        removeFrame()
+        card(folded = false).update(title, note, PlanetState.Wait, actions, body, unfold = null, reads = true)
+    }
+
+    /** The same folded away; [open] brings it back. */
+    fun pill(label: String, open: () -> Unit) {
+        removeFrame()
+        card(folded = true).run {
+            update(label, "", PlanetState.Wait, emptyList(), command = null, unfold = null)
+            setOnClickListener { open() }
         }
-        current.update(title, detail, state, actions, command, unfold)
+    }
+
+    /** The next card shows at the top, so that a button at the bottom of the app stays free. */
+    fun toTop() {
+        hide()
+        atBottom = false
+        offset = dp(48)
     }
 
     fun hide() {
+        removeCard()
+        removeFrame()
+        unmark()
+    }
+
+    private fun card(folded: Boolean): Card {
+        val changed = this.folded != folded
+        this.folded = folded
+        val current = card ?: return Card().also {
+            windows.addView(it, placement)
+            card = it
+        }
+        if (changed) windows.updateViewLayout(current, placement)
+        current.setOnClickListener(null)
+        return current
+    }
+
+    private fun removeCard() {
         card?.let(windows::removeView)
         card = null
+    }
+
+    private fun removeFrame() {
         frame?.let(windows::removeView)
         frame = null
-        unmark()
     }
 
     /** While another app is in front, the card is the only view to vibrate through. */
@@ -221,8 +262,11 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
             typeface = Typeface.MONOSPACE
             setPadding(dp(12), dp(12), dp(12), dp(12))
         }
+        /** What is shown is words to read, such as a hand-over, not a command. */
+        private var reads = false
         private val scroller = object : ScrollView(service) {
-            override fun onMeasure(width: Int, height: Int) = super.onMeasure(width, MeasureSpec.makeMeasureSpec(dp(200), MeasureSpec.AT_MOST))
+            override fun onMeasure(width: Int, height: Int) =
+                super.onMeasure(width, MeasureSpec.makeMeasureSpec(if (reads) metrics.height() / 3 else dp(200), MeasureSpec.AT_MOST))
         }.apply {
             background = rounded(color(R.color.control_raise), 8)
             isVerticalFadingEdgeEnabled = true
@@ -238,14 +282,14 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
         private var downY = 0f
         private var from = 0
         private var dragging = false
+        private val words = LinearLayout(service).apply { orientation = VERTICAL }
 
         init {
             orientation = VERTICAL
             background = rounded(color(R.color.control_card), 16)
             elevation = dp(8).toFloat()
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            val words = LinearLayout(service).apply {
-                orientation = VERTICAL
+            words.apply {
                 addView(title)
                 addView(detail, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
                 addView(unfold, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
@@ -280,22 +324,29 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
             }
         }
 
-        fun update(title: String, detail: String, state: PlanetState, actions: List<Action>, command: String?, unfold: String?) {
+        fun update(title: String, detail: String, state: PlanetState, actions: List<Action>, command: CharSequence?, unfold: String?, reads: Boolean = false) {
+            this.reads = reads
+            this.command.typeface = if (reads) this.title.typeface else Typeface.MONOSPACE
+            words.layoutParams = (words.layoutParams as LayoutParams).apply {
+                width = if (folded) LayoutParams.WRAP_CONTENT else 0
+                weight = if (folded) 0f else 1f
+            }
             if (this.title.text != title) this.title.text = title
             if (this.detail.text != detail) this.detail.text = detail
             this.detail.visibility = if (detail.isEmpty()) GONE else VISIBLE
             // One already unfolded stays so while the same command is shown again.
-            val same = this.command.text.toString() == command.orEmpty()
+            val same = this.command.text.toString() == command?.toString().orEmpty()
             if (command == null || unfold == null || !same) {
                 scroller.visibility = if (command == null || unfold != null) GONE else VISIBLE
                 this.unfold.text = unfold.orEmpty()
                 this.unfold.visibility = if (command == null || unfold == null) GONE else VISIBLE
             }
             if (!same) {
-                this.command.text = command.orEmpty()
+                this.command.text = command ?: ""
                 scroller.scrollTo(0, 0)
             }
             planet.show(state)
+            buttons.visibility = if (actions.isEmpty()) GONE else VISIBLE
             this.actions = actions
             if (labels == actions.map { it.label }) return
             // Rebuilt only when they change, so a press under way is not lost.
@@ -334,6 +385,7 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
             when (event.actionMasked) {
                 MotionEvent.ACTION_OUTSIDE -> onTouchOutside()
                 MotionEvent.ACTION_DOWN -> begin(event)
+                MotionEvent.ACTION_UP -> if (!dragging && hasOnClickListeners()) performClick()
                 MotionEvent.ACTION_MOVE -> {
                     dragging = dragging || abs(event.rawY - downY) > slop
                     if (dragging) {

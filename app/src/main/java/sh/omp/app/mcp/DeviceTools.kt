@@ -18,6 +18,7 @@ import sh.omp.app.acp.bool
 import sh.omp.app.acp.int
 import sh.omp.app.acp.string
 import sh.omp.app.env.Environment
+import sh.omp.app.screen.Handover
 import sh.omp.app.screen.ScreenException
 import sh.omp.app.screen.ScreenService
 
@@ -66,6 +67,27 @@ class DeviceTools(private val context: Context, private val environment: Environ
                 putJsonArray("enum") { ScreenService.KEYS.keys.forEach { add(it) } }
             }
         }, listOf("key")) { ToolResult(ScreenService.active().key(it.string("key").orEmpty())) },
+        tool("screen_handover", "Leave a step only the user may do, such as paying, logging in or a final send, to them in the app it is in. Shows a card over that app; no screen action works afterwards until they come back, so call it last and then end your turn.", {
+            field("what", "string", "What they have to do, one line in their language")
+            putJsonObject("facts") {
+                put("type", "array")
+                put("description", "Up to 5 short things to check before doing it, such as item, amount, recipient. In their language, no links")
+                putJsonObject("items") {
+                    put("type", "object")
+                    putJsonObject("properties") {
+                        field("label", "string", "")
+                        field("value", "string", "")
+                    }
+                    putJsonArray("required") { add("label"); add("value") }
+                }
+            }
+        }, listOf("what")) { arguments ->
+            val facts = arguments.array("facts").map { fact ->
+                val entry = fact as? JsonObject ?: throw IllegalArgumentException("Each fact is {label, value}")
+                entry.string("label").orEmpty() to entry.string("value").orEmpty()
+            }
+            ToolResult(ScreenService.active().handOver(Handover.of(arguments.string("what").orEmpty(), facts)))
+        },
         tool("app_list", "List the phone's launchable apps with their package names.") { ToolResult(apps()) },
         tool("app_open", "Open an app by package name. Returns the screen afterwards.", {
             field("package", "string", "")
@@ -75,6 +97,8 @@ class DeviceTools(private val context: Context, private val environment: Environ
         }, listOf("url")) { arguments ->
             val url = Uri.parse(arguments.string("url").orEmpty())
             require(url.scheme == "http" || url.scheme == "https") { "Only http and https URLs can be opened" }
+            // The browser would cover the app the user is finishing in.
+            ScreenService.requireFree()
             context.startActivity(Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             ToolResult("Asked the browser to open $url")
         },
@@ -112,6 +136,7 @@ class DeviceTools(private val context: Context, private val environment: Environ
         // Calls sent together arrive in any order, so only the first runs; the rest would press the wrong things.
         if (!screen.tryLock()) throw ScreenException("Not done: another screen call is still running. Send screen calls one at a time and wait for each result, or give screen_tap several ids.")
         try {
+            ScreenService.requireFree()
             ScreenService.ready(context.applicationContext as App)
             call(arguments)
         } finally {
