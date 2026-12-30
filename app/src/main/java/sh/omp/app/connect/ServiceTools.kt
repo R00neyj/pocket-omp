@@ -107,5 +107,14 @@ internal fun text(result: JsonObject): String {
             else -> "[${part.string("type")} left out]"
         }
     }
-    return parts.joinToString("\n").ifBlank { result.obj("structuredContent")?.toString() ?: "Done" }
+    return capped(parts.joinToString("\n").ifBlank { result.obj("structuredContent")?.toString() ?: "Done" })
 }
+
+/** A whole mailbox or file would otherwise stay in the conversation for good. */
+private fun capped(text: String): String {
+    if (text.length <= MOST) return text
+    val end = if (text[MOST - 1].isHighSurrogate()) MOST - 1 else MOST
+    return text.substring(0, end) + "\n\n[${text.length - end} more characters were cut. Narrow the query or ask for less to see them.]"
+}
+
+private const val MOST = 24_000
