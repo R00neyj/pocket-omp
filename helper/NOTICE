@@ -1,0 +1,18 @@
+omp helper (test)
+
+scrcpy (https://github.com/Genymobile/scrcpy, commit 04ef9f6)
+  Copyright (C) 2018 Genymobile, Copyright (C) 2018-2026 Romain Vimont. Apache-2.0 (licenses/Apache-2.0.txt).
+  server/FakeContext.java: from FakeContext.java; content resolver and unused overrides removed.
+  server/Workarounds.java: from Workarounds.java; audio code and logging helpers removed.
+  server/VirtualScreen.java: the display flags of video/NewDisplayCapture.java, the display constructor of
+  wrappers/DisplayManager.java, the startActivityAsUser call of wrappers/ActivityManager.java. Rewritten.
+  server/Input.java: the injection of wrappers/InputManager.java and device/Device.java. Rewritten.
+
+libadb-android 3.1.1 (https://github.com/MuntashirAkon/libadb-android), unmodified binary
+  Copyright 2021 Muntashir Al-Islam. GPL-3.0-or-later OR Apache-2.0; used here under Apache-2.0.
+
+spake2-android 2.2.1 (https://github.com/MuntashirAkon/spake2-java), unmodified binary, dependency of libadb
+  Copyright 2021 Muntashir Al-Islam. LGPL-3.0 (licenses/LGPL-3.0.txt, which adds to GPL-3.0:
+  https://www.gnu.org/licenses/gpl-3.0.txt).
+
+Conscrypt 2.5.3 (Apache-2.0), Bouncy Castle 1.81 (MIT-style Bouncy Castle Licence), androidx.annotation (Apache-2.0).
