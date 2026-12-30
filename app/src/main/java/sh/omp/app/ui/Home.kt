@@ -137,6 +137,8 @@ fun Home(app: App) {
     LaunchedEffect(Unit) { Shared.draft.collect { if (it != null) page = Page.Hub } }
     val wanted by ScreenService.wanted.collectAsState()
     wanted?.let { ControlQuestion({ it.complete(true) }) { it.complete(false) } }
+    val skillAsked by app.skills.asked.collectAsState()
+    skillAsked?.let { key(it) { SkillApproval(it) } }
     LaunchedEffect(omp) {
         omp.screens.collect {
             when (it) {

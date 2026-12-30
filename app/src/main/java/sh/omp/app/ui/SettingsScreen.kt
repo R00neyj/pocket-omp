@@ -68,7 +68,7 @@ internal val SETTINGS_INDEX: List<PageRows> by lazy {
             listOf(
                 "settings.companion", "companion.name", "companion.morning", "companion.morning_time", "companion.calendar",
                 "companion.notices", "companion.apps", "companion.notices_forget", "reach.widget", "reach.tile", "reach.assist",
-                "companion.planned", "companion.memories",
+                "companion.planned", "skills.title", "companion.memories",
             ),
         ),
         PageRows(Sub.Connections, listOf("settings.connections", "connections.add")),

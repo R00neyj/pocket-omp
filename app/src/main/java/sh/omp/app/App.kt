@@ -10,12 +10,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import sh.omp.app.companion.Briefing
 import sh.omp.app.companion.Memories
 import sh.omp.app.companion.Shared
+import sh.omp.app.companion.Skills
 import sh.omp.app.companion.NewsStore
 import sh.omp.app.companion.NoticeStore
 import sh.omp.app.companion.PhoneCalendar
 import sh.omp.app.companion.Schedules
 import sh.omp.app.companion.Watches
 import sh.omp.app.companion.briefLines
+import sh.omp.app.companion.companionFolder
 import sh.omp.app.companion.companionTools
 import sh.omp.app.connect.Connections
 import sh.omp.app.connect.serviceName
@@ -58,6 +60,8 @@ class App : Application() {
         private set
     lateinit var memories: Memories
         private set
+    lateinit var skills: Skills
+        private set
     lateinit var news: NewsStore
         private set
     lateinit var connections: Connections
@@ -86,6 +90,7 @@ class App : Application() {
         notices = NoticeStore(this)
         memories = Memories(this)
         news = NewsStore(this)
+        skills = Skills(this, companionFolder(environment.home))
         connections = Connections(File(filesDir, "connections.json"), MainScope())
         serviceName = { id -> connections.services.value.firstOrNull { it.id == id }?.name }
         thread(name = "shared-prune") { Shared.prune(File(environment.home, "shared")) }
@@ -95,8 +100,8 @@ class App : Application() {
         agyInstall = Agy(environment.files, File(cacheDir, "agy"))
         val project = ProjectChoice(settings, environment)
         val fleet = ArrayList<AgentController>()
-        agent = AgentController(this, environment, settings, tools, memories, news, OmpEngine(environment, tools), project, fleet)
-        agy = AgentController(this, environment, settings, tools, memories, news, AgyEngine(environment, agyInstall), project, fleet)
+        agent = AgentController(this, environment, settings, tools, memories, skills, news, OmpEngine(environment, tools), project, fleet)
+        agy = AgentController(this, environment, settings, tools, memories, skills, news, AgyEngine(environment, agyInstall), project, fleet)
         schedules.arm(retry = true)
         MainScope().launch { watches.refresh() }
         Briefing.notices = { since -> briefLines(notices.recent(since)) }

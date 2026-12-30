@@ -71,6 +71,7 @@ omp가 남긴 기억은 더 보기 → 기억에서 볼 수 있고 하나씩 지
 | 이어지는 대화 하나 | omp 세션 하나를 정해 두고 앱이 항상 그 세션을 연다. 길어지면 omp의 압축을 쓴다 |
 | 지침 | 앱이 대화를 열 때마다 `companion/AGENTS.md`를 새로 쓴다(`companion/Companion.kt`). 직접 고친 내용은 지워진다. 작업 세션의 지침은 MCP 안내문으로 준다(`mcp/Instructions.kt`) |
 | 기억 | 앱이 `memories.json`에 저장하고 지침에 옮겨 적는다. omp의 `memory.backend`는 쓰지 않는다 |
+| 스킬 | 기본 스킬은 앱에 담긴 `assets/skills/`, 사용자가 바꾼 글은 `skills.json`에 따로 둔다. 대화를 열 때와 바뀔 때마다 `companion/.omp/skills/`를 새로 쓴다(`companion/Skills.kt`). 저장과 삭제는 사용자가 앱에서 눌러야 한다 |
 | 큰 일 나눠 맡기기 | 앱이 작업 만들기 MCP 도구를 준다 |
 | 예정 | 앱이 만든다. omp 문서에서 예약 실행 기능을 찾지 못했다. 안드로이드 알람이 omp를 깨우고, 예정을 만들고 지우는 MCP 도구를 준다 |
 | 폰에서 보는 것 | 앱이 캘린더와 알림을 읽는 MCP 도구를 준다. 각각 따로 허용받고, 처음에는 모두 꺼져 있다 |

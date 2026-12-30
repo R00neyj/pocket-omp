@@ -54,6 +54,8 @@ import sh.omp.app.companion.Memories
 import sh.omp.app.companion.News
 import sh.omp.app.companion.NewsStore
 import sh.omp.app.companion.writeInstructions
+import sh.omp.app.companion.Skills
+import sh.omp.app.companion.companionFolder
 import sh.omp.app.env.Environment
 import sh.omp.app.mcp.McpServer
 import sh.omp.app.screen.ScreenService
@@ -219,6 +221,7 @@ class AgentController(
     private val settings: Settings,
     private val tools: McpServer,
     private val memories: Memories,
+    private val skills: Skills,
     private val news: NewsStore,
     val engine: AgentEngine,
     private val projectChoice: ProjectChoice,
@@ -605,7 +608,7 @@ class AgentController(
 
     fun hand(prompt: String) = act { delegate(prompt) }
 
-    val companionHome = File(environment.home, "companion")
+    val companionHome = companionFolder(environment.home)
     val companion: AgentTask? get() = tasks.values.firstOrNull { it.companion }
     private val opening = Mutex()
 
@@ -618,7 +621,11 @@ class AgentController(
 
     private suspend fun companionTask(): AgentTask = opening.withLock {
         companion?.let { return it }
-        withContext(Dispatchers.IO) { writeInstructions(companionHome, settings.companionName.value ?: say("omp.name"), memories.all.value) }
+        withContext(Dispatchers.IO) {
+            // First, as it unlinks a folder that was replaced by a link.
+            skills.write()
+            writeInstructions(companionHome, settings.companionName.value ?: say("omp.name"), memories.all.value)
+        }
         val task = settings.companion?.let { reopen(it, companionHome) } ?: create(companionHome)
         settings.companion = task.id
         task.transcript.title = settings.companionName.value ?: say("omp.name")

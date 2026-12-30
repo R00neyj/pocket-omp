@@ -75,8 +75,11 @@ private class LaunchableApp(val id: String, val name: String)
 @Composable
 internal fun CompanionSettings(app: App, onBack: () -> Unit) {
     var picking by rememberSaveable { mutableStateOf(false) }
+    var skills by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState()
-    if (picking) {
+    if (skills) {
+        SkillsPage(app) { skills = false }
+    } else if (picking) {
         BackHandler { picking = false }
         AppPicker(app) { picking = false }
     } else {
@@ -89,6 +92,7 @@ internal fun CompanionSettings(app: App, onBack: () -> Unit) {
             AccessRows(app) { picking = true }
             Reach()
             Planned(app)
+            Card(Modifier.fillMaxWidth()) { NavRow(t("skills.title"), t("skills.detail"), { skills = true }) }
             Remembered(app)
         }
     }
