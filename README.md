@@ -1,8 +1,8 @@
-**한국어** | [English](README.en.md)
-
 <p align="center"><img src="docs/images/logo.svg" width="112" alt="포켓 omp 앱 아이콘"></p>
 
-# 포켓 omp
+<h1 align="center">포켓 omp</h1>
+
+<p align="center"><b>한국어</b> | <a href="README.en.md">English</a></p>
 
 안드로이드 폰에서 [omp](https://omp.sh)를 터미널 없이 쓰는 **비공식** 앱입니다.
 

@@ -1,8 +1,8 @@
-[한국어](README.md) | **English**
-
 <p align="center"><img src="docs/images/logo.svg" width="112" alt="Pocket omp app icon"></p>
 
-# Pocket omp
+<h1 align="center">Pocket omp</h1>
+
+<p align="center"><a href="README.md">한국어</a> | <b>English</b></p>
 
 An **unofficial** app for using [omp](https://omp.sh) on an Android phone, without a terminal.
 
