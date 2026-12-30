@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
@@ -230,6 +231,16 @@ class ConnectionsTest {
         assertEquals("a: Finds pages\nb: Reads one", describe(tools, emptyList()))
         assertTrue("xxxx" in describe(tools, listOf("a")) && "Reads one" !in describe(tools, listOf("a")))
         assertTrue("There are: a, b" in assertThrows(IllegalArgumentException::class.java) { describe(tools, listOf("c")) }.message!!)
+    }
+
+    @Test
+    fun aLongAnswerIsCutBetweenCharacters() {
+        fun answer(words: String) = text(JsonObject(mapOf("content" to JsonArray(listOf(JsonObject(mapOf("type" to JsonPrimitive("text"), "text" to JsonPrimitive(words))))))))
+        val whole = "a".repeat(24_000)
+        assertEquals(whole, answer(whole))
+        // The pair sits across the limit, so it goes as a whole.
+        val cut = answer("a".repeat(23_999) + "\uD83D\uDE00" + "bc")
+        assertTrue(cut.startsWith("a".repeat(23_999) + "\n\n[4 more characters were cut."))
     }
 
     @Test
