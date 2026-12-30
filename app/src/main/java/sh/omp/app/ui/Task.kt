@@ -516,10 +516,11 @@ internal fun Composer(
         Gauge(transcript.usage.takeIf { projects == null }, transcript.compaction, transcript.compactions) { explaining = true }
         Column(Modifier.fillMaxWidth().background(colors.raised, RoundedCornerShape(24.dp))) {
             BasicTextField(
-                draft, onDraft, Modifier.fillMaxWidth().focusRequester(typing).padding(start = space16, end = space16, top = space12),
+                draft, onDraft, Modifier.fillMaxWidth().focusRequester(typing),
                 textStyle = Type.body.copy(color = colors.ink), cursorBrush = SolidColor(colors.ink), maxLines = 6,
                 decorationBox = { field ->
-                    Box {
+                    // Inside the field, so that a tap beside the text counts too.
+                    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = space16, end = space16, top = space16, bottom = space8)) {
                         if (draft.isEmpty()) Text(hint, style = Type.body, color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         field()
                     }
