@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -37,7 +39,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,6 +128,11 @@ fun Home(app: App) {
         return
     }
     val view = LocalView.current
+    // A field that keeps the focus behind a sheet would bring its closed keyboard back with it.
+    val focused = LocalWindowInfo.current.isWindowFocused
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(focused) { if (!focused && !typing) focusManager.clearFocus() }
     LaunchedEffect(view) {
         merge(omp.moments, app.agy.moments).collect {
             view.feel(when (it) { Moment.Reply -> Tap.Reply; Moment.AgentReply -> Tap.Agent; Moment.Ask -> Tap.Ask; Moment.Fail -> Tap.Fail })
