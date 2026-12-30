@@ -11,6 +11,7 @@ import sh.omp.app.App
 import sh.omp.app.acp.array
 import sh.omp.app.acp.bool
 import sh.omp.app.acp.string
+import sh.omp.app.i18n.Appearance
 import sh.omp.app.mcp.SERVICES
 import sh.omp.app.mcp.Tool
 import sh.omp.app.mcp.ToolResult
@@ -53,6 +54,7 @@ This is one lasting chat, not a coding task. The user writes whenever something 
 - Each message ends with an app-context block with the current time. Use it to understand "later", "tomorrow", "that thing earlier". Never mention the block. Call time_now if a long task made the time stale.
 - Do small things here. Give anything that needs a project, many steps or a long time to task_create, and say in one line that you did. The user follows it in the hub.
 - To tell the user something later or regularly, use schedule_create and confirm the exact day and time. Never schedule something without saying so.
+- The morning news is built in, with id "morning": one item only. Asked to change what it tells, its time or its days, use schedule_update on it, never schedule_create. Only the user can turn it on.
 - To tell the user something when it happens, such as a delivery notification or a coming event, use watch_create.
 - When the user says that something you told them is dealt with, mark its card with news_done.
 - Reading and telling needs no permission. Before you send, delete, pay or invite, ask.
@@ -68,6 +70,15 @@ fun companionTools(app: App): List<Tool> {
     fun tool(name: String, description: String, properties: JsonObjectBuilder.() -> Unit = {}, required: List<String> = emptyList(), call: suspend (kotlinx.serialization.json.JsonObject) -> ToolResult) =
         // The stores belong to the main thread; tools are called on the server's own.
         phoneTool(name, description, properties, required, only = COMPANION) { arguments -> withContext(Dispatchers.Main) { call(arguments) } }
+    fun language() = Appearance.of(app).current.value
+    fun morning() = morningNews(app.schedules.all.value, language())
+    fun weekdays(arguments: kotlinx.serialization.json.JsonObject) =
+        arguments.array("days").map { day -> DayOfWeek.valueOf((day as kotlinx.serialization.json.JsonPrimitive).content.uppercase()) }.toSet()
+    fun JsonObjectBuilder.days(description: String) = putJsonObject("days") {
+        put("type", "array")
+        put("description", description)
+        putJsonObject("items") { put("type", "string"); putJsonArray("enum") { DayOfWeek.entries.forEach { add(it.name.lowercase()) } } }
+    }
     return listOf(
         tool("time_now", "The current date, time and time zone.") { ToolResult(ZonedDateTime.now().format(DateTimeFormatter.RFC_1123_DATE_TIME) + " " + zone()) },
         tool("calendar_read", "The user's calendar events between two days, both included.", {
@@ -108,16 +119,15 @@ fun companionTools(app: App): List<Tool> {
             field("about", "string", "What to tell the user, complete in itself")
             field("time", "string", "HH:MM, local")
             field("date", "string", "YYYY-MM-DD for a single time; omit to repeat")
-            putJsonObject("days") {
-                put("type", "array")
-                put("description", "Weekdays to repeat on; all of them when neither date nor days is given")
-                putJsonObject("items") { put("type", "string"); putJsonArray("enum") { DayOfWeek.entries.forEach { add(it.name.lowercase()) } } }
-            }
+            days("Weekdays to repeat on; all of them when neither date nor days is given")
         }, listOf("name", "about", "time")) {
             val time = LocalTime.parse(it.string("time"))
             val date = it.string("date")?.let(LocalDate::parse)
             if (date != null) require(date.atTime(time).atZone(zone()).toInstant().isAfter(Instant.now())) { "That time has passed" }
-            val days = it.array("days").map { day -> DayOfWeek.valueOf((day as kotlinx.serialization.json.JsonPrimitive).content.uppercase()) }.toSet()
+            val days = weekdays(it)
+            require(!duplicatesMorning(it.string("name").orEmpty(), date, morning().name)) {
+                "This is the built-in morning news, which exists only once. Change it with schedule_update and id \"${Schedule.MORNING}\"; schedule_list shows what it tells now."
+            }
             require(app.schedules.all.value.size < 50) { "There are too many schedules; remove some first" }
             val schedule = Schedule(
                 UUID.randomUUID().toString().take(8), it.string("name").orEmpty().take(80), it.string("about").orEmpty().take(2000), time,
@@ -169,19 +179,54 @@ fun companionTools(app: App): List<Tool> {
             app.watches.add(watch)
             ToolResult("schedule:${watch.id} The user sees it as a card. " + if (calendar) "" else "After it goes off it waits 5 minutes, and all watches for notifications together run at most $WATCH_RUNS_A_DAY times a day.")
         },
-        tool("schedule_list", "The schedules and watches there are, with their ids.") {
+        tool(
+            "schedule_update",
+            "Change a schedule by id, also the built-in morning news (id \"${Schedule.MORNING}\"). Give only the fields to change. It stays on or off as it is; only the user turns it on or off.", {
+                field("id", "string", "From schedule_list")
+                field("name", "string", "Not for the morning news")
+                field("about", "string", "Replaces the whole text of what to tell. To add something, give the current text from schedule_list together with the addition")
+                field("time", "string", "HH:MM, local")
+                field("date", "string", "YYYY-MM-DD for a single time; not for the morning news")
+                days("Weekdays to repeat on")
+            }, listOf("id"),
+        ) {
+            val id = it.string("id").orEmpty()
+            val old = if (id == Schedule.MORNING) morning() else requireNotNull(app.schedules.all.value.firstOrNull { s -> s.id == id }) { "No schedule $id. Watches cannot be changed; remove and create them." }
+            val name = it.string("name")?.take(80)
+            val date = it.string("date")?.let(LocalDate::parse)
+            require(id != Schedule.MORNING || (name == null && date == null)) { "The morning news keeps its name and repeats on weekdays" }
+            val days = if ("days" in it) weekdays(it).also { set -> require(set.isNotEmpty()) { "Give at least one day" } } else null
+            val next = changed(old, Instant.now(), name, it.string("about")?.take(2000), it.string("time")?.let(LocalTime::parse), days, date, zone())
+            app.schedules.add(next)
+            ToolResult(
+                "schedule:${next.id} Changed. " + if (next.enabled) "The user sees it as a card."
+                else "It is turned off, so it will not run. Tell the user that they can turn it on in Settings, on your page.",
+            )
+        },
+        tool("schedule_list", "The schedules and watches there are, with their ids, including the built-in morning news.") {
+            fun state(on: Boolean) = if (on) "" else " (turned off)"
             val watches = app.watches.all.value.map { w ->
-                "${w.id} ${w.name}: " + (w.minutesBefore?.let { m -> "$m minutes before events" } ?: "notifications of ${w.appName ?: "any shared app"}") +
+                "${w.id} ${w.name}${state(w.enabled)}: " + (w.minutesBefore?.let { m -> "$m minutes before events" } ?: "notifications of ${w.appName ?: "any shared app"}") +
                     (if (w.words.isEmpty()) "" else " with ${w.words.joinToString(" or ")}") + ". ${w.what}"
             }
-            ToolResult((watches + app.schedules.all.value.map { s -> "${s.id} ${s.name}: ${s.date ?: s.days.joinToString { it.name.lowercase() }} ${s.time}. ${s.what}" }).joinToString("\n").ifEmpty { "None" })
+            val morning = morning()
+            val schedules = (listOf(morning) + app.schedules.all.value.filter { s -> s.id != morning.id }).map { s ->
+                "${s.id} ${s.name}${if (s.id == morning.id) " [built-in morning news]" else ""}${state(s.enabled)}: ${s.date ?: s.days.joinToString { d -> d.name.lowercase() }} ${s.time}. ${s.what}"
+            }
+            ToolResult((watches + schedules).joinToString("\n"))
         },
-        tool("schedule_remove", "Remove a schedule or a watch by id.", { field("id", "string", "") }, listOf("id")) {
+        tool("schedule_remove", "Remove a schedule or a watch by id. The morning news is only turned off.", { field("id", "string", "") }, listOf("id")) {
             val id = it.string("id").orEmpty()
             val watch = app.watches.all.value.any { w -> w.id == id }
-            require(watch || app.schedules.all.value.any { s -> s.id == id }) { "No schedule $id" }
-            if (watch) app.watches.remove(id) else app.schedules.remove(id)
-            ToolResult("Removed")
+            val schedule = app.schedules.all.value.firstOrNull { s -> s.id == id }
+            require(watch || schedule != null) { "No schedule $id" }
+            when {
+                watch -> app.watches.remove(id)
+                // What the user put into it is kept.
+                schedule!!.id == Schedule.MORNING -> app.schedules.add(schedule.copy(enabled = false))
+                else -> app.schedules.remove(id)
+            }
+            ToolResult(if (id == Schedule.MORNING) "Turned off" else "Removed")
         },
         tool("news_read", "The news cards the user was shown lately, newest last.") {
             ToolResult(app.news.all.value.sortedBy { n -> n.at }.takeLast(10).joinToString("\n\n") { n ->

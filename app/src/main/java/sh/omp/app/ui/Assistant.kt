@@ -14,11 +14,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -48,15 +48,16 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.TextStyle
 
-/** Something the assistant will tell: at a time, or when something happens. */
-class Upcoming(val id: String, val name: String, val detail: String, val remove: () -> Unit)
+/** Something the assistant will tell: at a time, or when something happens. [sheet] shows it and changes it. */
+class Upcoming(val id: String, val name: String, val detail: String, val on: Boolean, val sheet: @Composable (onDismiss: () -> Unit) -> Unit)
 
 @Composable
 internal fun upcoming(app: App, schedules: List<Schedule>): List<Upcoming> {
     val watches by app.watches.all.collectAsState()
     val language = LocalLanguage.current
-    return schedules.map { Upcoming(it.id, it.name, language.describe(it)) { app.schedules.remove(it.id) } } +
-        watches.map { Upcoming(it.id, it.name, language.describe(it)) { app.watches.remove(it.id) } }
+    fun item(id: String, name: String, detail: String, on: Boolean) = Upcoming(id, name, detail, on) { PlannedSheet(app, id, it) }
+    return schedules.map { item(it.id, it.name, language.describe(it) + "\n" + language.nextLine(it), it.enabled) } +
+        watches.map { item(it.id, it.name, language.describe(it) + "\n" + language.nextLine(it, app.schedules.planned(it.id)), it.enabled) }
 }
 
 /** "카카오톡 알림 · 택배, 배송", "일정 30분 전". */
@@ -75,7 +76,7 @@ class Assistant(
 ) {
     /** The schedule a step has just made, which is shown as a card instead of a step. */
     internal fun schedule(entries: List<Entry>): Upcoming? {
-        val id = entries.asReversed().firstNotNullOfOrNull { (it as? Entry.Tool)?.takeIf { tool -> "schedule_create" in tool.title || "watch_create" in tool.title }?.output?.let(MADE::find)?.groupValues?.get(1) }
+        val id = entries.asReversed().firstNotNullOfOrNull { (it as? Entry.Tool)?.takeIf { tool -> "schedule_create" in tool.title || "schedule_update" in tool.title || "watch_create" in tool.title }?.output?.let(MADE::find)?.groupValues?.get(1) }
         return schedules.firstOrNull { it.id == id }
     }
 
@@ -87,6 +88,8 @@ class Assistant(
 @Composable
 internal fun AssistantTop(assistant: Assistant, running: Boolean, onBack: () -> Unit) {
     var open by remember { mutableStateOf(false) }
+    var shown by remember { mutableStateOf<Upcoming?>(null) }
+    val scheduled = assistant.schedules.count { it.on }
     Row(Modifier.fillMaxWidth().padding(horizontal = space4), verticalAlignment = Alignment.CenterVertically) {
         OmpIconButton(Icons.AutoMirrored.Outlined.ArrowBack, t("common.back"), onBack)
         Row(
@@ -97,8 +100,8 @@ internal fun AssistantTop(assistant: Assistant, running: Boolean, onBack: () -> 
             Column(Modifier.weight(1f)) {
                 Text(assistant.name, Modifier.semantics { heading() }, style = Type.bodyStrong, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    if (assistant.working.isEmpty() && assistant.schedules.isEmpty()) t("omp.activity_none")
-                    else t("omp.header", "tasks" to assistant.working.size, "scheduled" to assistant.schedules.size),
+                    if (assistant.working.isEmpty() && scheduled == 0) t("omp.activity_none")
+                    else t("omp.header", "tasks" to assistant.working.size, "scheduled" to scheduled),
                     style = Type.caption, color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -108,32 +111,36 @@ internal fun AssistantTop(assistant: Assistant, running: Boolean, onBack: () -> 
     }
     if (open) {
         val none = t("omp.activity_none")
-        val remove = t("screen_control.remove")
         PickSheet(t("omp.activity"), { open = false }) {
             if (assistant.working.isEmpty() && assistant.schedules.isEmpty()) item { Text(none, Modifier.padding(space12), style = Type.body, color = colors.ink3) }
             items(assistant.working) { (title, show) -> Choose(title, t("hub.section.running"), null, false) { open = false; show() } }
             items(assistant.schedules, key = { it.id }) { schedule ->
-                Row(Modifier.fillMaxWidth().padding(start = space12), Arrangement.spacedBy(space8), Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(schedule.name, style = Type.body, color = colors.ink)
-                        Text(schedule.detail, style = Type.caption, color = colors.ink3)
-                    }
-                    OmpIconButton(Icons.Outlined.Close, remove, schedule.remove)
+                Column(
+                    Modifier.fillMaxWidth().pressable({ open = false; shown = schedule }, shape = RoundedCornerShape(12.dp), role = Role.Button)
+                        .heightIn(min = 48.dp).padding(horizontal = space12, vertical = space8),
+                ) {
+                    Text(schedule.name, style = Type.body, color = colors.ink)
+                    Text(schedule.detail, style = Type.caption, color = colors.ink3)
                 }
             }
         }
     }
+    shown?.let { it.sheet { shown = null } }
 }
 
 /** "매일 오전 8:00", "월, 수 오전 8:00", "1월 2일 오전 8:00". */
-internal fun Language.describe(schedule: Schedule): String {
-    val time = clock(schedule.time.atDate(LocalDate.now()).atZone(schedule.zone).toInstant(), schedule.zone)
-    val date = schedule.date
-    return when {
-        date != null -> date.format(java.time.format.DateTimeFormatter.ofPattern(text("time.pattern.day"), locale)) + " " + time
-        schedule.days.size == DayOfWeek.entries.size -> text("omp.schedule.daily", "time" to time)
-        else -> schedule.days.sorted().joinToString { it.getDisplayName(TextStyle.SHORT, locale) } + " " + time
-    }
+internal fun Language.describe(schedule: Schedule): String =
+    if (schedule.days.size == DayOfWeek.entries.size) text("omp.schedule.daily", "time" to clock(schedule))
+    else days(schedule) + " " + clock(schedule)
+
+internal fun Language.clock(schedule: Schedule): String =
+    clock(schedule.time.atDate(LocalDate.now()).atZone(schedule.zone).toInstant(), schedule.zone)
+
+/** "매일", "월, 수", a date, or that it does not repeat. */
+internal fun Language.days(schedule: Schedule): String = when {
+    schedule.days.size == DayOfWeek.entries.size -> text("companion.every_day")
+    schedule.days.isNotEmpty() -> schedule.days.sorted().joinToString { it.getDisplayName(TextStyle.SHORT, locale) }
+    else -> schedule.date?.format(java.time.format.DateTimeFormatter.ofPattern(text("time.pattern.day"), locale)) ?: text("companion.once")
 }
 
 private fun Language.clock(at: Instant, zone: ZoneId): String =
@@ -188,12 +195,19 @@ internal fun NewsCard(news: News, assistant: Assistant?) = Card(Modifier.fillMax
 
 @Composable
 internal fun ScheduleCard(schedule: Upcoming, assistant: Assistant?) = Card(Modifier.fillMaxWidth()) {
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(space12), Alignment.CenterVertically) {
+    var shown by remember(schedule.id) { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth()
+            .then(if (assistant != null) Modifier.pressable({ shown = true }, shape = RowShape, role = Role.Button) else Modifier)
+            .heightIn(min = 48.dp),
+        Arrangement.spacedBy(space12), Alignment.CenterVertically,
+    ) {
         Icon(Icons.Outlined.Schedule, null, Modifier.size(22.dp), tint = colors.ink3)
         Column(Modifier.weight(1f)) {
             Text(schedule.name, style = Type.bodyStrong, color = colors.ink)
             Text(schedule.detail, style = Type.caption, color = colors.ink3)
         }
-        if (assistant != null) OmpIconButton(Icons.Outlined.Close, t("screen_control.remove"), schedule.remove)
+        if (assistant != null) Icon(Icons.Outlined.ChevronRight, null, Modifier.size(22.dp), tint = colors.ink3)
     }
+    if (shown) schedule.sheet { shown = false }
 }

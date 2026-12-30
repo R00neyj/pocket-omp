@@ -15,7 +15,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
-import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -38,8 +37,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -59,19 +56,16 @@ import kotlinx.coroutines.withContext
 import sh.omp.app.App
 import sh.omp.app.companion.NoticeListener
 import sh.omp.app.companion.Schedule
+import sh.omp.app.companion.morningNews
 import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
 import sh.omp.app.screen.BlockedApps
 import java.text.Collator
-import java.time.DayOfWeek
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.time.format.TextStyle
-import java.util.Locale
 
-private val DEFAULT_MORNING: LocalTime = LocalTime.of(8, 0)
 private val CALENDAR = arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
 
 private class LaunchableApp(val id: String, val name: String)
@@ -125,42 +119,16 @@ private const val MAX_NAME = 20
 @Composable
 internal fun Morning(app: App) {
     val schedules by app.schedules.all.collectAsState()
-    val morning = schedules.firstOrNull { it.id == Schedule.MORNING }
-    var choosing by remember { mutableStateOf(false) }
-    val name = t("companion.morning")
-    val what = t("companion.morning_what")
-    // Turning it off removes the schedule, so the chosen time is remembered here until the page closes.
-    var time by rememberSaveable { mutableStateOf(morning?.time ?: DEFAULT_MORNING) }
-    fun set(at: LocalTime) {
-        time = at
-        app.schedules.add(Schedule(Schedule.MORNING, name, what, at, DayOfWeek.entries.toSet(), null, ZoneId.systemDefault(), true))
-    }
+    val morning = morningNews(schedules, LocalLanguage.current)
+    var opened by remember { mutableStateOf<Editing?>(null) }
     Card(Modifier.fillMaxWidth()) {
-        MarkRow(Mark.Switch, name, t("companion.morning_detail"), morning != null, { on ->
-            if (on) set(time) else app.schedules.remove(Schedule.MORNING)
+        MarkRow(Mark.Switch, t("companion.morning"), t("companion.morning_detail"), morning.enabled, { on ->
+            app.schedules.add(morning.copy(enabled = on, zone = ZoneId.systemDefault()))
         })
-        if (morning != null) NavRow(t("companion.morning_time"), clock(morning.time), { choosing = true })
+        NavRow(t("companion.morning_time"), clock(morning.time), { opened = Editing.Time })
+        NavRow(t("companion.planned_what"), morning.what, { opened = Editing.Nothing }, valueLines = 3)
     }
-    if (choosing) TimeSheet(morning?.time ?: time, { choosing = false }) {
-        choosing = false
-        set(it)
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TimeSheet(current: LocalTime, onDismiss: () -> Unit, onPick: (LocalTime) -> Unit) = ModalBottomSheet(
-    onDismiss, sheetState = feltSheetState(),
-    containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-) {
-    val state = rememberTimePickerState(current.hour, current.minute, DateFormat.is24HourFormat(LocalContext.current))
-    Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = space16, end = space16, bottom = space12),
-        Arrangement.spacedBy(space12), Alignment.CenterHorizontally,
-    ) {
-        TimePicker(state)
-        OmpButton(t("companion.save"), { onPick(LocalTime.of(state.hour, state.minute)) })
-    }
+    opened?.let { PlannedSheet(app, Schedule.MORNING, { opened = null }, it) }
 }
 
 /** What the phone lets omp see, and what leads to changing it. */
@@ -215,16 +183,15 @@ private fun AccessRows(app: App, onPickApps: () -> Unit) {
 private fun Planned(app: App) {
     val schedules by app.schedules.all.collectAsState()
     val watches by app.watches.all.collectAsState()
-    val language = LocalLanguage.current
-    val locale = language.locale
-    val planned = schedules.filter { it.id != Schedule.MORNING }
+    val planned = upcoming(app, schedules.filter { it.id != Schedule.MORNING })
+    var shown by remember { mutableStateOf<Upcoming?>(null) }
     Heading(t("companion.planned"), Modifier.padding(horizontal = space4))
     Card(Modifier.fillMaxWidth()) {
-        if (planned.isEmpty() && watches.isEmpty()) Empty(t("companion.planned_empty"))
-        planned.forEach { Removable(it.name, days(it, locale) + " · " + clock(it.time)) { app.schedules.remove(it.id) } }
-        watches.forEach { Removable(it.name, language.describe(it)) { app.watches.remove(it.id) } }
+        if (planned.isEmpty()) Empty(t("companion.planned_empty"))
+        planned.forEach { NavRow(it.name, it.detail, { shown = it }, valueLines = 4) }
         if (watches.any { it.minutesBefore == null }) Text(t("watch.limit", "count" to WATCH_RUNS_A_DAY), style = Type.caption, color = colors.ink3)
     }
+    shown?.let { it.sheet { shown = null } }
 }
 
 /** Ways to the assistant from outside the app. */
@@ -311,11 +278,3 @@ private fun openAppSettings(context: Context) = context.startActivity(
 @Composable
 private fun clock(time: LocalTime): String =
     DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(LocalLanguage.current.locale).format(time)
-
-@Composable
-private fun days(schedule: Schedule, locale: Locale): String = when {
-    schedule.days.size == 7 -> t("companion.every_day")
-    schedule.days.isNotEmpty() -> schedule.days.sorted().joinToString { it.getDisplayName(TextStyle.SHORT, locale) }
-    else -> schedule.date?.let { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(it) }
-        ?: t("companion.once")
-}

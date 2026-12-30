@@ -45,6 +45,7 @@ data class Watch(
     val minutesBefore: Int?,
     /** Gone after the first time. Notifications only. */
     val once: Boolean,
+    val enabled: Boolean = true,
 ) {
     fun hears(text: String) = words.isEmpty() || words.any { text.contains(it, ignoreCase = true) }
     fun matches(notice: Notice) = minutesBefore == null && (app == null || app == notice.app) && hears("${notice.title}\n${notice.text}")
@@ -107,17 +108,28 @@ class Watches(private val app: App) {
         if (watch.minutesBefore != null) scope.launch { refresh() }
     }
 
+    /** Changes the watch with the same id. Turned off, it loses the runs planned for it. */
+    fun set(watch: Watch) {
+        val old = state.value.firstOrNull { it.id == watch.id } ?: return
+        state.value = state.value.map { if (it.id == watch.id) watch else it }
+        save()
+        if (!watch.enabled) return app.schedules.drop("${watch.id}@")
+        app.schedules.revise(watch)
+        if (!old.enabled && watch.minutesBefore != null) scope.launch { refresh() }
+    }
+
     fun remove(id: String) {
         state.value = state.value.filterNot { it.id == id }
         seen = seen - id
         save()
         app.schedules.drop("$id@")
+        app.schedules.forget(id)
     }
 
     fun onNotice(notice: Notice) {
         if (!app.settings.noticeAgreed.value) return
         val now = Instant.now()
-        for (watch in state.value.filter { it.matches(notice) }) {
+        for (watch in state.value.filter { it.enabled && it.matches(notice) }) {
             val line = "${notice.appName} · ${notice.title}: ${notice.text}"
             if (app.schedules.join("${watch.id}@", line)) continue
             val due = nextRun(watch.id, runs, now) ?: continue
@@ -130,7 +142,7 @@ class Watches(private val app: App) {
 
     /** Plans the runs before events anew, since events move. */
     suspend fun refresh() {
-        val watches = state.value.filter { it.minutesBefore != null }
+        val watches = state.value.filter { it.enabled && it.minutesBefore != null }
         if (watches.isEmpty() || !app.calendar.allowed) return
         observe()
         val now = Instant.now()
@@ -179,10 +191,12 @@ class Watches(private val app: App) {
         put("words", JsonArray(w.words.map(::JsonPrimitive)))
         w.minutesBefore?.let { put("minutesBefore", it) }
         put("once", w.once)
+        if (!w.enabled) put("off", true)
     }
 
     private fun decode(o: JsonObject) = Watch(
         o.string("id"), o.string("name"), o.string("what"), o["app"]?.jsonPrimitive?.content, o["appName"]?.jsonPrimitive?.content,
         o.getValue("words").jsonArray.map { it.jsonPrimitive.content }, o["minutesBefore"]?.jsonPrimitive?.int, o.getValue("once").jsonPrimitive.boolean,
+        o["off"]?.jsonPrimitive?.boolean != true,
     )
 }

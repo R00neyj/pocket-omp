@@ -36,9 +36,9 @@ internal data class Answer(val silent: Boolean, val title: String, val body: Str
  * A scheduled run: the app collects the data, and an omp that can only search the web writes about it.
  */
 class Briefing(private val app: App) {
-    /** False when omp gave no usable answer and the run is worth another try. */
-    suspend fun run(schedule: Schedule, late: Duration?): Boolean {
-        if (!app.environment.ready) return true
+    /** Null when nothing could run. [Outcome.Failed] is worth another try. */
+    internal suspend fun run(schedule: Schedule, late: Duration?): Outcome? {
+        if (!app.environment.ready) return null
         val now = Instant.now()
         val zone = ZoneId.systemDefault()
         val preferences = app.getSharedPreferences("companion", Context.MODE_PRIVATE)
@@ -55,15 +55,15 @@ class Briefing(private val app: App) {
             UUID.randomUUID().toString().take(8), setOff = schedule.given != null,
         )
 
-        val answer = ask(prompt) ?: return false
+        val answer = ask(prompt) ?: return Outcome.Failed
         // A watch saw only what set it off; the next planned news still tells the rest.
         if (schedule.given == null) preferences.edit().putLong(LAST, now.toEpochMilli()).apply()
-        if (answer.silent) return true
+        if (answer.silent) return Outcome.Nothing
         val news = News(UUID.randomUUID().toString(), now, answer.title, answer.body, answer.proposals, late, schedule.id)
         NewsStore(app).add(news)
         // A time the user chose always notifies; the built-in news does not wake anyone.
         if (!schedule.builtIn || !quiet(LocalTime.now(zone))) notify(news, language.text("news.channel"))
-        return true
+        return Outcome.Told
     }
 
     private suspend fun ask(prompt: String): Answer? = withContext(Dispatchers.IO) {

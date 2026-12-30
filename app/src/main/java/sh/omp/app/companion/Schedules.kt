@@ -42,6 +42,8 @@ data class Schedule(
     val builtIn: Boolean,
     /** Set for a run a [Watch] started: what set it off, as collected. Such a run is not one the user planned. */
     val given: List<String>? = null,
+    /** Off keeps the item and everything the user changed in it; it never runs. */
+    val enabled: Boolean = true,
 ) {
     companion object {
         /** The built-in morning news. Absent until the user turns it on. */
@@ -54,6 +56,7 @@ data class Schedule(
  * A time the clock skips moves forward by the skipped length; a time the clock repeats fires the first time only.
  */
 fun nextFire(schedule: Schedule, now: Instant): Instant? {
+    if (!schedule.enabled) return null
     fun at(date: LocalDate) = ZonedDateTime.of(date, schedule.time, schedule.zone).toInstant()
     if (schedule.days.isEmpty() && schedule.date != null) return at(schedule.date).takeIf { it > now }
     var day = now.atZone(schedule.zone).toLocalDate()
@@ -68,12 +71,82 @@ fun nextFire(schedule: Schedule, now: Instant): Instant? {
     return null
 }
 
+/**
+ * [old] with the given fields changed. Days and a date exclude each other. Whether it is on stays as it was,
+ * so that changing something never turns it on.
+ */
+internal fun changed(
+    old: Schedule,
+    now: Instant,
+    name: String? = null,
+    what: String? = null,
+    time: LocalTime? = null,
+    days: Set<DayOfWeek>? = null,
+    date: LocalDate? = null,
+    zone: ZoneId = old.zone,
+): Schedule {
+    val next = old.copy(
+        name = name ?: old.name,
+        what = what ?: old.what,
+        time = time ?: old.time,
+        days = if (date != null) emptySet() else days ?: old.days,
+        date = date ?: if (days != null) null else old.date,
+        zone = if (time != null || date != null) zone else old.zone,
+    )
+    // A new time for a single run whose day is over means the next such time.
+    val over = date == null && (time != null || days != null) && next.days.isEmpty() &&
+        next.date != null && ZonedDateTime.of(next.date, next.time, next.zone).toInstant() <= now
+    return if (over) next.copy(date = null) else next
+}
+
+/** How the last run of a schedule or watch ended. */
+internal enum class Outcome { Told, Nothing, Failed }
+
+internal data class LastRun(val at: Instant, val outcome: Outcome)
+
+private const val MAX_RESULTS = 100
+
 /** A due run not finished yet. It survives the process, so it can be run later and marked late. */
 internal data class Pending(val schedule: Schedule, val due: Instant, val tries: Int)
 
 internal data class Planned(val schedule: Schedule, val next: Instant)
 
-internal data class Plan(val planned: List<Planned> = emptyList(), val pending: List<Pending> = emptyList()) {
+/**
+ * @property off the schedules that are turned off.
+ * @property results by the id of a schedule or watch.
+ */
+internal data class Plan(
+    val planned: List<Planned> = emptyList(),
+    val pending: List<Pending> = emptyList(),
+    val off: List<Schedule> = emptyList(),
+    val results: Map<String, LastRun> = emptyMap(),
+) {
+    /** Also replaces the schedule with the same id. Throws when it is on and its time is already past. */
+    fun put(s: Schedule, now: Instant): Plan {
+        val rest = without(s.id)
+        if (!s.enabled) return rest.copy(off = rest.off + s)
+        val next = requireNotNull(nextFire(s, now)) { "The time of this schedule is already past" }
+        return rest.copy(planned = rest.planned + Planned(s, next))
+    }
+
+    /** Without its runs and itself; [results] stays. */
+    fun without(id: String) = copy(
+        planned = planned.filterNot { it.schedule.id == id },
+        pending = pending.filterNot { it.schedule.id == id },
+        off = off.filterNot { it.id == id },
+    )
+
+    /** A run of a watch counts for the watch. */
+    fun recorded(run: String, result: LastRun): Plan {
+        val id = run.substringBefore('@')
+        val kept = (results - id).entries.toList().takeLast(MAX_RESULTS - 1).associate { it.key to it.value }
+        return copy(results = kept + (id to result))
+    }
+
+    /** What the user sees, in an order that does not change when one is turned off. */
+    fun shown() = (planned.map { it.schedule }.filter { it.given == null } + off)
+        .sortedWith(compareBy({ !it.builtIn }, { it.time }, { it.id }))
+
     /**
      * Moves what is due to [pending] and on to its next time. However many times were missed,
      * a schedule is pending once, for the earliest of them.
@@ -86,7 +159,7 @@ internal data class Plan(val planned: List<Planned> = emptyList(), val pending: 
         }
         val claimed = due.map { p -> pending.find { it.schedule.id == p.schedule.id } ?: Pending(p.schedule, p.next, 0) }
         val ids = due.mapTo(HashSet()) { it.schedule.id }
-        return Plan(later + again, pending.filterNot { it.schedule.id in ids } + claimed)
+        return copy(planned = later + again, pending = pending.filterNot { it.schedule.id in ids } + claimed)
     }
 }
 
@@ -100,18 +173,37 @@ class Schedules(context: Context) {
 
     val all: StateFlow<List<Schedule>> get() = state.all
 
-    /** Also replaces the schedule with the same id. Throws when its time is already past. */
+    /** The last run of each schedule and watch that has run. */
+    internal val results: StateFlow<Map<String, LastRun>> get() = state.results
+
+    /** Also replaces the schedule with the same id. Throws when it is on and its time is already past. */
     fun add(s: Schedule) {
-        val next = requireNotNull(nextFire(s, Instant.now())) { "The time of this schedule is already past" }
-        val plan = state.plan
-        save(Plan(plan.planned.filterNot { it.schedule.id == s.id } + Planned(s, next), plan.pending.filterNot { it.schedule.id == s.id }))
+        save(state.plan.put(s, Instant.now()))
         arm()
     }
 
     fun remove(id: String) {
         val plan = state.plan
-        save(Plan(plan.planned.filterNot { it.schedule.id == id }, plan.pending.filterNot { it.schedule.id == id }))
+        save(plan.without(id).copy(results = plan.results - id))
         arm()
+    }
+
+    internal fun record(run: String, outcome: Outcome) = save(state.plan.recorded(run, LastRun(Instant.now(), outcome)))
+
+    /** Forgets the result of a removed watch. */
+    internal fun forget(id: String) = save(state.plan.copy(results = state.plan.results - id))
+
+    /** When the watch [id] next runs, if a run of it is planned. */
+    internal fun planned(id: String): Instant? = state.plan.planned.filter { it.schedule.id.startsWith("$id@") }.minOfOrNull { it.next }
+
+    /** Puts the changed name and text of a watch into its runs that are not done. */
+    internal fun revise(watch: Watch) {
+        fun Schedule.revised() = if (id.startsWith("${watch.id}@")) copy(name = watch.name, what = watch.what) else this
+        val plan = state.plan
+        save(plan.copy(
+            planned = plan.planned.map { it.copy(schedule = it.schedule.revised()) },
+            pending = plan.pending.map { it.copy(schedule = it.schedule.revised()) },
+        ))
     }
 
     /** Plans runs of watches; with [replacing], in place of the ones not yet due whose id begins so. */
@@ -137,7 +229,7 @@ class Schedules(context: Context) {
     /** Forgets the runs of a removed watch. */
     internal fun drop(watch: String) {
         val plan = state.plan
-        save(Plan(plan.planned.filterNot { it.schedule.id.startsWith(watch) }, plan.pending.filterNot { it.schedule.id.startsWith(watch) }))
+        save(plan.copy(planned = plan.planned.filterNot { it.schedule.id.startsWith(watch) }, pending = plan.pending.filterNot { it.schedule.id.startsWith(watch) }))
         arm()
     }
 
@@ -185,69 +277,78 @@ class Schedules(context: Context) {
         if (plan == state.plan) return
         state.plan = plan
         state.all.value = plan.shown()
-        writeAtomic(file, encode(plan).toString())
+        state.results.value = plan.results
+        writeAtomic(file, encodePlan(plan).toString())
     }
 
     private class State(var plan: Plan) {
         val all = MutableStateFlow(plan.shown())
+        val results = MutableStateFlow(plan.results)
     }
 
     private companion object {
         const val MAX_GIVEN = 20
         var shared: State? = null
 
-        fun Plan.shown() = planned.map { it.schedule }.filter { it.given == null }
-
-        fun read(file: File): Plan {
-            val root = readObject(file) ?: return Plan()
-            return Plan(
-                root.getValue("planned").jsonArray.map {
-                    val o = it.jsonObject
-                    Planned(schedule(o), Instant.ofEpochMilli(o.getValue("next").jsonPrimitive.long))
-                },
-                root.getValue("pending").jsonArray.map {
-                    val o = it.jsonObject
-                    Pending(schedule(o), Instant.ofEpochMilli(o.getValue("due").jsonPrimitive.long), o.getValue("tries").jsonPrimitive.int)
-                },
-            )
-        }
-
-        fun encode(plan: Plan) = buildJsonObject {
-            putJsonArray("planned") {
-                for (p in plan.planned) add(JsonObject(fields(p.schedule) + ("next" to JsonPrimitive(p.next.toEpochMilli()))))
-            }
-            putJsonArray("pending") {
-                for (p in plan.pending) {
-                    add(JsonObject(fields(p.schedule) + ("due" to JsonPrimitive(p.due.toEpochMilli())) + ("tries" to JsonPrimitive(p.tries))))
-                }
-            }
-        }
-
-        fun fields(s: Schedule) = buildJsonObject {
-            put("id", s.id)
-            put("name", s.name)
-            put("what", s.what)
-            put("time", s.time.toString())
-            put("days", JsonArray(s.days.map { JsonPrimitive(it.name) }))
-            s.date?.let { put("date", it.toString()) }
-            put("zone", s.zone.id)
-            put("builtIn", s.builtIn)
-            s.given?.let { put("given", JsonArray(it.map(::JsonPrimitive))) }
-        }
-
-        fun schedule(o: JsonObject) = Schedule(
-            id = o.string("id"),
-            name = o.string("name"),
-            what = o.string("what"),
-            time = LocalTime.parse(o.string("time")),
-            days = o.getValue("days").jsonArray.mapTo(LinkedHashSet()) { DayOfWeek.valueOf(it.jsonPrimitive.content) },
-            date = (o["date"] as? JsonPrimitive)?.let { LocalDate.parse(it.content) },
-            zone = ZoneId.of(o.string("zone")),
-            builtIn = o.getValue("builtIn").jsonPrimitive.boolean,
-            given = (o["given"] as? JsonArray)?.map { it.jsonPrimitive.content },
-        )
+        fun read(file: File): Plan = readObject(file)?.let(::decodePlan) ?: Plan()
     }
 }
+
+internal fun decodePlan(root: JsonObject) = Plan(
+    root.getValue("planned").jsonArray.map {
+        val o = it.jsonObject
+        Planned(decodeSchedule(o), Instant.ofEpochMilli(o.getValue("next").jsonPrimitive.long))
+    },
+    root.getValue("pending").jsonArray.map {
+        val o = it.jsonObject
+        Pending(decodeSchedule(o), Instant.ofEpochMilli(o.getValue("due").jsonPrimitive.long), o.getValue("tries").jsonPrimitive.int)
+    },
+    // Files written before these existed lack them.
+    root["off"]?.jsonArray?.map { decodeSchedule(it.jsonObject).copy(enabled = false) }.orEmpty(),
+    root["results"]?.jsonObject?.mapValues { (_, value) ->
+        val o = value.jsonObject
+        LastRun(Instant.ofEpochMilli(o.getValue("at").jsonPrimitive.long), Outcome.valueOf(o.string("outcome")))
+    }.orEmpty(),
+)
+
+internal fun encodePlan(plan: Plan) = buildJsonObject {
+    putJsonArray("planned") {
+        for (p in plan.planned) add(JsonObject(fields(p.schedule) + ("next" to JsonPrimitive(p.next.toEpochMilli()))))
+    }
+    putJsonArray("pending") {
+        for (p in plan.pending) {
+            add(JsonObject(fields(p.schedule) + ("due" to JsonPrimitive(p.due.toEpochMilli())) + ("tries" to JsonPrimitive(p.tries))))
+        }
+    }
+    putJsonArray("off") { for (s in plan.off) add(fields(s)) }
+    put("results", JsonObject(plan.results.mapValues { (_, run) ->
+        buildJsonObject { put("at", run.at.toEpochMilli()); put("outcome", run.outcome.name) }
+    }))
+}
+
+private fun fields(s: Schedule) = buildJsonObject {
+    put("id", s.id)
+    put("name", s.name)
+    put("what", s.what)
+    put("time", s.time.toString())
+    put("days", JsonArray(s.days.map { JsonPrimitive(it.name) }))
+    s.date?.let { put("date", it.toString()) }
+    put("zone", s.zone.id)
+    put("builtIn", s.builtIn)
+    s.given?.let { put("given", JsonArray(it.map(::JsonPrimitive))) }
+}
+
+private fun decodeSchedule(o: JsonObject) = Schedule(
+    id = o.string("id"),
+    name = o.string("name"),
+    what = o.string("what"),
+    time = LocalTime.parse(o.string("time")),
+    days = o.getValue("days").jsonArray.mapTo(LinkedHashSet()) { DayOfWeek.valueOf(it.jsonPrimitive.content) },
+    date = (o["date"] as? JsonPrimitive)?.let { LocalDate.parse(it.content) },
+    zone = ZoneId.of(o.string("zone")),
+    builtIn = o.getValue("builtIn").jsonPrimitive.boolean,
+    given = (o["given"] as? JsonArray)?.map { it.jsonPrimitive.content },
+)
 
 /** A run later than this is told as late. Android may hold an alarm back for some minutes while the phone sleeps. */
 private val ON_TIME: Duration = Duration.ofMinutes(10)

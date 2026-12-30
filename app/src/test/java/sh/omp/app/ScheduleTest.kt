@@ -6,15 +6,25 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import sh.omp.app.companion.LastRun
+import sh.omp.app.companion.Outcome
+import sh.omp.app.companion.Pending
 import sh.omp.app.companion.Plan
 import sh.omp.app.companion.Planned
 import sh.omp.app.companion.Schedule
 import sh.omp.app.companion.allDayUtc
 import sh.omp.app.companion.briefPrompt
+import sh.omp.app.companion.changed
+import sh.omp.app.companion.decodePlan
+import sh.omp.app.companion.duplicatesMorning
+import sh.omp.app.companion.encodePlan
 import sh.omp.app.companion.localMidnight
 import sh.omp.app.companion.nextFire
 import sh.omp.app.companion.parseAnswer
@@ -105,5 +115,64 @@ class ScheduleTest {
         assertTrue(parseAnswer("""{"silent":true,"title":"","body":"","proposals":[]}""")!!.silent)
         assertNull(parseAnswer("""{"silent":false,"title":"","body":"b","proposals":[]}"""))
         assertNull(parseAnswer("Error: offline"))
+    }
+
+    private fun morning(enabled: Boolean) = schedule("08:00").copy(id = Schedule.MORNING, builtIn = true, enabled = enabled)
+
+    @Test
+    fun changingTheBuiltInNewsKeepsItsIdAndLeavesItOff() {
+        val now = Instant.parse("2026-12-30T00:00:00Z")
+        val plan = Plan().put(morning(false), now)
+        val next = changed(plan.shown().single(), now, what = "also the Nasdaq", time = LocalTime.of(7, 30))
+        val after = plan.put(next, now)
+        assertEquals(listOf(next), after.shown())
+        assertEquals(Schedule.MORNING, next.id)
+        assertFalse(next.enabled)
+        assertTrue(after.planned.isEmpty())
+    }
+
+    @Test
+    fun aSecondMorningNewsIsRecognised() {
+        assertTrue(duplicatesMorning("아침 브리핑", null, "아침 소식"))
+        assertTrue(duplicatesMorning("My Morning News", null, "아침 소식"))
+        assertFalse(duplicatesMorning("아침 약", null, "아침 소식"))
+        assertFalse(duplicatesMorning("Morning briefing", LocalDate.parse("2027-01-02"), "아침 소식"))
+    }
+
+    @Test
+    fun turnedOffNeverRuns() {
+        assertNull(next(morning(false), "2026-12-30T00:00:00Z"))
+        val now = Instant.parse("2026-12-30T00:00:00Z")
+        val waiting = Plan(pending = listOf(Pending(morning(true), now, 0))).put(morning(false), now)
+        assertTrue(waiting.claim(now.plus(Duration.ofDays(3))).pending.isEmpty())
+    }
+
+    @Test
+    fun aNewTimeForAPastSingleRunMeansTheNextOne() {
+        val once = schedule("08:00", emptySet(), "2026-12-01").copy(enabled = false)
+        val moved = changed(once, Instant.parse("2026-12-30T00:00:00Z"), time = LocalTime.of(9, 0))
+        assertNull(moved.date)
+    }
+
+    @Test
+    fun aFileFromBeforeStillLoads() {
+        val plan = decodePlan(
+            Json.parseToJsonElement(
+                """{"planned":[{"id":"a","name":"n","what":"w","time":"08:00","days":["MONDAY"],"zone":"Asia/Seoul","builtIn":false,"next":1}],"pending":[]}""",
+            ).jsonObject,
+        )
+        assertTrue(plan.shown().single().enabled)
+        assertTrue(plan.results.isEmpty())
+    }
+
+    @Test
+    fun theLastResultSurvivesAReload() {
+        val now = Instant.parse("2026-12-30T00:00:00Z")
+        val plan = Plan().put(morning(false), now)
+            .recorded("w1@5", LastRun(now.minusSeconds(60), Outcome.Told))
+            .recorded("w1@9", LastRun(now, Outcome.Failed))
+        val loaded = decodePlan(Json.parseToJsonElement(encodePlan(plan).toString()).jsonObject)
+        assertEquals(plan, loaded)
+        assertEquals(LastRun(now, Outcome.Failed), loaded.results["w1"])
     }
 }

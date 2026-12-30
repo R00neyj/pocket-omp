@@ -69,7 +69,9 @@ class BriefService : Service() {
             // Without a network the run waits for the next alarm or start of the app, and that does not count as a try.
             if (!online()) continue
             schedules.started(run)
-            val done = briefing.run(run.schedule, lateness(run.due, Instant.now()))
+            val outcome = briefing.run(run.schedule, lateness(run.due, Instant.now()))
+            outcome?.let { schedules.record(run.schedule.id, it) }
+            val done = outcome != Outcome.Failed
             // One more try later, then it is dropped.
             if (done || run.tries >= 1) schedules.finished(run.copy(tries = run.tries + 1))
         }
