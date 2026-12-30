@@ -33,10 +33,10 @@ omp ── MCP ──> 앱 (도구 허용, 승인, 기록)
 
 ## 서비스 연결
 
-설정 > 서비스 연결. Notion, Gmail, Google Drive의 공식 MCP 서버를 앱이 대신 부른다(`connect/`). 새 서비스는 `SERVICES`에 한 줄 더한다. **폰에서 시험하지 않았다.**
+설정 > 서비스 연결. Notion, Gmail, Google Drive의 공식 MCP 서버를 앱이 대신 부른다(`connect/`). 새 서비스는 `SERVICES`에 한 줄 더한다. S24에서 Notion 로그인, 검색, 연결할지 묻고 화면을 여는 것까지 확인했다. **Google 로그인, Notion 고치기, 로그인 갱신은 폰에서 시험하지 않았다.**
 
 - 로그인은 브라우저에서 하고 `http://127.0.0.1:12798/callback`으로 돌아온다. Notion은 앱이 스스로 등록하고, Google은 사용자가 [개인용 설정](https://developers.google.com/workspace/guides/configure-mcp-servers)에서 웹 애플리케이션 클라이언트를 한 번 만든다.
-- 에이전트에게는 서비스마다 도구를 주지 않고 `service_tools`, `service_call`, `service_connect` 셋만 준다. 대화 중에 연결해도 바로 쓸 수 있고, 연결하지 않았을 때 드는 글이 적다.
+- 에이전트에게는 서비스마다 도구를 주지 않고 `service_tools`, `service_call`, `service_connect` 셋만 준다. 대화 중에 연결해도 바로 쓸 수 있고, 연결하지 않았을 때 드는 글이 적다. `service_tools`는 이름과 한 줄 설명만 주고, 긴 설명은 쓸 도구의 것만 준다. Notion은 도구가 40개쯤이라 전부 주면 약 12,000토큰, $0.10이 더 들었다(S24, Opus 5.6).
 - 필요한 서비스가 연결되지 않았으면 에이전트가 연결할지 묻고, 그러자고 하면 화면을 연다. 필요하지 않을 때는 먼저 꺼내지 않는다(`mcp/Instructions.kt`).
 - 서비스가 읽기 전용이라고 표시한 도구만 준다. Notion은 "내용 고치기"를 켜면 나머지도 준다. Google은 읽기 권한만 받는다.
 

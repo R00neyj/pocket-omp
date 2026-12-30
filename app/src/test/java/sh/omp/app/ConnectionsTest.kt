@@ -17,8 +17,10 @@ import org.junit.Test
 import sh.omp.app.connect.Client
 import sh.omp.app.connect.Connections
 import sh.omp.app.connect.McpClient
+import sh.omp.app.connect.RemoteTool
 import sh.omp.app.connect.SERVICES
 import sh.omp.app.connect.Service
+import sh.omp.app.connect.describe
 import sh.omp.app.connect.parseQuery
 import sh.omp.app.connect.text
 import sh.omp.app.mcp.McpServer
@@ -145,6 +147,14 @@ class ConnectionsTest {
         val stream = "event: message\ndata: {\"method\":\"notifications/progress\"}\n\ndata: {\"id\":1,\ndata: \"result\":{\"ok\":true}}\n\n"
         assertEquals("""{"ok":true}""", McpClient.readEvents(stream.reader().buffered())["result"].toString())
         assertThrows(java.io.IOException::class.java) { McpClient.readEvents("data: {\"method\":\"x\"}\n\n".reader().buffered()) }
+    }
+
+    @Test
+    fun longInstructionsComeOnlyForTheToolsAskedAbout() {
+        val tools = listOf(RemoteTool("a", "Finds pages. " + "x".repeat(5000), empty, true), RemoteTool("b", "Reads one", empty, true))
+        assertEquals("a: Finds pages\nb: Reads one", describe(tools, emptyList()))
+        assertTrue("xxxx" in describe(tools, listOf("a")) && "Reads one" !in describe(tools, listOf("a")))
+        assertTrue("There are: a, b" in assertThrows(IllegalArgumentException::class.java) { describe(tools, listOf("c")) }.message!!)
     }
 
     @Test
