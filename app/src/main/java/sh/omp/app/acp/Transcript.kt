@@ -94,23 +94,13 @@ class Transcript {
         if (at >= 0) agents[at] = next else agents += next
     }
 
-    /**
-     * What the app's extension says ACP does not: the results of its commands, and what guests of a shared
-     * conversation did. [busy] when the app's own turn runs, which shows the latter itself.
-     */
-    fun report(report: JsonObject, busy: Boolean) {
-        report.obj("share")?.let { share -> share.string("link")?.let { entries += Entry.Share(it, share.bool("readOnly") == true) } }
+    /** The results of the commands the app's extension added, which ACP does not carry. */
+    fun report(report: JsonObject) {
         report.obj("notice")?.let { notice ->
-            val text = notice.string("key")?.let { say("collab.$it", "reason" to notice.string("text").orEmpty()) } ?: notice.string("text")
+            val text = notice.string("key")?.let { say("command.$it") } ?: notice.string("text")
             if (text != null) entries += Entry.Notice(text)
         }
         report.string("aside")?.let { entries += Entry.Agent(it, null) }
-        val guest = report.obj("guest") ?: return
-        if (busy) return
-        for (asked in guest.objects("asked")) {
-            entries += Entry.User(say("collab.guest_said", "name" to asked.string("from").orEmpty(), "text" to asked.string("text").orEmpty()))
-        }
-        guest.string("reply")?.takeIf { it.isNotEmpty() }?.let { entries += Entry.Agent(it, null) }
     }
 
     /** What omp itself is busy with between steps: a string key with its arguments. */

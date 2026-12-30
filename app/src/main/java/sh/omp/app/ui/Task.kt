@@ -1,8 +1,6 @@
 package sh.omp.app.ui
 
 import android.animation.ValueAnimator
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -203,6 +201,8 @@ class TaskActions(
     val stop: () -> Unit,
     val option: (ConfigOption, String) -> Unit,
     val files: () -> Unit,
+    val openShare: (String) -> Unit = {},
+    val endShare: () -> Unit = {},
 )
 
 @Composable
@@ -212,7 +212,7 @@ fun TaskScreen(view: TaskView, actions: TaskActions) {
         Column(Modifier.systemBarsPadding().imePadding()) {
             if (view.assistant != null) AssistantTop(view.assistant, view.running, actions.back) else Top(view.transcript.title, actions)
             if (view.running && view.resume != null) Banner(t("screen_control.paused_here"), t("screen_control.resume"), view.resume)
-            Talk(view, Modifier.weight(1f))
+            Talk(view, actions, Modifier.weight(1f))
             if (view.running) Live(view)
             if (view.running) SubAgents(view.transcript.agents)
             Todos(view.transcript.plan)
@@ -233,7 +233,7 @@ private fun Top(title: String?, actions: TaskActions) = Row(Modifier.fillMaxWidt
 }
 
 @Composable
-private fun Talk(view: TaskView, modifier: Modifier) {
+private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
     val transcript = view.transcript
     val lines by remember(transcript) { derivedStateOf { lines(transcript.entries).asReversed() } }
     val list = remember(transcript) { LazyListState() }
@@ -277,7 +277,7 @@ private fun Talk(view: TaskView, modifier: Modifier) {
                     is Entry.Agent -> if (view.assistant != null) Bubble { SelectionContainer { Reply(entry.text, live = i == 0 && view.running, animate) } }
                     else SelectionContainer { Reply(entry.text, live = i == 0 && view.running, animate) }
                     is Entry.Notice -> Remark(entry)
-                    is Entry.Share -> ShareCard(entry)
+                    is Entry.Share -> ShareCard(entry, actions.openShare, actions.endShare)
                 is Entry.Compacted -> Text(
                     entry.before?.let { t("conversation.compacted_from", "before" to Format.tokens(it)) } ?: t("conversation.compacted"),
                     Modifier.fillMaxWidth(), style = Type.caption, color = colors.ink3, textAlign = TextAlign.Center,
@@ -297,7 +297,7 @@ private fun Talk(view: TaskView, modifier: Modifier) {
 }
 
 @Composable
-private fun ShareCard(share: Entry.Share) = Card(Modifier.fillMaxWidth()) {
+private fun ShareCard(share: Entry.Share, open: (String) -> Unit, end: () -> Unit) = Card(Modifier.fillMaxWidth()) {
     val context = LocalContext.current
     Text(t(if (share.readOnly) "collab.title_view" else "collab.title"), Modifier.semantics { heading() }, style = Type.bodyStrong, color = colors.ink)
     Text(t(if (share.readOnly) "collab.warning_view" else "collab.warning"), style = Type.caption, color = colors.ink2)
@@ -305,16 +305,13 @@ private fun ShareCard(share: Entry.Share) = Card(Modifier.fillMaxWidth()) {
     val subject = t("collab.send")
     Row(Modifier.padding(top = space4), Arrangement.spacedBy(space8)) {
         OmpButton(
-            t("field.copy"),
-            { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(subject, share.link)) },
-            Modifier.weight(1f), ButtonKind.Quiet,
-        )
-        OmpButton(
             subject,
             { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, share.link), subject)) },
-            Modifier.weight(1f),
+            Modifier.weight(1f), ButtonKind.Quiet,
         )
+        OmpButton(t("collab.open"), { open(share.link) }, Modifier.weight(1f))
     }
+    OmpButton(t("collab.end"), end, Modifier.fillMaxWidth(), ButtonKind.Quiet)
 }
 
 @Composable
@@ -722,7 +719,7 @@ private fun withAppCommands(listed: List<Command>): List<Command> {
     return listed.map { if (it.name in EXTENSION_COMMANDS) it.copy(description = t("command.${it.name}")) else it } + own
 }
 
-private val EXTENSION_COMMANDS = setOf("collab", "leave", "btw", "review", "green")
+private val EXTENSION_COMMANDS = setOf("btw", "review", "green")
 
 @Composable
 private fun Commands(commands: List<Command>, typed: String, onPick: (String) -> Unit) {

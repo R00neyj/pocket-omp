@@ -1,11 +1,13 @@
 package sh.omp.app.acp
 
 import sh.omp.app.i18n.say
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -17,6 +19,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -80,6 +85,18 @@ internal fun <T> mergeSessions(lists: List<Pair<T, List<SessionInfo>>>): List<Pa
     val all = lists.flatMap { (owner, sessions) -> sessions.map { owner to it } }
     return if (lists.count { it.second.isNotEmpty() } < 2) all else all.sortedByDescending { instant(it.second.updatedAt) }
 }
+
+/** What became of the words that began a new conversation: they did, the app acted on them, or they stay to be changed. */
+enum class Begun { Conversation, Done, Refused }
+
+/** The one conversation a terminal omp of its own holds while it is shared. */
+internal class Sharing(val task: AgentTask) {
+    var job: Job? = null
+    var omp: SharedOmp? = null
+    var ending = false
+}
+
+private const val SHARED_LOOK_MS = 2_000L
 
 /** How long a command waits for omp's list of them. */
 private const val COMMANDS_WAIT = 5_000L
@@ -207,7 +224,10 @@ class AgentController(
     val prompts: List<Prompt<*>> get() = current?.prompts.orEmpty()
     val running get() = current?.running == true
     /** Some conversation is working, not necessarily the one on screen. */
-    val busy get() = tasks.values.any { it.running }
+    val busy get() = tasks.values.any { it.running } || sharing != null
+    private var sharing by mutableStateOf<Sharing?>(null)
+    /** Whether [task] is being shared, so that the app does not write to it. */
+    fun isShared(task: AgentTask?) = task != null && sharing?.task === task
     val waiting: List<AgentTask> get() = tasks.values.filter { it.prompts.isNotEmpty() }.sortedBy { it.waitingSince }
     val working: List<AgentTask> get() = tasks.values.filter { it.running && it.prompts.isEmpty() && !it.companion }.sortedByDescending { it.startedAt }
     fun task(session: String) = tasks[session]
@@ -381,8 +401,7 @@ class AgentController(
                 val agent = report.obj("agent")
                 if (session != null && "rest" in report) Rests.plan(context, session, (report["rest"] as? JsonPrimitive)?.longOrNull)
                 else if (agent != null) about?.agent(agent)
-                // While the app's own turn runs, ACP shows what a guest says.
-                else if (task != null && ("share" in report || "notice" in report || "aside" in report || "guest" in report)) task.transcript.report(report, busy = task.turns > 0)
+                else if ("notice" in report || "aside" in report) about?.report(report)
                 else about?.run {
                     compaction = report.int("threshold")?.takeIf { it > 0 }?.let(::Compaction)
                     measured(report.int("used") ?: 0, report.int("window") ?: 0)
@@ -430,6 +449,11 @@ class AgentController(
 
     /** The process is gone, and its conversations with it. The one on screen stays readable. */
     private fun settle() {
+        sharing?.let { shared ->
+            sharing = null
+            shared.job?.cancel()
+            shared.omp?.let { scope.launch { it.stop() } }
+        }
         tasks.values.forEach { it.settle() }
         tasks.clear()
         if (engine.extras) Rests.clear(context)
@@ -482,12 +506,20 @@ class AgentController(
         request("session/close") { put("sessionId", id) }
     }
 
-    /** Starts a new conversation with [text]. False when it was a command of the app's, which needs none. */
-    fun begin(text: String, images: List<Attachment> = emptyList()): Boolean {
-        val typed = if (engine.extras) classify(text, fresh?.transcript?.commands.orEmpty().map { it.name }) else null
-        if (typed is Typed.App) {
-            perform(null, typed)
-            return false
+    /** Starts a new conversation with [text]. */
+    fun begin(text: String, images: List<Attachment> = emptyList()): Begun {
+        val listed = fresh?.transcript?.commands.orEmpty().map { it.name }
+        when (val typed = if (engine.extras) classify(text, listed) else null) {
+            is Typed.App -> {
+                perform(null, typed)
+                return Begun.Done
+            }
+            // Without omp's list yet, the conversation is made first and refuses them itself.
+            is Typed.Unsupported -> if (listed.isNotEmpty()) {
+                tell(null, say("command.unsupported", "name" to typed.name))
+                return Begun.Refused
+            }
+            else -> {}
         }
         act {
             // The conversation left behind must not show while the new one is made.
@@ -504,13 +536,13 @@ class AgentController(
             current = next
             send(next, text, images)
         }
-        return true
+        return Begun.Conversation
     }
 
     /** Starts a session in [folder] without leaving the one on screen. */
     suspend fun delegate(prompt: String, folder: File = environment.projects) = withContext(Dispatchers.Main) {
         // A request written by an agent must not run a command, such as one that shares the conversation.
-        send(create(folder), if (isCommand(prompt)) "Task: $prompt" else prompt)
+        send(create(folder), asTask(prompt))
     }
 
     /** A new name takes effect in the instructions the next time the chat is opened by omp, and in the title at once. */
@@ -635,7 +667,7 @@ class AgentController(
     }
 
     fun setOption(target: AgentTask?, option: ConfigOption, value: String) = act(target) {
-        if (target == null) return@act
+        if (target == null || isShared(target)) return@act
         val result = request("session/set_config_option") {
             put("sessionId", target.id)
             put("configId", option.id)
@@ -649,11 +681,13 @@ class AgentController(
     }
 
     private fun send(target: AgentTask, text: String, images: List<Attachment> = emptyList()) {
-        if (!engine.extras || !isCommand(text)) return deliver(target, text, images)
+        if (!engine.extras || !isCommand(text)) return if (isShared(target)) refuse(target, text, say("collab.elsewhere")) else deliver(target, text, images)
         act(target) {
             // A conversation just opened has not been told its commands yet.
             if (target.transcript.commands.isEmpty()) withTimeoutOrNull(COMMANDS_WAIT) { snapshotFlow { target.transcript.commands }.first { it.isNotEmpty() } }
-            when (val typed = classify(text, target.transcript.commands.map { it.name })) {
+            val typed = classify(text, target.transcript.commands.map { it.name })
+            if (isShared(target) && typed !is Typed.App) return@act refuse(target, text, say("collab.elsewhere"))
+            when (typed) {
                 Typed.Message -> deliver(target, text, images)
                 is Typed.App -> perform(target, typed)
                 is Typed.Unsupported -> refuse(target, text, say("command.unsupported", "name" to typed.name))
@@ -669,25 +703,102 @@ class AgentController(
         if (target.draft.isEmpty()) target.draft = text
     }
 
+    /** A note in the conversation, or where there is none yet, a passing one. */
+    private fun tell(target: AgentTask?, text: String) {
+        if (target == null) Toast.makeText(context, text, Toast.LENGTH_LONG).show() else target.transcript.entries += Entry.Notice(text)
+    }
+
     private fun perform(target: AgentTask?, typed: Typed.App) {
-        fun note(key: String) {
-            target?.transcript?.run { entries += Entry.Notice(say(key)) }
-        }
+        val args = typed.args.lowercase()
         when (typed.command) {
             AppCommand.Copy -> {
-                val reply = target?.transcript?.entries?.lastOrNull { it is Entry.Agent } as? Entry.Agent
-                if (reply == null) return note("command.nothing_to_copy")
+                val reply = target?.transcript?.entries?.lastOrNull { it is Entry.Agent } as? Entry.Agent ?: return tell(target, say("command.nothing_to_copy"))
                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("omp", reply.text))
-                note("command.copied")
+                tell(target, say("command.copied"))
             }
             AppCommand.Join -> {
-                if (typed.args.isEmpty()) return note("command.join_usage")
+                if (typed.args.isEmpty()) return tell(target, say("command.join_usage"))
                 // The relay's own web page is the guest; a bare code is for the default relay.
                 val link = typed.args.takeIf { it.startsWith("https://") } ?: "https://my.omp.sh/#${typed.args}"
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: ActivityNotFoundException) {
+                    tell(target, say("command.no_browser"))
+                }
             }
             AppCommand.Restart -> restart()
+            AppCommand.Leave -> if (sharing == null) tell(target, say("collab.off")) else endSharing()
+            AppCommand.Collab -> when (args) {
+                "stop" -> if (sharing == null) tell(target, say("collab.off")) else endSharing()
+                "status" -> tell(target, say(if (sharing == null) "collab.off" else "collab.on"))
+                "", "view" -> share(target, view = args == "view")
+                else -> tell(target, say("collab.usage"))
+            }
             else -> screens.tryEmit(typed.command)
+        }
+    }
+
+    /** Moves [target] out of the app's omp into one of its own, which shares it, until [endSharing]. */
+    private fun share(target: AgentTask?, view: Boolean) {
+        if (target == null || target.transcript.entries.none { it is Entry.Agent }) return tell(target, say("collab.empty"))
+        // It holds what notifications and the calendar said.
+        if (target.companion) return tell(target, say("collab.companion"))
+        if (sharing != null) return tell(target, say("collab.one"))
+        if (target.running) return tell(target, say("command.busy"))
+        val shared = Sharing(target)
+        sharing = shared
+        keepAlive()
+        tell(target, say("collab.starting"))
+        shared.job = scope.launch {
+            try {
+                if (!environment.binary("script").exists()) environment.install(listOf("util-linux"))
+                request("session/close") { put("sessionId", target.id) }
+                val approval = settings.approval.value
+                val command = ompShareCommand(
+                    environment.binary("omp").path, target.id, approval, environment.writePolicy(approval).path,
+                    environment.writeSharing(view).path, environment.writeExtension().path,
+                )
+                val omp = SharedOmp.start(environment, command, File(target.cwd), target.id, view, settings.variables.value)
+                shared.omp = omp
+                target.transcript.entries += Entry.Share(omp.link, view)
+                while (omp.alive) delay(SHARED_LOOK_MS)
+                endSharing()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                endSharing(say("collab.failed", "reason" to e.message.orEmpty()))
+            }
+        }
+    }
+
+    /** Stops the sharing omp and takes its conversation back, with what was said meanwhile. */
+    fun endSharing(why: String = say("collab.stopped")) {
+        val shared = sharing?.takeUnless { it.ending } ?: return
+        shared.ending = true
+        // Not a child of the sharing job, which this cancels and which may be the caller.
+        act(shared.task) {
+            shared.job?.cancelAndJoin()
+            shared.omp?.stop()
+            val task = shared.task
+            if (sharing !== shared) return@act
+            try {
+                val title = task.transcript.title
+                task.transcript.clear()
+                task.transcript.title = title
+                task.transcript.live = false
+                val result = request("session/load") {
+                    put("sessionId", task.id)
+                    session(task.cwd)
+                }
+                task.transcript.options = Transcript.parseOptions(result)
+                task.transcript.live = true
+                task.transcript.finishTurn()
+                tell(task, why)
+            } finally {
+                sharing = null
+                keepAlive()
+                if (stale && !busy) reload()
+            }
         }
     }
 

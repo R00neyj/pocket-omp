@@ -119,6 +119,12 @@ class Environment(context: Context) {
         writeText(policy(approval))
     }
 
+    /** For the one omp that shares a conversation. It never asks to be set up: nobody sees its terminal. */
+    fun writeSharing(view: Boolean): File = File(files, "collab.yml").apply {
+        parentFile!!.mkdirs()
+        writeText("collab:\n  autoStart: ${if (view) "view" else "control"}\nsetupVersion: 999\n")
+    }
+
     suspend fun search(query: String): List<DebPackage> = lock.withLock { loadIndex(refresh = false) }.search(query)
 
     /** The omp version its repository offers now; only that small list is fetched. */
@@ -294,6 +300,8 @@ class Environment(context: Context) {
             "rm *", "rmdir *", "shred *", "find * -delete*", "git push* --force*", "git push* -f*", "git push* --delete*", "git reset --hard*", "git clean*",
             "git checkout -- *", "git restore *", "git branch -D*", "git stash drop*", "git stash clear*", "npm publish*", "npx * deploy*", "npm run deploy*",
             "gh pr merge*", "gh repo delete*", "gh release create*", "gh release delete*", "gh api*DELETE*",
+            // Gives the link that drives a shared conversation, approvals included.
+            "*omp collab*",
         )
 
         /**

@@ -10,6 +10,8 @@ enum class AppCommand(vararg val names: String) {
     Copy("copy"),
     Join("join"),
     Restart("restart"),
+    Collab("collab"),
+    Leave("leave"),
 }
 
 /** What words typed to omp are. */
@@ -30,9 +32,15 @@ private val COMMAND = Regex("""/(\p{L}[\p{L}\p{N}_.-]*)(:\S*)?(?:\s+|$)""")
 private val ALIASES = mapOf("models" to "model", "refresh" to "reload", "plugin" to "plugins", "cd" to "move", "worktree" to "wt")
 
 /** Added by the app's extension (assets/omp/mobile.ts). Unlike omp's own, these do not take a colon before the arguments. */
-private val EXTENSION = setOf("collab", "leave", "btw", "review", "green")
+private val EXTENSION = setOf("btw", "review", "green")
 
 internal fun isCommand(text: String) = COMMAND.matchAt(text, 0) != null
+
+/** Words an agent wrote, made sure not to run as a command. omp trims more than spaces before it looks for one. */
+internal fun asTask(prompt: String): String {
+    val first = prompt.firstOrNull { !it.isWhitespace() && !Character.isSpaceChar(it) && !it.isISOControl() && it.category != CharCategory.FORMAT }
+    return if (first == '/') "Task: $prompt" else prompt
+}
 
 /** [advertised] are the names omp lists for this conversation. */
 internal fun classify(text: String, advertised: Collection<String>): Typed {

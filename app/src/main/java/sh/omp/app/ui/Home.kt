@@ -50,6 +50,7 @@ import sh.omp.app.acp.Moment
 import sh.omp.app.acp.AgentStatus
 import sh.omp.app.acp.AgentTask
 import sh.omp.app.acp.AppCommand
+import sh.omp.app.acp.Begun
 import sh.omp.app.acp.Entry
 import sh.omp.app.acp.FormPrompt
 import sh.omp.app.acp.PermissionPrompt
@@ -60,7 +61,7 @@ import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
 import sh.omp.app.screen.ScreenService
 
-private enum class Page { Hub, Task, Files, Settings }
+private enum class Page { Hub, Task, Files, Shared, Settings }
 
 @Composable
 fun Home(app: App) {
@@ -75,13 +76,14 @@ fun Home(app: App) {
     var settingsFirst by rememberSaveable { mutableStateOf(Sub.List) }
     // What the agent offered to connect, searched for as the page opens.
     var serviceSearch by rememberSaveable { mutableStateOf<String?>(null) }
+    var sharedLink by rememberSaveable { mutableStateOf("") }
     fun openSettings(first: Sub) {
         settingsFirst = first
         page = Page.Settings
     }
     // Survives rotation but not a new process: the launch animation belongs to a cold start.
     var launching by remember { mutableStateOf(!launched) }
-    BackHandler(page != Page.Hub) { page = if (page == Page.Files) Page.Task else Page.Hub }
+    BackHandler(page != Page.Hub) { page = if (page == Page.Files || page == Page.Shared) Page.Task else Page.Hub }
 
     // How the assistant's composer begins, when it was asked for from outside the app.
     var starting by remember { mutableStateOf<String?>(null) }
@@ -166,7 +168,7 @@ fun Home(app: App) {
                             val began = agent.begin(text, images)
                             // Beside an open page the hub stays, and with it the keyboard.
                             focus.clearFocus()
-                            if (began) openOn(agent)
+                            if (began == Begun.Conversation) openOn(agent) else if (began == Begun.Refused) draft = text
                         },
                         onStop = {}, catalog = agent.models, onOption = { option, value -> agent.setOption(agent.fresh, option, value) }, projects = projects,
                         engines = if (agyVersion != null) EngineChoice(agent.engine.id, app.settings::setEngine) else null,
@@ -196,7 +198,10 @@ fun Home(app: App) {
                 else key(task) {
                     TaskScreen(
                         TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }, agent.models, assistant, agent.engine.extras),
-                        TaskActions({ page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, { option, value -> agent.setOption(task, option, value) }) { page = Page.Files },
+                        TaskActions(
+                            { page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, { option, value -> agent.setOption(task, option, value) }, { page = Page.Files },
+                            openShare = { sharedLink = it; page = Page.Shared }, endShare = { agent.endSharing() },
+                        ),
                     )
                 }
             }
@@ -207,6 +212,7 @@ fun Home(app: App) {
                     page = Page.Task
                 }
             }
+            Page.Shared -> SharedPage(sharedLink) { page = Page.Task }
             Page.Settings -> key(settingsFirst) { SettingsScreen(app, settingsFirst, serviceSearch, { serviceSearch = null }) { serviceSearch = null; page = if (settingsFirst.fromChat) Page.Task else Page.Hub } }
         }
     }
