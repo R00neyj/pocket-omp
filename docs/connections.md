@@ -33,7 +33,7 @@ omp ── MCP ──> 앱 (도구 허용, 승인, 기록)
 
 ## 서비스 연결
 
-설정 > 서비스 연결. Notion, Gmail, Google Drive의 공식 MCP 서버를 앱이 대신 부른다(`connect/`). 따로 준비가 필요한 서비스만 `SERVICES`에 둔다. 나머지는 사용자가 [직접 추가](#서비스-추가)한다. S24에서 Notion 로그인과 검색, Google 로그인, Drive 읽기와 문서 만들기, Docs 본문 고치기, Gmail 초안, 서비스 검색과 로그인 없는 서비스(Context7) 추가, 연결할지 묻고 화면을 여는 것까지 확인했다. **Gmail 읽기, 로그인이 필요한 서비스 추가, Notion 고치기, 로그인 갱신은 폰에서 시험하지 않았다.**
+설정 > 서비스 연결. Notion, Gmail, Google Drive의 공식 MCP 서버를 앱이 대신 부른다(`connect/`). 따로 준비가 필요한 서비스만 `SERVICES`에 둔다. 나머지는 사용자가 [직접 추가](#서비스-추가)한다. S24에서 Notion 로그인과 검색, Google 로그인, Drive 읽기와 문서 만들기, Docs 본문 고치기, Gmail 초안, 서비스 검색과 추가(로그인 없는 Context7, 로그인하는 Cloudflare), 연결할지 묻고 화면을 여는 것까지 확인했다. **Gmail 읽기, Notion 고치기, 로그인 갱신은 폰에서 시험하지 않았다.**
 
 - 로그인은 브라우저에서 하고 `http://127.0.0.1:12798/callback`으로 돌아온다. Notion은 앱이 스스로 등록하고, Google은 사용자가 [개인용 설정](https://developers.google.com/workspace/guides/configure-mcp-servers)에서 웹 애플리케이션 클라이언트를 한 번 만든다.
 - 에이전트에게는 서비스마다 도구를 주지 않고 `service_tools`, `service_call`, `service_connect` 셋만 준다. 대화 중에 연결해도 바로 쓸 수 있고, 연결하지 않았을 때 드는 글이 적다. `service_tools`는 이름과 한 줄 설명만 주고, 긴 설명은 쓸 도구의 것만 준다. Notion은 도구가 40개쯤이라 전부 주면 약 12,000토큰, $0.10이 더 들었다(S24, Opus 5.6).
