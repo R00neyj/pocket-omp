@@ -346,7 +346,7 @@
     "screen_control.background.row_off": "Experimental · Off",
     "screen_control.background.about_title": "Experimental",
     "screen_control.background.about": "omp works in other apps on a screen you do not see, so you can keep using the phone. What it sees is sent to your connected AI.",
-    "screen_control.background.needs": "It needs Shizuku and the Agent-VScreen app. In Agent-VScreen, the Steady (稳妥) permission level is recommended.",
+    "screen_control.background.needs": "It needs Shizuku and the Agent-VScreen app. In Agent-VScreen, the Steady permission level is recommended.",
     "screen_control.background.get_shizuku": "Get Shizuku",
     "screen_control.background.get_app": "Get Agent-VScreen",
     "screen_control.background.state": "State",

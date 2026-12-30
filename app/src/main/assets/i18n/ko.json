@@ -346,7 +346,7 @@
     "screen_control.background.row_off": "실험 기능 · 꺼짐",
     "screen_control.background.about_title": "실험 기능",
     "screen_control.background.about": "omp가 보이지 않는 화면에서 다른 앱을 조작해요. 그동안 폰을 계속 쓸 수 있어요. 본 화면은 연결한 AI로 전송돼요.",
-    "screen_control.background.needs": "Shizuku와 Agent-VScreen 앱이 필요해요. Agent-VScreen의 권한 단계는 Steady(稳妥)를 권해요.",
+    "screen_control.background.needs": "Shizuku와 Agent-VScreen 앱이 필요해요. Agent-VScreen의 권한 단계는 Steady를 권해요.",
     "screen_control.background.get_shizuku": "Shizuku 받기",
     "screen_control.background.get_app": "Agent-VScreen 받기",
     "screen_control.background.state": "상태",

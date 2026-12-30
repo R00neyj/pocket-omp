@@ -140,7 +140,7 @@ internal val HANDS_OFF = setOf("USER_STOPPED", "USER_TAKEOVER", "CONTROL_CHANGED
 /** What the agent is told for a code of Agent-VScreen. */
 internal fun backMessage(code: String): String = when (code) {
     "APP_IN_USE" -> "The user is using that app on their screen right now. Do not take it; ask them first, then stop."
-    "APP_WITH_USER" -> "That app is with the user now. Do not take it; wait until they give it back or ask them."
+    "APP_WITH_USER" -> "That app is with the user now. Do not take it. If they are done, ask them to press \"Hand back to agent\" in Agent-VScreen's small window, then stop."
     "APP_BLOCKED" -> "The user blocked this app in Agent-VScreen. Do not try another way into it."
     "APP_READ_ONLY" -> "The user set this app to read-only in Agent-VScreen; it can be read and scrolled, not tapped or typed into."
     "USER_STOPPED" -> "The user pressed stop in Agent-VScreen. Stop now and tell them; do not retry. Only they can lift it, in Agent-VScreen."
