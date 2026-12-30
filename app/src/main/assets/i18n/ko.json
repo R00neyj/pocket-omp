@@ -809,7 +809,7 @@
     "approval.skill.text": "새 내용",
     "approval.skill.before": "이전 내용",
     "approval.skill.lost": "삭제할 내용",
-    "approval.skill.note": "저장하면 다음 대화에서도 따라요. 요청한 적이 없으면 저장하지 마세요",
+    "approval.skill.note": "저장하면 다음 대화에서도 이대로 일해요. 요청한 적이 없으면 저장하지 마세요",
     "approval.skill.save": "저장",
     "approval.skill.refuse": "저장 안 함",
     "approval.skill.remove_change": "바꾼 내용 삭제",
@@ -825,6 +825,9 @@
     "skill.watching.description": "배송, 예약, 일정 변화 알리기",
     "skill.skill-maker.name": "스킬 만들기",
     "skill.skill-maker.description": "반복하는 작업 방식을 스킬로 저장하기",
+    "tool.todo_add": "할 일 추가",
+    "tool.todo_done": "할 일 완료",
+    "tool.todo_list": "할 일 보기",
     "tool.skill_save": "스킬 저장 요청",
     "tool.skill_list": "스킬 보기",
     "tool.skill_remove": "스킬 삭제 요청"

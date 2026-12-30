@@ -1011,6 +1011,6 @@ private val OMP_TOOLS = listOf("todo", "task", "wait").associateWith { "tool.$it
 private val PHONE_TOOLS = listOf(
     "screen_read", "screen_shot", "screen_tap", "screen_swipe", "screen_type", "screen_key", "screen_handover", "app_list", "app_open", "url_open", "package_install", "package_search",
     "time_now", "calendar_read", "calendar_add", "schedule_create", "schedule_update", "watch_create", "schedule_list", "schedule_remove", "news_read", "news_done", "notifications_read", "task_create", "remember", "forget",
-    "skill_save", "skill_list", "skill_remove",
+    "skill_save", "skill_list", "skill_remove", "todo_add", "todo_done", "todo_list",
     "service_tools", "service_call", "service_connect",
 ).associateWith { "tool.$it" }

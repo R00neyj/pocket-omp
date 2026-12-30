@@ -825,6 +825,9 @@
     "skill.watching.description": "Tells you about deliveries, bookings and changed plans",
     "skill.skill-maker.name": "Skill maker",
     "skill.skill-maker.description": "Saves a repeated way of working as a skill",
+    "tool.todo_add": "Add a to-do",
+    "tool.todo_done": "Finish a to-do",
+    "tool.todo_list": "Look at the to-dos",
     "tool.skill_save": "Ask to save a skill",
     "tool.skill_list": "Read skills",
     "tool.skill_remove": "Ask to delete a skill"
