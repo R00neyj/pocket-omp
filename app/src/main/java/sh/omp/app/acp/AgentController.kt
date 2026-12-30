@@ -1,13 +1,18 @@
 package sh.omp.app.acp
 
 import sh.omp.app.i18n.say
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -15,10 +20,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -73,6 +80,9 @@ internal fun <T> mergeSessions(lists: List<Pair<T, List<SessionInfo>>>): List<Pa
     val all = lists.flatMap { (owner, sessions) -> sessions.map { owner to it } }
     return if (lists.count { it.second.isNotEmpty() } < 2) all else all.sortedByDescending { instant(it.second.updatedAt) }
 }
+
+/** How long a command waits for omp's list of them. */
+private const val COMMANDS_WAIT = 5_000L
 
 /** ACP's error for "sign in first". */
 private const val AUTH_REQUIRED = -32000
@@ -214,6 +224,8 @@ class AgentController(
         private set
 
     val moments = MutableSharedFlow<Moment>(extraBufferCapacity = 8)
+    /** Typed commands that change which screen is shown. */
+    val screens = MutableSharedFlow<AppCommand>(extraBufferCapacity = 4)
 
     var visible = false
         set(value) {
@@ -364,10 +376,14 @@ class AgentController(
             scope.launch {
                 if ("models" in report) models = report.objects("models").mapNotNull(ModelInfo::parse).associateBy { it.id }
                 val session = report.string("session")
-                val about = session?.let(tasks::get)?.transcript
+                val task = session?.let(tasks::get)
+                val about = task?.transcript
                 val agent = report.obj("agent")
                 if (session != null && "rest" in report) Rests.plan(context, session, (report["rest"] as? JsonPrimitive)?.longOrNull)
-                else if (agent != null) about?.agent(agent) else about?.run {
+                else if (agent != null) about?.agent(agent)
+                // While the app's own turn runs, ACP shows what a guest says.
+                else if (task != null && ("share" in report || "notice" in report || "aside" in report || "guest" in report)) task.transcript.report(report, busy = task.turns > 0)
+                else about?.run {
                     compaction = report.int("threshold")?.takeIf { it > 0 }?.let(::Compaction)
                     measured(report.int("used") ?: 0, report.int("window") ?: 0)
                     compactions = report.int("compactions") ?: 0
@@ -466,26 +482,35 @@ class AgentController(
         request("session/close") { put("sessionId", id) }
     }
 
-    /** Starts a new conversation with [text]. */
-    fun begin(text: String, images: List<Attachment> = emptyList()) = act {
-        // The conversation left behind must not show while the new one is made.
-        current = null
-        empty.clear()
-        val next = try {
-            ready()
-        } catch (e: Exception) {
-            empty.entries += Entry.User(text, images.size)
-            throw e
+    /** Starts a new conversation with [text]. False when it was a command of the app's, which needs none. */
+    fun begin(text: String, images: List<Attachment> = emptyList()): Boolean {
+        val typed = if (engine.extras) classify(text, fresh?.transcript?.commands.orEmpty().map { it.name }) else null
+        if (typed is Typed.App) {
+            perform(null, typed)
+            return false
         }
-        fresh = null
-        settings.setFreshSession(engine.id, null)
-        current = next
-        send(next, text, images)
+        act {
+            // The conversation left behind must not show while the new one is made.
+            current = null
+            empty.clear()
+            val next = try {
+                ready()
+            } catch (e: Exception) {
+                empty.entries += Entry.User(text, images.size)
+                throw e
+            }
+            fresh = null
+            settings.setFreshSession(engine.id, null)
+            current = next
+            send(next, text, images)
+        }
+        return true
     }
 
     /** Starts a session in [folder] without leaving the one on screen. */
     suspend fun delegate(prompt: String, folder: File = environment.projects) = withContext(Dispatchers.Main) {
-        send(create(folder), prompt)
+        // A request written by an agent must not run a command, such as one that shares the conversation.
+        send(create(folder), if (isCommand(prompt)) "Task: $prompt" else prompt)
     }
 
     /** A new name takes effect in the instructions the next time the chat is opened by omp, and in the title at once. */
@@ -624,13 +649,57 @@ class AgentController(
     }
 
     private fun send(target: AgentTask, text: String, images: List<Attachment> = emptyList()) {
+        if (!engine.extras || !isCommand(text)) return deliver(target, text, images)
+        act(target) {
+            // A conversation just opened has not been told its commands yet.
+            if (target.transcript.commands.isEmpty()) withTimeoutOrNull(COMMANDS_WAIT) { snapshotFlow { target.transcript.commands }.first { it.isNotEmpty() } }
+            when (val typed = classify(text, target.transcript.commands.map { it.name })) {
+                Typed.Message -> deliver(target, text, images)
+                is Typed.App -> perform(target, typed)
+                is Typed.Unsupported -> refuse(target, text, say("command.unsupported", "name" to typed.name))
+                // omp takes no command into a turn under way: it would reach the model, or end the turn.
+                is Typed.Command -> if (target.running) refuse(target, text, say("command.busy")) else deliver(target, typed.text, images, command = true)
+            }
+        }
+    }
+
+    /** Nothing is sent, and the words stay to be changed. */
+    private fun refuse(target: AgentTask, text: String, why: String) {
+        target.transcript.entries += Entry.Notice(why)
+        if (target.draft.isEmpty()) target.draft = text
+    }
+
+    private fun perform(target: AgentTask?, typed: Typed.App) {
+        fun note(key: String) {
+            target?.transcript?.run { entries += Entry.Notice(say(key)) }
+        }
+        when (typed.command) {
+            AppCommand.Copy -> {
+                val reply = target?.transcript?.entries?.lastOrNull { it is Entry.Agent } as? Entry.Agent
+                if (reply == null) return note("command.nothing_to_copy")
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("omp", reply.text))
+                note("command.copied")
+            }
+            AppCommand.Join -> {
+                if (typed.args.isEmpty()) return note("command.join_usage")
+                // The relay's own web page is the guest; a bare code is for the default relay.
+                val link = typed.args.takeIf { it.startsWith("https://") } ?: "https://my.omp.sh/#${typed.args}"
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            AppCommand.Restart -> restart()
+            else -> screens.tryEmit(typed.command)
+        }
+    }
+
+    private fun deliver(target: AgentTask, text: String, images: List<Attachment>, command: Boolean = false) {
         val steer = target.running
-        if (target.transcript.title == null) Format.title(text)?.let {
+        if (!command && target.transcript.title == null) Format.title(text)?.let {
             target.transcript.title = it
             settings.setTitle(target.id, it)
         }
         target.transcript.entries += Entry.User(text, images.size, System.currentTimeMillis())
-        val message = withContextOf(target, text)
+        // Added text would become the command's arguments.
+        val message = if (command) text else withContextOf(target, text)
         act(target) {
             val steering = steer && connection?.canSteer == true
             if (steering) {

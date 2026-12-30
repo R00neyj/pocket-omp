@@ -18,6 +18,8 @@ sealed interface Entry {
     data class Agent(val text: String, val messageId: String?) : Entry
     data class Thought(val text: String, val messageId: String?) : Entry
     data class Notice(val text: String, val error: Boolean = false) : Entry
+    /** The link to this conversation that `/collab` made. Whoever has it sees the conversation; unless [readOnly], drives it too. */
+    data class Share(val link: String, val readOnly: Boolean) : Entry
     data class Compacted(val before: Int?) : Entry
     data class Tool(
         val id: String,
@@ -90,6 +92,25 @@ class Transcript {
             (old?.steps.orEmpty() + listOfNotNull(step)).takeLast(STEPS_KEPT),
         )
         if (at >= 0) agents[at] = next else agents += next
+    }
+
+    /**
+     * What the app's extension says ACP does not: the results of its commands, and what guests of a shared
+     * conversation did. [busy] when the app's own turn runs, which shows the latter itself.
+     */
+    fun report(report: JsonObject, busy: Boolean) {
+        report.obj("share")?.let { share -> share.string("link")?.let { entries += Entry.Share(it, share.bool("readOnly") == true) } }
+        report.obj("notice")?.let { notice ->
+            val text = notice.string("key")?.let { say("collab.$it", "reason" to notice.string("text").orEmpty()) } ?: notice.string("text")
+            if (text != null) entries += Entry.Notice(text)
+        }
+        report.string("aside")?.let { entries += Entry.Agent(it, null) }
+        val guest = report.obj("guest") ?: return
+        if (busy) return
+        for (asked in guest.objects("asked")) {
+            entries += Entry.User(say("collab.guest_said", "name" to asked.string("from").orEmpty(), "text" to asked.string("text").orEmpty()))
+        }
+        guest.string("reply")?.takeIf { it.isNotEmpty() }?.let { entries += Entry.Agent(it, null) }
     }
 
     /** What omp itself is busy with between steps: a string key with its arguments. */

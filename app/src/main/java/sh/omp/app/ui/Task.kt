@@ -1,7 +1,10 @@
 package sh.omp.app.ui
 
 import android.animation.ValueAnimator
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -122,6 +125,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import sh.omp.app.acp.AppCommand
 import sh.omp.app.acp.Attachment
 import sh.omp.app.acp.Choice
 import sh.omp.app.acp.Command
@@ -189,6 +193,8 @@ class TaskView(
     val catalog: Map<String, ModelInfo> = emptyMap(),
     /** Set for the one lasting chat, which looks like a chat. */
     val assistant: Assistant? = null,
+    /** omp's conversations, where the app answers some commands itself. */
+    val appCommands: Boolean = false,
 )
 
 class TaskActions(
@@ -211,7 +217,7 @@ fun TaskScreen(view: TaskView, actions: TaskActions) {
             if (view.running) Live(view)
             if (view.running) SubAgents(view.transcript.agents)
             Todos(view.transcript.plan)
-            if (view.draft != null) Composer(view.transcript, view.running, view.draft, view.assistant?.let { t("omp.input", "name" to it.name) } ?: t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, catalog = view.catalog, start = view.assistant?.start, onStarted = { view.assistant?.started?.invoke() })
+            if (view.draft != null) Composer(view.transcript, view.running, view.draft, view.assistant?.let { t("omp.input", "name" to it.name) } ?: t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, catalog = view.catalog, start = view.assistant?.start, onStarted = { view.assistant?.started?.invoke() }, appCommands = view.appCommands)
         }
         Approval(view.prompts) { typing.requestFocus() }
     }
@@ -272,6 +278,7 @@ private fun Talk(view: TaskView, modifier: Modifier) {
                     is Entry.Agent -> if (view.assistant != null) Bubble { SelectionContainer { Reply(entry.text, live = i == 0 && view.running, animate) } }
                     else SelectionContainer { Reply(entry.text, live = i == 0 && view.running, animate) }
                     is Entry.Notice -> Remark(entry)
+                    is Entry.Share -> ShareCard(entry)
                 is Entry.Compacted -> Text(
                     entry.before?.let { t("conversation.compacted_from", "before" to Format.tokens(it)) } ?: t("conversation.compacted"),
                     Modifier.fillMaxWidth(), style = Type.caption, color = colors.ink3, textAlign = TextAlign.Center,
@@ -287,6 +294,27 @@ private fun Talk(view: TaskView, modifier: Modifier) {
         if (!following) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = space8).background(colors.raised, CircleShape)) {
             OmpIconButton(Icons.Outlined.ArrowDownward, t("conversation.scroll_down"), { following = true })
         }
+    }
+}
+
+@Composable
+private fun ShareCard(share: Entry.Share) = Card(Modifier.fillMaxWidth()) {
+    val context = LocalContext.current
+    Text(t(if (share.readOnly) "collab.title_view" else "collab.title"), Modifier.semantics { heading() }, style = Type.bodyStrong, color = colors.ink)
+    Text(t(if (share.readOnly) "collab.warning_view" else "collab.warning"), style = Type.caption, color = colors.ink2)
+    SelectionContainer { Text(share.link, style = Type.code, color = colors.ink2) }
+    val subject = t("collab.send")
+    Row(Modifier.padding(top = space4), Arrangement.spacedBy(space8)) {
+        OmpButton(
+            t("field.copy"),
+            { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(subject, share.link)) },
+            Modifier.weight(1f), ButtonKind.Quiet,
+        )
+        OmpButton(
+            subject,
+            { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, share.link), subject)) },
+            Modifier.weight(1f),
+        )
     }
 }
 
@@ -512,7 +540,7 @@ internal fun Composer(
     onStop: () -> Unit, onOption: (ConfigOption, String) -> Unit, typing: FocusRequester = remember { FocusRequester() }, projects: Projects? = null,
     catalog: Map<String, ModelInfo> = emptyMap(), engines: EngineChoice? = null,
     /** [Quick.TYPE] opens the keyboard, [Quick.SPEAK] listens. */
-    start: String? = null, onStarted: () -> Unit = {},
+    start: String? = null, onStarted: () -> Unit = {}, appCommands: Boolean = false,
 ) {
     val context = LocalContext.current
     val listen = rememberSpeech { heard -> onDraft(listOf(draft.trimEnd(), heard).filter(String::isNotEmpty).joinToString(" ")) }
@@ -532,7 +560,7 @@ internal fun Composer(
         if (uri != null) scope.launch { images = images + readImage(context, uri) }
     }
     fun pickImage() = photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-    if (draft.startsWith("/") && ' ' !in draft && '\n' !in draft) Commands(transcript.commands, draft.drop(1)) { onDraft("/$it ") }
+    if (draft.startsWith("/") && ' ' !in draft && '\n' !in draft) Commands(if (appCommands) withAppCommands(transcript.commands) else transcript.commands, draft.drop(1)) { onDraft("/$it ") }
     Column(Modifier.padding(start = space12, end = space12, top = space4, bottom = space12)) {
         // A session that has not begun holds only omp's own instructions.
         Gauge(transcript.usage.takeIf { projects == null }, transcript.compaction, transcript.compactions) { explaining = true }
@@ -686,6 +714,16 @@ private fun UsageSheet(usage: Usage, compaction: Compaction?, compactions: Int, 
         if (onCompact != null) OmpButton(t("conversation.compact_now"), { onCompact(); onDismiss() }, kind = ButtonKind.Quiet)
     }
 }
+
+/** omp's list with the app's own commands, and in the app's words those its extension added. */
+@Composable
+private fun withAppCommands(listed: List<Command>): List<Command> {
+    val names = listed.mapTo(HashSet()) { it.name }
+    val own = AppCommand.entries.map { it.names.first() }.filterNot(names::contains).map { Command(it, t("command.$it"), null) }
+    return listed.map { if (it.name in EXTENSION_COMMANDS) it.copy(description = t("command.${it.name}")) else it } + own
+}
+
+private val EXTENSION_COMMANDS = setOf("collab", "leave", "btw", "review", "green")
 
 @Composable
 private fun Commands(commands: List<Command>, typed: String, onPick: (String) -> Unit) {

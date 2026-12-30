@@ -49,6 +49,7 @@ import sh.omp.app.acp.AgentController
 import sh.omp.app.acp.Moment
 import sh.omp.app.acp.AgentStatus
 import sh.omp.app.acp.AgentTask
+import sh.omp.app.acp.AppCommand
 import sh.omp.app.acp.Entry
 import sh.omp.app.acp.FormPrompt
 import sh.omp.app.acp.PermissionPrompt
@@ -124,6 +125,18 @@ fun Home(app: App) {
         shownEngine = agent.engine.id
         page = Page.Task
     }
+    LaunchedEffect(omp) {
+        omp.screens.collect {
+            when (it) {
+                // The hub holds both the composer for a new session and the old ones.
+                AppCommand.New, AppCommand.Resume -> page = Page.Hub
+                AppCommand.Settings -> openSettings(Sub.List)
+                AppCommand.Accounts -> openSettings(Sub.Ai)
+                AppCommand.Models -> openSettings(Sub.Models)
+                else -> {}
+            }
+        }
+    }
     val focus = LocalFocusManager.current
     // Kept here, so that it survives a turn between one column and two.
     var draft by rememberSaveable { mutableStateOf("") }
@@ -148,11 +161,12 @@ fun Home(app: App) {
                     if (!agent.engine.extras) EngineProblem(agent) { openSettings(Sub.Ai) }
                     Composer(
                         transcript, running = false, draft, if (agent.engine.extras) projects.hint() else "${agent.engine.id} · ${projects.hint()}", { draft = it },
+                        appCommands = agent.engine.extras,
                         onSend = { text, images ->
-                            agent.begin(text, images)
+                            val began = agent.begin(text, images)
                             // Beside an open page the hub stays, and with it the keyboard.
                             focus.clearFocus()
-                            openOn(agent)
+                            if (began) openOn(agent)
                         },
                         onStop = {}, catalog = agent.models, onOption = { option, value -> agent.setOption(agent.fresh, option, value) }, projects = projects,
                         engines = if (agyVersion != null) EngineChoice(agent.engine.id, app.settings::setEngine) else null,
@@ -181,7 +195,7 @@ fun Home(app: App) {
                 if (assistant != null && !introduced && remember { introNeeded(app) }) AssistantIntro(app, assistant.name, app.settings::introduceCompanion)
                 else key(task) {
                     TaskScreen(
-                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }, agent.models, assistant),
+                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }, agent.models, assistant, agent.engine.extras),
                         TaskActions({ page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, { option, value -> agent.setOption(task, option, value) }) { page = Page.Files },
                     )
                 }
