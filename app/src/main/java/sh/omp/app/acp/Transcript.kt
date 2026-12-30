@@ -19,8 +19,11 @@ data class Fingerprint(val bytes: Long, val sha256: String) {
     }
 }
 
-/** [old] and [new] may be cut down to what is shown; [whole] then is all of the new text. */
-data class Diff(val path: String, val old: String?, val new: String, val whole: Fingerprint? = null)
+/**
+ * [old] and [new] may be cut down to what is shown; [whole] then is all of the new text, and [counts] the lines
+ * added and removed before the cut.
+ */
+data class Diff(val path: String, val old: String?, val new: String, val whole: Fingerprint? = null, val counts: Pair<Int, Int>? = null)
 
 /** changedLines, which draws and counts a diff, looks at no more changed lines than this. */
 private const val LINES_SHOWN = 200
@@ -36,6 +39,7 @@ internal fun compactDiff(path: String, old: String?, new: String): Diff {
     while (tail < shorter - head && before[before.size - 1 - tail] == after[after.size - 1 - tail]) tail++
     var removed = before.subList(head, before.size - tail)
     var added = after.subList(head, after.size - tail)
+    val counts = added.size to removed.size
     if (removed.size >= LINES_SHOWN) {
         removed = removed.subList(0, LINES_SHOWN)
         added = emptyList()
@@ -52,7 +56,7 @@ internal fun compactDiff(path: String, old: String?, new: String): Diff {
         added = if (head > 0) context + added else added + context
     }
     val shown = added.joinToString("\n")
-    return Diff(path, old?.let { removed.joinToString("\n") }, shown, if (shown == new) null else Fingerprint.of(new))
+    return Diff(path, old?.let { removed.joinToString("\n") }, shown, if (shown == new) null else Fingerprint.of(new), counts)
 }
 
 sealed interface Entry {

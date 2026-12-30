@@ -10,6 +10,7 @@ import sh.omp.app.acp.Fingerprint
 import sh.omp.app.acp.Transcript
 import sh.omp.app.acp.compactDiff
 import sh.omp.app.ui.changedLines
+import sh.omp.app.ui.changesIn
 
 class TranscriptTest {
     private val transcript = Transcript()
@@ -59,7 +60,7 @@ class TranscriptTest {
         )
         for ((old, new) in cases) {
             val diff = compactDiff("f", old, new)
-            assertEquals(changedLines(old.orEmpty(), new), changedLines(diff.old.orEmpty(), diff.new))
+            assertEquals(changedLines(old.orEmpty(), new), changesIn(diff))
             assertEquals(Fingerprint.of(new), diff.whole ?: Fingerprint.of(diff.new))
         }
     }

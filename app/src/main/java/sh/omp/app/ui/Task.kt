@@ -559,13 +559,19 @@ private fun DiffView(diff: Diff) = Column(Modifier.fillMaxWidth().background(col
 }
 
 /** [lines] are only the first of those that [added] and [removed] count. */
-internal class Changed(val lines: List<Pair<Char, String>>, val added: Int, val removed: Int)
+internal data class Changed(val lines: List<Pair<Char, String>>, val added: Int, val removed: Int)
 
 private const val DIFF_LINES = 200
 /** Rows leave the list and come back, and a long file takes a while to compare. Only composition uses it. */
 private val compared = WeakHashMap<Diff, Changed>()
 
-private fun changesOf(diff: Diff) = compared.getOrPut(diff) { changedLines(diff.old.orEmpty(), diff.new) }
+private fun changesOf(diff: Diff) = compared.getOrPut(diff) { changesIn(diff) }
+
+/** A diff that was cut down brings its own counts: its text no longer has all the lines. */
+internal fun changesIn(diff: Diff): Changed {
+    val shown = changedLines(diff.old.orEmpty(), diff.new)
+    return diff.counts?.let { (added, removed) -> Changed(shown.lines, added, removed) } ?: shown
+}
 
 /** The differing middle of two texts, after their common first and last lines. */
 internal fun changedLines(old: String, new: String): Changed {
