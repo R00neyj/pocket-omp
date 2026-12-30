@@ -6,6 +6,7 @@ import android.content.Intent
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import sh.omp.app.App
+import sh.omp.app.acp.Rests
 
 /** The alarm of the next schedule, and the events after which the alarm must be set again. */
 class AlarmReceiver : BroadcastReceiver() {
@@ -22,6 +23,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 check(context)
             }
             ACTION_CHECK -> check(context)
+            ACTION_REST -> Rests.onAlarm(context.applicationContext)
         }
     }
 
@@ -40,5 +42,6 @@ class AlarmReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_FIRE = "sh.omp.app.companion.FIRE"
         const val ACTION_CHECK = "sh.omp.app.companion.CHECK"
+        const val ACTION_REST = "sh.omp.app.companion.REST"
     }
 }

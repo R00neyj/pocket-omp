@@ -29,22 +29,37 @@ function lifetime(payload: any): number {
 
 const MINUTE = 60_000;
 /** Below this the summary costs about what it saves, and details would be lost for nothing. The assistant's chat goes on for days, so it is cut sooner. */
-const WORTH = { companion: 20_000, task: 40_000 };
+const WORTH = { companion: 15_000, task: 40_000 };
 
 export default function (pi: any) {
 	const caches = new Map<string, { sent: number; lifetime: number }>();
-	const timers = new Map<string, ReturnType<typeof setTimeout>>();
-	const wake = (id: string) => { clearTimeout(timers.get(id)); timers.delete(id); };
+	const due = new Map<string, { at: number; run: () => Promise<void> }>();
+	let clock: ReturnType<typeof setInterval> | undefined;
+	const wake = (id: string) => {
+		if (due.delete(id)) report({ session: id, rest: null });
+		if (due.size === 0) { clearInterval(clock); clock = undefined; }
+	};
+	/** A timer of the whole length would stand still while the phone sleeps. The app sets an alarm that wakes the phone at that time, and this looks at the clock. */
+	const plan = (id: string, at: number, run: () => Promise<void>) => {
+		due.set(id, { at, run });
+		report({ session: id, rest: at });
+		clock ??= setInterval(() => {
+			for (const [session, rest] of due) {
+				if (rest.at > Date.now()) continue;
+				rest.at = Infinity; // Once.
+				rest.run().finally(() => { if (due.get(session) === rest) wake(session); });
+			}
+		}, 2_000);
+		(clock as any).unref?.();
+	};
 
 	/** Compacts a resting conversation while its prompt is still cached. Later, the next message would pay for reading all of it again. omp does this in the terminal only. */
 	const rest = (ctx: any) => {
 		const id = ctx.sessionManager.getSessionId();
 		const cache = caches.get(id);
-		wake(id);
-		if (!cache) return;
+		if (!cache) return wake(id);
 		const expires = cache.sent + cache.lifetime;
-		const timer = setTimeout(async () => {
-			timers.delete(id);
+		plan(id, Math.round(expires - Math.max(MINUTE, cache.lifetime / 10)), async () => {
 			// The phone may have slept past it.
 			if (Date.now() > expires - 10_000 || !ctx.isIdle() || ctx.hasPendingMessages()) return;
 			const usage = await ctx.getContextBreakdown?.();
@@ -56,9 +71,19 @@ export default function (pi: any) {
 				return; // Nothing older than the last turns to sum up.
 			}
 			await limits(ctx); // ACP does not tell the app about this one.
-		}, Math.max(0, expires - Math.max(MINUTE, cache.lifetime / 10) - Date.now()));
-		(timer as any).unref?.();
-		timers.set(id, timer);
+		});
+	};
+
+	/** After a restart the last answer still says when its cache was used, and for how long it is kept. */
+	const remember = (ctx: any) => {
+		const answers = (ctx.sessionManager.getBranch?.() ?? []).filter((entry: any) => entry?.type === "message" && entry.message?.role === "assistant").reverse();
+		const last = answers[0];
+		const written = answers.find((entry: any) => entry.message.usage?.cacheWrite > 0)?.message.usage;
+		if (!last || !written) return;
+		const cache = { sent: Date.parse(last.timestamp), lifetime: written.cttl?.ephemeral1h ? 60 * MINUTE : 5 * MINUTE };
+		if (!(cache.sent + cache.lifetime > Date.now())) return;
+		caches.set(ctx.sessionManager.getSessionId(), cache);
+		rest(ctx);
 	};
 
 	const limits = async (ctx: any) => {
@@ -86,6 +111,7 @@ export default function (pi: any) {
 		}));
 		report({ models });
 		await limits(ctx);
+		remember(ctx);
 	});
 	pi.on("model_select", (_event: any, ctx: any) => limits(ctx));
 	pi.on("before_provider_request", (event: any, ctx: any) => {

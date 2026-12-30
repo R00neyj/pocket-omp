@@ -27,6 +27,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -362,9 +363,11 @@ class AgentController(
         if (engine.extras) tools.onReport = { report ->
             scope.launch {
                 if ("models" in report) models = report.objects("models").mapNotNull(ModelInfo::parse).associateBy { it.id }
-                val about = report.string("session")?.let(tasks::get)?.transcript
+                val session = report.string("session")
+                val about = session?.let(tasks::get)?.transcript
                 val agent = report.obj("agent")
-                if (agent != null) about?.agent(agent) else about?.run {
+                if (session != null && "rest" in report) Rests.plan(context, session, (report["rest"] as? JsonPrimitive)?.longOrNull)
+                else if (agent != null) about?.agent(agent) else about?.run {
                     compaction = report.int("threshold")?.takeIf { it > 0 }?.let(::Compaction)
                     measured(report.int("used") ?: 0, report.int("window") ?: 0)
                     compactions = report.int("compactions") ?: 0
@@ -413,6 +416,7 @@ class AgentController(
     private fun settle() {
         tasks.values.forEach { it.settle() }
         tasks.clear()
+        if (engine.extras) Rests.clear(context)
         fresh = null
     }
 
