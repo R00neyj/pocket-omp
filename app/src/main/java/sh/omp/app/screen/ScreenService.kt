@@ -41,6 +41,7 @@ import sh.omp.app.MainActivity
 import sh.omp.app.R
 import sh.omp.app.acp.PermissionPrompt
 import sh.omp.app.acp.question
+import sh.omp.app.hideSecrets
 import sh.omp.app.ui.PlanetState
 import sh.omp.app.ui.Tap
 import java.io.ByteArrayOutputStream
@@ -451,8 +452,10 @@ class ScreenService : AccessibilityService() {
     /** Passwords never leave the phone, not even through descriptions. */
     private fun label(node: AccessibilityNodeInfo): String {
         if (node.isPassword) return ""
-        return listOfNotNull(node.text, node.contentDescription, node.hintText).map { it.toString().trim() }
-            .filter { it.isNotEmpty() }.distinct().joinToString(" | ").replace(CONTROL, " ").take(160)
+        val all = listOfNotNull(node.text, node.contentDescription, node.hintText).map { it.toString().trim() }
+            .filter { it.isNotEmpty() }.distinct().joinToString(" | ")
+        // Before the line is flattened and cut, which would hide a key's end from the patterns.
+        return hideSecrets(all).replace(CONTROL, " ").take(160)
     }
 
     private fun signature(node: AccessibilityNodeInfo) =

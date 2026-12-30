@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import sh.omp.app.hideSecrets
 import sh.omp.app.screen.BlockedApps
 import java.io.File
 import java.io.IOException
@@ -153,20 +154,24 @@ class NoticeStore internal constructor(
                 o["key"].string() ?: return@mapNotNull null,
                 Notice(
                     o["app"].string() ?: return@mapNotNull null, o["name"].string().orEmpty(),
-                    o["title"].string().orEmpty(), o["text"].string().orEmpty(), at,
+                    // Stored by an earlier version, which hid nothing.
+                    hideSecrets(o["title"].string().orEmpty()), hideSecrets(o["text"].string().orEmpty()), at,
                 ),
             )
         }
         entries = pruned(loaded, now())
-        if (entries.size != loaded.size) save()
+        val stored = root?.get("notices").objects()
+        if (entries.size != stored.size || loaded.zip(stored).any { (e, o) -> e.notice.title != o["title"].string().orEmpty() || e.notice.text != o["text"].string().orEmpty() }) save()
     }
 
     /** Returns what is new in it, or null when it is not kept or only shown again. */
     @Synchronized
     fun add(posted: Posted): Notice? {
         if (!keeps(posted, chosen.value, self)) return null
+        // Hidden before anything is cut, which could leave half a key that no pattern knows.
+        val title = hideSecrets(posted.title).take(MAX_TITLE)
         // The newest lines of a long conversation are the ones worth keeping.
-        val notice = Notice(posted.app, posted.appName, posted.title.take(MAX_TITLE), posted.body.takeLast(MAX_TEXT), posted.at)
+        val notice = Notice(posted.app, posted.appName, title, hideSecrets(posted.body).takeLast(MAX_TEXT), posted.at)
         val before = entries.lastOrNull { it.key == posted.key && it.notice.title == notice.title }?.notice?.text
         entries = merged(entries, Stored(posted.key, notice), now())
         save()

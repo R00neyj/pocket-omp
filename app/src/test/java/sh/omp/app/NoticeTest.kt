@@ -98,6 +98,23 @@ class NoticeTest {
     }
 
     @Test
+    fun secretsAlreadyStoredAreHiddenOnLoad() {
+        val file = File(folder.root, "notices.json")
+        file.writeText("""{"apps":["$chat"],"notices":[{"key":"1","app":"$chat","name":"톡","title":"t","text":"password: hunter2","at":"$start"}]}""")
+        assertEquals(listOf("password: [hidden password]"), store().texts())
+        assertFalse("hunter2" in file.readText())
+    }
+
+    @Test
+    fun secretsAreHiddenBeforeStoring() {
+        val store = store()
+        store.setChosen(chat, true)
+        val heard = store.add(posted("비밀번호: qwer1234!"))
+        assertEquals("비밀번호: [hidden password]", heard?.text)
+        assertFalse("qwer1234" in File(folder.root, "notices.json").readText())
+    }
+
+    @Test
     fun noticesLastSevenDaysAndAtMostFiveHundred() {
         val store = store()
         store.setChosen(chat, true)
