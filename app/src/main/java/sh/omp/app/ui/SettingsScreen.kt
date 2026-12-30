@@ -48,7 +48,7 @@ import sh.omp.app.update.Updates
 import sh.omp.app.update.compareVersions
 import java.io.File
 
-internal enum class Sub { List, Ai, AddAi, Models, Instructions, Commands, Screen, Companion, Connections, Usage, Tools, Advanced, Appearance, About, Notice }
+internal enum class Sub { List, Ai, AddAi, Models, Instructions, Commands, Screen, Companion, Connections, Usage, Storage, Tools, Advanced, Appearance, About, Notice }
 
 /** A page the search finds and the rows on it, by title key. The first row is the page itself, listed [under] another. */
 internal class PageRows(val page: Sub, val rows: List<String>, val under: String = "settings.title")
@@ -71,6 +71,7 @@ internal val SETTINGS_INDEX: List<PageRows> by lazy {
         ),
         PageRows(Sub.Connections, listOf("settings.connections", "connections.add")),
         PageRows(Sub.Usage, listOf("settings.usage", "usage.limits", "usage.projects", "usage.sessions")),
+        PageRows(Sub.Storage, listOf("settings.storage", "storage.installed", "storage.temporary", "storage.projects")),
         PageRows(
             Sub.Tools,
             listOf("settings.tools") + Environment.BUNDLES.filterNot { it.required }.map { it.title } +
@@ -166,6 +167,7 @@ internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSear
             Sub.Companion -> CompanionSettings(app, leave)
             Sub.Connections -> ConnectionsPage(app, serviceSearch, onSearched, leave)
             Sub.Usage -> UsageSettings(app, toList)
+            Sub.Storage -> StorageSettings(app, toList)
             Sub.Tools -> SettingsPage(t("settings.tools"), toList) { ToolsSettings(app) }
             Sub.Advanced -> AdvancedSettings(app, toList, advancedQuery)
             Sub.Appearance -> LanguageSettings(appearance, app.settings, toList)
@@ -218,6 +220,7 @@ internal fun SettingsList(
             }
             Card(Modifier.fillMaxWidth()) {
                 NavRow(t("settings.usage"), t("settings.usage_detail"), open(Sub.Usage), valueLines = 2)
+                NavRow(t("settings.storage"), t("settings.storage_detail"), open(Sub.Storage), valueLines = 2)
             }
             Card(Modifier.fillMaxWidth()) {
                 NavRow(t("settings.tools"), values.tools, open(Sub.Tools))

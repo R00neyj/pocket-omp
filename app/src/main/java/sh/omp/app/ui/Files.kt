@@ -58,7 +58,7 @@ import java.util.Locale
 
 /** The project's folders and files. [start] is what is open at first. */
 @Composable
-fun Files(root: File, onBack: () -> Unit, start: File = root, onMention: (File) -> Unit) {
+fun Files(root: File, onBack: () -> Unit, start: File = root, onMention: ((File) -> Unit)?) {
     var path by rememberSaveable(root.path) { mutableStateOf(start.path) }
     val current = remember(path) { File(path) }
     val up = { path = current.parentFile!!.path }
@@ -76,7 +76,7 @@ fun Files(root: File, onBack: () -> Unit, start: File = root, onMention: (File) 
                 if (inside.isEmpty()) root.name else "${root.name}/$inside", Modifier.weight(1f),
                 style = Type.caption, color = colors.ink3, maxLines = 1, overflow = TextOverflow.StartEllipsis,
             )
-            OmpButton(t("files.mention"), { onMention(current) }, Modifier.width(IntrinsicSize.Max), ButtonKind.Quiet, icon = Icons.Outlined.AlternateEmail)
+            if (onMention != null) OmpButton(t("files.mention"), { onMention(current) }, Modifier.width(IntrinsicSize.Max), ButtonKind.Quiet, icon = Icons.Outlined.AlternateEmail)
         }
         kept.SaveableStateProvider(path) {
             if (current.isDirectory) Listing(current) { path = it.path } else FileView(current)
