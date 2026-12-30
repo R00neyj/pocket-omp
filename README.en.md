@@ -34,6 +34,8 @@ New versions arrive in Settings > About.
 - Screen control is blocked in payment, authentication and major banking apps, but not every such app can be covered. See the [safety rules](docs/safety.md) (Korean)
 - Each AI's own terms and fees apply
 
+**Limits of liability:** the app is provided as is, without warranty of any kind. omp can delete files or run the wrong command. To the extent the law allows, the developer is not liable for any damage from using the app, including lost data, charges and account problems. Back up what matters first.
+
 ## Thanks
 
 This app would not exist without these projects.
@@ -59,6 +61,10 @@ This app would not exist without these projects.
 | [Pretendard](https://github.com/orioncactus/pretendard), [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | OFL 1.1 |
 
 The license texts are in the app under Settings > About > Open-source licenses. Tools you install follow their own licenses.
+
+## License
+
+The code in this repository is under the [MIT License](LICENSE). It does not cover what others made, such as the omp name and logo and the fonts and translation listed above, which keep their own terms.
 
 ## Development
 
