@@ -544,6 +544,8 @@
     "connections.failed": "연결 실패: {why}",
     "connections.timeout": "로그인 시간 초과",
     "connections.return": "앱으로 돌아가기",
+    "connections.briefs": "브리핑에 포함",
+    "connections.briefs_detail": "켜면 앱을 보지 않을 때도 예약한 시각에 읽어 연결한 AI로 전송해요",
     "connections.writes": "내용 고치기",
     "connections.writes_detail": "켜면 묻지 않고 내용을 만들고 고쳐요",
     "connections.writes_draft": "켜면 묻지 않고 초안을 써요. 보내기는 Gmail에서 직접 해요. 처음 켤 때 다시 로그인해요",

@@ -544,6 +544,8 @@
     "connections.failed": "Connection failed: {why}",
     "connections.timeout": "Sign-in timed out",
     "connections.return": "Back to the app",
+    "connections.briefs": "Include in briefing",
+    "connections.briefs_detail": "Reads at scheduled times, even while you are away, and sends it to the connected AI",
     "connections.writes": "Make changes",
     "connections.writes_detail": "Creates and edits content without asking",
     "connections.writes_draft": "Writes drafts without asking. You send them yourself in Gmail. You sign in again the first time",

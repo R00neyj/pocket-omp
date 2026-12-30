@@ -33,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import sh.omp.app.App
+import sh.omp.app.companion.ServiceNews
 import sh.omp.app.connect.Client
 import sh.omp.app.connect.Found
 import sh.omp.app.connect.Registry
@@ -119,10 +120,16 @@ private fun ServiceCard(app: App, service: Service, google: Client?) = Card(Modi
         }
         else -> {
             if (account.ended) OmpButton(t("connections.again"), { connect(account.writes) }, kind = ButtonKind.Quiet)
-            else if (service.canWrite) MarkRow(
-                Mark.Switch, t("connections.writes"), t(service.writeHelp), account.writes,
-                { on -> if (on && service.writeScope != null && !account.wider) connect(true) else connections.setWrites(service, on) },
-            )
+            else {
+                if (service.canWrite) MarkRow(
+                    Mark.Switch, t("connections.writes"), t(service.writeHelp), account.writes,
+                    { on -> if (on && service.writeScope != null && !account.wider) connect(true) else connections.setWrites(service, on) },
+                )
+                if (service.id in ServiceNews.ALLOWED) MarkRow(
+                    Mark.Switch, t("connections.briefs"), t("connections.briefs_detail"), account.briefs,
+                    { connections.setBriefs(service, it) },
+                )
+            }
             OmpButton(t(if (service.added) "connections.remove" else "connections.disconnect"), { leaving = true }, kind = ButtonKind.Text)
         }
     }

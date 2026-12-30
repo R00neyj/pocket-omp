@@ -38,6 +38,7 @@ omp ── MCP ──> 앱 (도구 허용, 승인, 기록)
 - 로그인은 브라우저에서 하고 `http://127.0.0.1:12798/callback`으로 돌아온다. Notion은 앱이 스스로 등록하고, Google은 사용자가 [개인용 설정](https://developers.google.com/workspace/guides/configure-mcp-servers)에서 웹 애플리케이션 클라이언트를 한 번 만든다.
 - 에이전트에게는 서비스마다 도구를 주지 않고 `service_tools`, `service_call`, `service_connect` 셋만 준다. 대화 중에 연결해도 바로 쓸 수 있고, 연결하지 않았을 때 드는 글이 적다. `service_tools`는 이름과 한 줄 설명만 주고, 긴 설명은 쓸 도구의 것만 준다. Notion은 도구가 40개쯤이라 전부 주면 약 12,000토큰, $0.10이 더 들었다(S24, Opus 5.6).
 - 필요한 서비스가 연결되지 않았으면 에이전트가 연결할지 묻고, 그러자고 하면 화면을 연다. 필요하지 않을 때는 먼저 꺼내지 않는다(`mcp/Instructions.kt`).
+- Gmail과 Google Drive에는 "브리핑에 포함" 스위치가 있다. 기본은 꺼짐이고 연결을 해제하면 사라진다. 켜면 예약 실행 때 앱이 모델 없이 읽기 도구를 직접 불러 짧은 줄로 만든다(`companion/ServiceNews.kt`). 부르는 도구는 정해진 이름뿐이다: Gmail `search_threads`, `list_drafts`, Drive `search_files`, `list_recent_files`. 본문은 읽지 않고, 인증 번호와 비밀번호 재설정 메일은 뺀다. Drive 도구는 댓글을 단 사람을 알려 주지 않고, 댓글만 달린 파일은 놓칠 수 있다. 도구의 모양은 [Gmail](https://developers.google.com/workspace/gmail/api/reference/mcp)과 [Drive](https://developers.google.com/workspace/drive/api/reference/mcp) MCP 문서를 따랐고 실제 응답으로 확인하지 않았다.
 - 서비스가 읽기 전용이라고 표시한 도구만 준다. Notion은 "내용 고치기"를 켜면 나머지도 준다. Google Drive는 켤 때 다시 로그인해 `drive.file`을 더 받는다. 앱이 만든 파일만 고칠 수 있는 권한이다. Google 문서의 본문은 Docs MCP로 고치며, Drive의 로그인을 같이 쓴다. Gmail은 켜면 초안만 쓰는 `gmail.drafts`를 더 받는다. 보내기는 사용자가 Gmail에서 한다. Google 서비스는 고치는 도구를 허용 목록(`writing`)으로만 준다. 공유(`share_file`)와 보내기는 거기 없다.
 - Google은 연결을 취소하면 같은 클라이언트가 받은 권한을 모두 거둔다. 그래서 다른 Google 서비스가 남아 있으면 앱에서만 지운다.
 

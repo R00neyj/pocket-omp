@@ -129,6 +129,8 @@ data class Account(
     val wider: Boolean = false,
     /** The service took the sign-in back; only the user can renew it. */
     val ended: Boolean = false,
+    /** Scheduled runs read it too (companion/ServiceNews.kt). Off until the user turns it on. */
+    val briefs: Boolean = false,
 )
 
 class RemoteTool(val name: String, val description: String, val schema: JsonObject?, val reads: Boolean, internal val url: String = "")
@@ -212,7 +214,8 @@ class Connections(
             try {
                 val account = signIn(service, client, writes, openUrl)
                 forget(service)
-                put(service.id, account)
+                // Signing in again keeps the switch.
+                put(service.id, account.copy(briefs = state.value[service.id]?.briefs == true))
                 if (writes && !account.writes) _failure.value = service.id to say("connections.write_refused")
             } catch (e: CancellationException) {
                 throw e
@@ -231,6 +234,11 @@ class Connections(
     fun setWrites(service: Service, on: Boolean) {
         val account = state.value[service.id] ?: return
         put(service.id, account.copy(writes = on && service.canWrite && (service.writeScope == null || account.wider)))
+    }
+
+    fun setBriefs(service: Service, on: Boolean) {
+        val account = state.value[service.id] ?: return
+        put(service.id, account.copy(briefs = on))
     }
 
     fun disconnect(service: Service) {
@@ -342,7 +350,7 @@ class Connections(
                     identify(account.client) + mapOf("grant_type" to "refresh_token", "refresh_token" to refresh) + service.parameters.filterKeys { it == "resource" },
                 )
                 val next = accept(answer, account.client, account)
-                update(service.id) { next.copy(writes = it.writes) }
+                update(service.id) { next.copy(writes = it.writes, briefs = it.briefs) }
                 next.access
             } catch (e: HttpException) {
                 if (e.code !in 400..401) throw IOException("${service.name}: ${e.message}")
@@ -481,6 +489,7 @@ class Connections(
         put("writes", account.writes)
         put("wider", account.wider)
         put("ended", account.ended)
+        put("briefs", account.briefs)
     }
 
     private fun decodeClient(o: JsonObject) = o.string("id")?.let { Client(it, o.string("secret")) }
@@ -489,6 +498,7 @@ class Connections(
         return Account(
             o.obj("client")?.let(::decodeClient) ?: return null, o.string("access") ?: return null, o.string("refresh"),
             (o["expires"] as? JsonPrimitive)?.longOrNull ?: 0, o.bool("writes") == true, o.bool("wider") == true, o.bool("ended") == true,
+            o.bool("briefs") == true,
         )
     }
 
