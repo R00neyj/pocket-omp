@@ -81,6 +81,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,6 +99,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -116,6 +119,7 @@ import androidx.compose.ui.unit.dp
 import java.io.ByteArrayOutputStream
 import kotlin.math.ceil
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -229,10 +233,21 @@ private fun Talk(view: TaskView, modifier: Modifier) {
     val transcript = view.transcript
     val lines by remember(transcript) { derivedStateOf { lines(transcript.entries).asReversed() } }
     val list = remember(transcript) { LazyListState() }
-    val scope = rememberCoroutineScope()
     val animate = remember { ValueAnimator.areAnimatorsEnabled() }
-    // Follows new lines only while the user is at the bottom; reading further up is left alone.
-    LaunchedEffect(lines.firstOrNull()?.start) { if (list.firstVisibleItemIndex <= 1) list.scrollToItem(0) }
+    // Whether the end stays in view. Only the user's own scrolling ends it; reaching the end or sending something starts it again.
+    var following by remember(transcript) { mutableStateOf(true) }
+    val near = with(LocalDensity.current) { space24.roundToPx() }
+    LaunchedEffect(list) {
+        snapshotFlow { list.isScrollInProgress }.collect { if (!it) following = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset <= near }
+    }
+    LaunchedEffect(list) {
+        while (true) {
+            snapshotFlow { following && !list.isScrollInProgress && list.canScrollBackward }.first { it }
+            list.requestScrollToItem(0)
+            withFrameNanos {}
+        }
+    }
+    LaunchedEffect(lines.firstOrNull { it.entries.first() is Entry.User }?.start) { following = true }
     Box(modifier.fillMaxWidth()) {
         if (lines.isEmpty() && view.draft != null && view.assistant != null) Text(
             t("omp.welcome"), Modifier.align(Alignment.Center).padding(horizontal = space32), style = Type.body, color = colors.ink3, textAlign = TextAlign.Center,
@@ -243,7 +258,14 @@ private fun Talk(view: TaskView, modifier: Modifier) {
             verticalArrangement = Arrangement.spacedBy(space12, Alignment.Bottom),
         ) {
             itemsIndexed(lines, key = { _, it -> it.start }) { i, line ->
-                when (val entry = line.entries.first()) {
+                val height = remember { intArrayOf(0) }
+                // The list holds its place from the bottom, so a growing reply would push away what is being read further up.
+                val hold = if (i > 0) Modifier else Modifier.onGloballyPositioned {
+                    val grown = it.size.height - height[0]
+                    if (height[0] > 0 && grown != 0 && (!following || list.isScrollInProgress) && list.firstVisibleItemIndex == 0) list.dispatchRawDelta(grown.toFloat())
+                    height[0] = it.size.height
+                }
+                Box(hold.fillMaxWidth()) { when (val entry = line.entries.first()) {
                     is Entry.User -> Column(verticalArrangement = Arrangement.spacedBy(space12)) {
                         if (view.assistant != null) WhenSaid(entry, lines, i)
                         Mine(entry)
@@ -260,12 +282,11 @@ private fun Talk(view: TaskView, modifier: Modifier) {
                         val card = view.assistant?.schedule(line.entries)
                         if (card != null) ScheduleCard(card, view.assistant) else Steps(line.entries, last = i <= 1)
                     }
-                }
+                } }
             }
         }
-        val away by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 1 } }
-        if (away) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = space8).background(colors.raised, CircleShape)) {
-            OmpIconButton(Icons.Outlined.ArrowDownward, t("conversation.scroll_down"), { scope.launch { list.scrollToItem(0) } })
+        if (!following) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = space8).background(colors.raised, CircleShape)) {
+            OmpIconButton(Icons.Outlined.ArrowDownward, t("conversation.scroll_down"), { following = true })
         }
     }
 }
