@@ -82,7 +82,7 @@ internal fun nearEvents(watch: Watch, events: List<PhoneCalendar.Event>, seen: S
     }
 }
 
-/** Main thread only. */
+/** Main thread only, except [onNotice]. */
 class Watches(private val app: App) {
     private val file = companionFile(app, "watches.json")
     private val state: MutableStateFlow<List<Watch>>
@@ -138,7 +138,12 @@ class Watches(private val app: App) {
         }
     }
 
+    /** From any thread; notices are looked at on the main thread in the order they are given. */
     fun onNotice(notice: Notice) {
+        main.post { hear(notice) }
+    }
+
+    private fun hear(notice: Notice) {
         if (!app.settings.noticeAgreed.value) return
         val now = Instant.now()
         for (watch in state.value.filter { it.enabled && it.matches(notice) }) {
@@ -159,6 +164,7 @@ class Watches(private val app: App) {
         observe()
         val now = Instant.now()
         val events = app.calendar.read(now, now + AHEAD)
+        val before = seen
         for (watch in watches) {
             // Removed while the calendar was read.
             if (watch !in state.value) continue
@@ -169,7 +175,8 @@ class Watches(private val app: App) {
             val coming = events.filter { it.start > now }.mapTo(HashSet()) { "${it.id}:${it.start.toEpochMilli()}" }
             seen = seen + (watch.id to (seen[watch.id].orEmpty().filter { it in coming } + near.map { it.first }).toSet())
         }
-        save()
+        // Most checks find nothing new.
+        if (seen != before) save()
         val again = PendingIntent.getBroadcast(app, 1, Intent(app, AlarmReceiver::class.java).setAction(AlarmReceiver.ACTION_CHECK), PendingIntent.FLAG_IMMUTABLE)
         app.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, (now + CHECK).toEpochMilli(), again)
     }
