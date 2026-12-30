@@ -129,6 +129,8 @@ fun Home(app: App) {
         shownEngine = agent.engine.id
         page = Page.Task
     }
+    // What another app shared goes into the hub's composer. Left on another page, it would turn up there much later.
+    LaunchedEffect(Unit) { Shared.draft.collect { if (it != null) page = Page.Hub } }
     LaunchedEffect(omp) {
         omp.screens.collect {
             when (it) {
