@@ -330,7 +330,7 @@ intro.onclick = () => { cancelAnimationFrame(playing); intro.hidden = true; home
 document.getElementById("replay").onclick = () => { home.scrollIntoView({ block: "nearest" }); play(); };
 drawFrames();
 play();
-// 평소에는 1초에 8번, 색이 번질 때만 24번 그린다. 끊기는 느낌이 픽셀 그림과 맞는다.
+// 앱은 쉬는 중 1초에 2번, 움직일 때 8번, 색이 번질 때 24번 그린다. 끊기는 느낌이 픽셀 그림과 맞는다.
 let last = performance.now(), ticks = 0;
 setInterval(() => {
   const now = performance.now(), seconds = Math.min(.2, (now - last) / 1000);
