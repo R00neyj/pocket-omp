@@ -4,6 +4,13 @@
 
 <p align="center"><a href="README.md">한국어</a> | <b>English</b></p>
 
+<p align="center">
+  <a href="https://github.com/R00neyj/pocket-omp/actions/workflows/ci.yml"><img src="https://github.com/R00neyj/pocket-omp/actions/workflows/ci.yml/badge.svg?branch=main" alt="Build status"></a>
+  <a href="https://github.com/R00neyj/pocket-omp/releases/latest"><img src="https://img.shields.io/github/v/release/R00neyj/pocket-omp" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/R00neyj/pocket-omp" alt="MIT license"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/Android-11%2B%20arm64-3DDC84?logo=android&logoColor=white" alt="Android 11+ arm64"></a>
+</p>
+
 An **unofficial** app for using [omp](https://omp.sh) on an Android phone, without a terminal.
 
 > Not made, approved or endorsed by Stencil (omp) or Google (agy). The omp name and logo belong to their owners.

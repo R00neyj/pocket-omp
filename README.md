@@ -4,6 +4,13 @@
 
 <p align="center"><b>한국어</b> | <a href="README.en.md">English</a></p>
 
+<p align="center">
+  <a href="https://github.com/R00neyj/pocket-omp/actions/workflows/ci.yml"><img src="https://github.com/R00neyj/pocket-omp/actions/workflows/ci.yml/badge.svg?branch=main" alt="빌드 상태"></a>
+  <a href="https://github.com/R00neyj/pocket-omp/releases/latest"><img src="https://img.shields.io/github/v/release/R00neyj/pocket-omp" alt="최신 버전"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/R00neyj/pocket-omp" alt="라이선스 MIT"></a>
+  <a href="#설치"><img src="https://img.shields.io/badge/Android-11%2B%20arm64-3DDC84?logo=android&logoColor=white" alt="Android 11+ arm64"></a>
+</p>
+
 안드로이드 폰에서 [omp](https://omp.sh)를 터미널 없이 쓰는 **비공식** 앱입니다.
 
 > omp를 만든 Stencil, agy를 만든 Google과 관계가 없고 승인이나 보증을 받지 않았습니다. omp의 이름과 로고는 각 소유자의 것입니다.
