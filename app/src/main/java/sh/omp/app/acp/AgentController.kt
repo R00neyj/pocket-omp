@@ -67,6 +67,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeParseException
 import java.util.Base64
+import java.util.concurrent.TimeUnit
 
 sealed interface AgentStatus {
     data object Stopped : AgentStatus
@@ -105,6 +106,9 @@ internal class Sharing(val task: AgentTask) {
 private const val SHARED_LOOK_MS = 2_000L
 /** The wake lock lapses after an hour, which an idle share would pass without anyone renewing it. */
 private const val SHARED_AWAKE_LOOKS = 300
+
+/** How long a stopped engine may take to leave before it is killed. */
+private const val END_SECONDS = 5L
 
 /** How long a command waits for omp's list of them. */
 private const val COMMANDS_WAIT = 5_000L
@@ -329,7 +333,13 @@ class AgentController(
         settle()
         status = AgentStatus.Stopped
         keepAlive()
-        old.process.destroy()
+        end(old.process)
+    }
+
+    /** Also kills a process that ignores being asked to leave. Only this one: a replacement may already run. */
+    private fun end(process: Process) {
+        process.destroy()
+        scope.launch(Dispatchers.IO) { if (!process.waitFor(END_SECONDS, TimeUnit.SECONDS)) process.destroyForcibly() }
     }
 
     /** Stops and drops the list too, when the engine itself is removed. */
@@ -478,7 +488,7 @@ class AgentController(
         val old = connection
         connection = null
         settle()
-        old?.process?.destroy()
+        old?.process?.let(::end)
         keepAlive()
         val log = old?.stderr?.let { synchronized(it) { it.joinToString("\n") } }.orEmpty()
         status = AgentStatus.Failed(listOf(cause.message.orEmpty(), log).filter { it.isNotBlank() }.joinToString("\n\n"))
