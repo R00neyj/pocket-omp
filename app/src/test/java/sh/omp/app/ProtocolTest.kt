@@ -10,14 +10,18 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import sh.omp.app.acp.JsonRpcPeer
 import sh.omp.app.acp.RpcException
+import sh.omp.app.companion.COMPANION
 import sh.omp.app.mcp.McpServer
 import sh.omp.app.mcp.Tool
 import sh.omp.app.mcp.ToolResult
+import sh.omp.app.mcp.instructions
 import java.io.IOException
 import java.io.PipedInputStream
 import java.io.PipedOutputStream
@@ -75,6 +79,14 @@ class ProtocolTest {
         wire.closed.await()
         assertThrows(IOException::class.java) { runBlocking { wire.peer.request("b", empty) } }
         Unit
+    }
+
+    @Test
+    fun onlyWorkingSessionsAreToldAboutThePhone() {
+        assertNull(instructions(COMPANION, "파이"))
+        assertTrue("app_open" in instructions("", "파이")!!)
+        assertFalse("app_open" in instructions(McpServer.NO_SCREEN, "파이")!!)
+        assertTrue("ask 파이 there" in instructions("", "파이")!!)
     }
 
     private val server = McpServer("test", listOf(

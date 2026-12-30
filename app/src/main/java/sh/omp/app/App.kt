@@ -22,6 +22,7 @@ import sh.omp.app.i18n.Languages
 import sh.omp.app.i18n.speaking
 import sh.omp.app.mcp.DeviceTools
 import sh.omp.app.mcp.McpServer
+import sh.omp.app.mcp.instructions
 import java.io.File
 import kotlin.concurrent.thread
 import kotlinx.coroutines.MainScope
@@ -80,7 +81,9 @@ class App : Application() {
         memories = Memories(this)
         news = NewsStore(this)
         thread(name = "shared-prune") { Shared.prune(File(environment.home, "shared")) }
-        val tools = McpServer("pocket-omp", DeviceTools(this, environment).all + companionTools(this)).apply { start() }
+        val tools = McpServer("pocket-omp", DeviceTools(this, environment).all + companionTools(this)) { kind ->
+            instructions(kind, settings.companionName.value ?: appearance.current.value.text("omp.name"))
+        }.apply { start() }
         agyInstall = Agy(environment.files, File(cacheDir, "agy"))
         val project = ProjectChoice(settings, environment)
         val fleet = ArrayList<AgentController>()

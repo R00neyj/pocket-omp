@@ -99,6 +99,20 @@ class Environment(context: Context) {
         assets.open("omp/mobile.ts").use { source -> outputStream().use { source.copyTo(it) } }
     }
 
+    private val ownInstructions get() = File(ompConfig.parentFile, "AGENTS.md")
+
+    /** What the user wants every omp conversation to follow; omp reads the file by itself. */
+    fun readInstructions(): String = if (ownInstructions.exists()) ownInstructions.readText().trim() else ""
+
+    fun writeInstructions(text: String) {
+        if (text.isBlank()) {
+            ownInstructions.delete()
+            return
+        }
+        ownInstructions.parentFile!!.mkdirs()
+        ownInstructions.writeText(text.trim() + "\n")
+    }
+
     /** What omp must ask about. Rewritten at every start, because the agent can edit any file of this app. */
     fun writePolicy(approval: Settings.Approval): File = File(files, "policy.yml").apply {
         parentFile!!.mkdirs()

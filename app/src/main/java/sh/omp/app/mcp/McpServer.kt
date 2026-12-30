@@ -52,7 +52,7 @@ internal fun phoneTool(
 }, only, call)
 
 /** MCP over Streamable HTTP on loopback. Other apps can reach the port, so every request needs [token]. */
-class McpServer(private val name: String, tools: List<Tool>) {
+class McpServer(private val name: String, tools: List<Tool>, /** What one kind of conversation is told on connecting. */ private val instructions: (kind: String) -> String? = { null }) {
     /** Takes what the extension in assets/omp/mobile.ts reports. Called on a worker thread. */
     @Volatile
     var onReport: (JsonObject) -> Unit = {}
@@ -141,6 +141,7 @@ class McpServer(private val name: String, tools: List<Tool>) {
                 put("protocolVersion", params.string("protocolVersion") ?: "2025-06-18")
                 putJsonObject("capabilities") { putJsonObject("tools") {} }
                 putJsonObject("serverInfo") { put("name", name); put("version", "0.1.0") }
+                instructions(kind)?.let { put("instructions", it) }
             }
             "ping" -> JsonObject(emptyMap())
             "tools/list" -> buildJsonObject {

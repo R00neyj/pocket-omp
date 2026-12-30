@@ -48,7 +48,7 @@ import sh.omp.app.update.Updates
 import sh.omp.app.update.compareVersions
 import java.io.File
 
-internal enum class Sub { List, Ai, AddAi, Models, Commands, Screen, Companion, Tools, Advanced, Appearance, About, Notice }
+internal enum class Sub { List, Ai, AddAi, Models, Instructions, Commands, Screen, Companion, Tools, Advanced, Appearance, About, Notice }
 
 /** A page the search finds and the rows on it, by title key. The first row is the page itself, listed [under] another. */
 internal class PageRows(val page: Sub, val rows: List<String>, val under: String = "settings.title")
@@ -58,6 +58,7 @@ internal val SETTINGS_INDEX: List<PageRows> by lazy {
     listOf(
         PageRows(Sub.Ai, listOf("settings.ai", "ai.accounts", "ai.add_ai", "agy.login", "ai.keys")),
         PageRows(Sub.Models, listOf("settings.models") + MODEL_SLOTS.map { it.title }),
+        PageRows(Sub.Instructions, listOf("settings.instructions")),
         PageRows(Sub.Commands, listOf("settings.commands") + Approval.entries.map { it.title } + "standing.title"),
         PageRows(Sub.Screen, listOf("settings.screen", "screen_control.access_title", "screen_control.allowed", "screen_control.notes")),
         PageRows(
@@ -141,6 +142,7 @@ fun SettingsScreen(app: App, ai: Boolean = false, onBack: () -> Unit) {
             Sub.Ai -> SettingsPage(t("settings.ai"), toList) { AiSettings(app) { sub = Sub.AddAi } }
             Sub.AddAi -> SettingsPage(t("ai.add_ai"), { sub = Sub.Ai }) { AddAi(app) { sub = Sub.Ai } }
             Sub.Models -> ModelPage(models.view(choices), toList)
+            Sub.Instructions -> InstructionsPage(app, toList)
             Sub.Commands -> SettingsPage(t("settings.commands"), toList) {
                 ApprovalChoices(approval) {
                     app.settings.setApproval(it)
@@ -191,6 +193,7 @@ internal fun SettingsList(
             Card(Modifier.fillMaxWidth()) {
                 NavRow(t("settings.ai"), values.ai, open(Sub.Ai))
                 NavRow(t("settings.models"), values.model, open(Sub.Models))
+                NavRow(t("settings.instructions"), t("settings.instructions_detail"), open(Sub.Instructions), valueLines = 2)
             }
             Card(Modifier.fillMaxWidth()) {
                 NavRow(t("settings.commands"), values.commands, open(Sub.Commands))
@@ -241,6 +244,19 @@ private val Approval.detail
         Approval.Ask -> "settings.approval.ask_detail"
         Approval.All -> "settings.approval.all_detail"
     }
+
+/** Written to the file omp reads for every conversation, so a user's own edit of it shows here too. */
+@Composable
+private fun InstructionsPage(app: App, onBack: () -> Unit) = SettingsPage(t("settings.instructions"), onBack) {
+    val saved = remember { app.environment.readInstructions() }
+    var text by rememberSaveable { mutableStateOf(saved) }
+    Field(text, { text = it }, t("settings.instructions"), kind = FieldKind.Lines, hint = t("instructions.hint"), help = t("instructions.help"))
+    OmpButton(t("companion.save"), {
+        app.environment.writeInstructions(text)
+        app.agent.reload()
+        onBack()
+    }, enabled = text.trim() != saved)
+}
 
 @Composable
 private fun StandingRules(rules: Set<Standing>, onRemove: (Standing) -> Unit) = Card(Modifier.fillMaxWidth()) {
