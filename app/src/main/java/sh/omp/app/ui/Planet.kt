@@ -128,6 +128,14 @@ class Planet(val hero: Boolean) {
 
     val spreading get() = progress < 1 || syncing || arrival < 1
 
+    /** Milliseconds until the next frame. A new state does not wait for it: it starts the frames anew. */
+    internal val pause get() = when {
+        spreading -> 1000L / 24
+        // Only a few cells re-roll each second.
+        state == PlanetState.Idle -> 500L
+        else -> 1000L / 8
+    }
+
     /** Light runs along the horizon into the logo while [on]; when it ends [well], it rises from there once. */
     internal fun sync(on: Boolean, well: Boolean, animate: Boolean) {
         if (on == syncing) return
@@ -258,24 +266,12 @@ class Planet(val hero: Boolean) {
         if (width < SMALL_LOGO_W + 2 * HALO) return
         val left = (width - SMALL_LOGO_W) / 2
         val top = logoTop(width) + above
+        val colors = if (palette === LightPlanet) lightLogo else darkLogo
+        var cell = 0
         for (y in -HALO until SMALL_LOGO_H) for (x in -HALO until SMALL_LOGO_W + HALO) {
-            val i = (top + y) * width + left + x
-            if (isLogo(x, y)) {
-                val step = ((x.toDouble() / SMALL_LOGO_W + y.toDouble() / SMALL_LOGO_H) * 4).toInt() / 7.0
-                pixels[i] = logoColor(step, palette === LightPlanet)
-            } else if (y < SMALL_LOGO_H - 1) {
-                // The dots keep a little distance, or the logo would drown in them.
-                val near = (-1..1).any { dy -> (-1..1).any { dx -> isLogo(x + dx, y + dy) } }
-                val around = near || (-HALO..HALO).any { dy -> (-HALO..HALO).any { dx -> isLogo(x + dx, y + dy) } } && hash(x, y, 30) < .6
-                if (around) pixels[i] = palette.ground
-            }
+            val mark = logoMarks[cell++].toInt()
+            if (mark != UNTOUCHED) pixels[(top + y) * width + left + x] = if (mark == GROUND) palette.ground else colors[mark]
         }
-    }
-
-    private fun isLogo(x: Int, y: Int): Boolean {
-        if (x !in 0 until SMALL_LOGO_W || y !in 0 until SMALL_LOGO_H) return false
-        val mark = LOGO[y / SMALL_BLOCK / 2][x / SMALL_BLOCK]
-        return mark == '█' || mark == '▒' && (x + y) % 2 == 0
     }
 
     private fun renderMini(pixels: IntArray, palette: PlanetPalette) {
@@ -311,6 +307,40 @@ private const val SMALL_BLOCK = 2
 private const val SMALL_LOGO_W = 12 * SMALL_BLOCK
 private const val SMALL_LOGO_H = 10 * SMALL_BLOCK
 private const val HALO = 3
+
+private const val UNTOUCHED = -2
+private const val GROUND = -1
+private const val LOGO_STEPS = 8
+
+private val darkLogo by lazy { IntArray(LOGO_STEPS) { logoColor(it / 7.0, light = false) } }
+private val lightLogo by lazy { IntArray(LOGO_STEPS) { logoColor(it / 7.0, light = true) } }
+
+private fun isLogo(x: Int, y: Int): Boolean {
+    if (x !in 0 until SMALL_LOGO_W || y !in 0 until SMALL_LOGO_H) return false
+    val mark = LOGO[y / SMALL_BLOCK / 2][x / SMALL_BLOCK]
+    return mark == '█' || mark == '▒' && (x + y) % 2 == 0
+}
+
+/**
+ * The small logo and the clear space around it, row by row from [HALO] above and left of it: a colour step, or
+ * [GROUND], or [UNTOUCHED]. The same at every width, which only moves it.
+ */
+private val logoMarks: ByteArray by lazy {
+    val width = SMALL_LOGO_W + 2 * HALO
+    ByteArray(width * (SMALL_LOGO_H + HALO)) {
+        val x = it % width - HALO
+        val y = it / width - HALO
+        when {
+            isLogo(x, y) -> ((x.toDouble() / SMALL_LOGO_W + y.toDouble() / SMALL_LOGO_H) * 4).toInt()
+            // The dots keep a little distance, or the logo would drown in them.
+            y < SMALL_LOGO_H - 1 && (
+                (-1..1).any { dy -> (-1..1).any { dx -> isLogo(x + dx, y + dy) } } ||
+                    (-HALO..HALO).any { dy -> (-HALO..HALO).any { dx -> isLogo(x + dx, y + dy) } } && hash(x, y, 30) < .6
+                ) -> GROUND
+            else -> UNTOUCHED
+        }.toByte()
+    }
+}
 
 /** The one large planet: the hub draws it and the launch animation ends on it. */
 val heroPlanet = Planet(hero = true)
@@ -397,9 +427,11 @@ private fun PlanetCanvas(planet: Planet, state: PlanetState, light: Boolean, pul
             if (!animate) return@repeatOnLifecycle
             var last = System.nanoTime()
             while (true) {
-                delay(if (planet.spreading) 1000L / 24 else 1000L / 8)
+                val pause = planet.pause
+                delay(pause)
                 val now = System.nanoTime()
-                planet.step(min(.2, (now - last) / 1e9))
+                // A late frame does not jump ahead.
+                planet.step(min(max(.2, pause / 1e3 + .1), (now - last) / 1e9))
                 last = now
                 tick.intValue++
             }
