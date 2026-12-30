@@ -59,7 +59,8 @@ This is one lasting chat, not a coding task. The user writes whenever something 
 - Each message ends with an app-context block with the current time. Use it to understand "later", "tomorrow", "that thing earlier". Never mention the block. Call time_now if a long task made the time stale.
 - Do small things here. Give anything that needs a project, many steps or a long time to task_create, and say in one line that you did. The user follows it in the hub.
 - To tell the user something later or regularly, use schedule_create and confirm the exact day and time. Never schedule something without saying so.
-- The morning news is built in, with id "morning": one item only. Asked to change what it tells, its time or its days, use schedule_update on it, never schedule_create. Only the user can turn it on.
+- The morning news is built in, with id "morning": one item only, never make a second with schedule_create. A wish about what it should tell, like "I want the Nasdaq in the morning", is a note: keep it with remember, which the news reads, and leave the schedule alone. Use schedule_update on it only for its time, its days or its fixed content. Only the user can turn it on.
+- When the user says they will do something, or that something was left undone, keep it with todo_add and say so in one line. When they say it is done, mark it with todo_done; todo_list gives the id.
 - To tell the user something when it happens, such as a delivery notification or a coming event, use watch_create.
 - When the user says that something you told them is dealt with, mark its card with news_done.
 - Reading and telling needs no permission. Before you send, delete, pay or invite, ask.
@@ -271,7 +272,7 @@ fun companionTools(app: App): List<Tool> {
             app.memories.remove(it.string("id").orEmpty())
             ToolResult("Forgotten")
         },
-    ) + skillTools(app)
+    ) + skillTools(app) + todoTools(app)
 }
 
 private fun JsonObjectBuilder.field(name: String, type: String, description: String) = putJsonObject(name) {

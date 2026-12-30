@@ -93,6 +93,7 @@ internal fun CompanionSettings(app: App, onBack: () -> Unit) {
             Reach()
             Planned(app)
             Card(Modifier.fillMaxWidth()) { NavRow(t("skills.title"), t("skills.detail"), { skills = true }) }
+            ToDo(app)
             Remembered(app)
         }
     }
@@ -233,12 +234,31 @@ private fun Remembered(app: App) {
     Heading(t("companion.memories"), Modifier.padding(horizontal = space4))
     Card(Modifier.fillMaxWidth()) {
         if (memories.isEmpty()) Empty(t("companion.memories_empty"))
-        memories.asReversed().forEach { Removable(it.text, null) { deleted(language, language.text("companion.removed_memory"), app.memories.remove(it.id)) } }
+        memories.asReversed().forEach {
+            Removable(it.text, null, t("companion.remove")) { deleted(language, language.text("companion.removed_memory"), app.memories.remove(it.id)) }
+        }
     }
 }
 
 @Composable
-private fun Removable(title: String, detail: String?, onRemove: () -> Unit) = Row(
+private fun ToDo(app: App) {
+    val todos by app.todos.all.collectAsState()
+    val open = todos.filter { it.done == null }
+    val language = LocalLanguage.current
+    val dates = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(language.locale)
+    Heading(t("companion.todos"), Modifier.padding(horizontal = space4))
+    Card(Modifier.fillMaxWidth()) {
+        if (open.isEmpty()) Empty(t("companion.todos_empty"))
+        open.forEach {
+            Removable(it.text, it.due?.let { due -> t("companion.todo_due", "date" to dates.format(due)) }, t("companion.remove_todo")) {
+                deleted(language, language.text("companion.removed_todo"), app.todos.remove(it.id))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Removable(title: String, detail: String?, label: String, onRemove: () -> Unit) = Row(
     Modifier.fillMaxWidth().heightIn(min = 48.dp),
     Arrangement.spacedBy(space8), Alignment.CenterVertically,
 ) {
@@ -246,7 +266,7 @@ private fun Removable(title: String, detail: String?, onRemove: () -> Unit) = Ro
         Text(title, style = Type.body, color = colors.ink)
         if (detail != null) Text(detail, style = Type.caption, color = colors.ink3)
     }
-    OmpIconButton(Icons.Outlined.Close, t("companion.remove"), onRemove)
+    OmpIconButton(Icons.Outlined.Close, label, onRemove)
 }
 
 @Composable

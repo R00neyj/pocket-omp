@@ -15,6 +15,7 @@ import sh.omp.app.companion.NewsStore
 import sh.omp.app.companion.NoticeStore
 import sh.omp.app.companion.PhoneCalendar
 import sh.omp.app.companion.Schedules
+import sh.omp.app.companion.Todos
 import sh.omp.app.companion.Watches
 import sh.omp.app.companion.briefLines
 import sh.omp.app.companion.companionFolder
@@ -62,6 +63,8 @@ class App : Application() {
         private set
     lateinit var skills: Skills
         private set
+    lateinit var todos: Todos
+        private set
     lateinit var news: NewsStore
         private set
     lateinit var connections: Connections
@@ -89,6 +92,7 @@ class App : Application() {
         watches = Watches(this)
         notices = NoticeStore(this)
         memories = Memories(this)
+        todos = Todos(this)
         news = NewsStore(this)
         skills = Skills(this, companionFolder(environment.home))
         connections = Connections(File(filesDir, "connections.json"), MainScope())
