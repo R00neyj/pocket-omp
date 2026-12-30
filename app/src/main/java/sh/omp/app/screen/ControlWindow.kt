@@ -67,7 +67,7 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
      * With a [command] in view, an action that allows it first scrolls to its end. With [unfold], [title] and [detail]
      * already say what it does, and it is shown when that word is pressed.
      */
-    fun show(title: String, detail: String, state: PlanetState, actions: List<Action>, command: String? = null, unfold: String? = null) {
+    fun show(title: String, detail: String, state: PlanetState, actions: List<Action>, command: String? = null, unfold: String? = null, reads: Boolean = false) {
         // The frame is added first, so that it lies under the card.
         if (frame == null) removeCard()
         val around = frame ?: Frame().also {
@@ -82,7 +82,7 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
             frame = it
         }
         around.tint(if (state == PlanetState.Run) R.color.control_run else R.color.control_mark)
-        card(folded = false).update(title, detail, state, actions, command, unfold)
+        card(folded = false).update(title, detail, state, actions, command, unfold, reads)
     }
 
     /** A step left to the user. No frame: the screen is theirs. [body] is read, not run. */

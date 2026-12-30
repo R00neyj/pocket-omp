@@ -277,7 +277,11 @@ class AgentController(
     fun show(on: Boolean) {
         visible = on
         if (on) KeepAliveService.clearAlert(context)
+        // What was asked in here would lie hidden behind the app the agent goes on in.
+        else for (task in tasks.values) if (task.usesScreen) task.prompts.forEach(::askOnCard)
     }
+
+    private fun askOnCard(prompt: Prompt<*>) = if (prompt is PermissionPrompt) ScreenService.approve(prompt) else ScreenService.askToReturn()
 
     /** The conversation whose page is open. With the app in front, what is said there is read as it arrives. */
     var open: AgentTask? = null
@@ -1070,9 +1074,7 @@ class AgentController(
         if (asking.prompts.isEmpty()) asking.waitingSince = System.currentTimeMillis()
         asking.prompts += prompt
         if (visible) moments.tryEmit(Moment.Ask) else KeepAliveService.alert(context, say("screen_control.waiting"), summary.take(120))
-        if (!visible && asking.usesScreen) {
-            if (prompt is PermissionPrompt) ScreenService.approve(prompt) else ScreenService.askToReturn()
-        }
+        if (!visible && asking.usesScreen) askOnCard(prompt)
         try {
             prompt.answer.await()
         } finally {

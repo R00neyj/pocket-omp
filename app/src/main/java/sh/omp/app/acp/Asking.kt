@@ -29,29 +29,44 @@ private const val REST = """[^;&|\n]*"""
 /** Reaches another computer. */
 private val OUTSIDE = Regex("""\b(?:curl|wget|ssh|scp|sftp|rsync|nc|telnet|gh)\b|git\b$REST\bpush\b|https?://|wss?://""")
 
-/** A question in the user's words: what happens, and what is known about it. */
-class Question(val title: String, val about: String)
+/** A question in the user's words: what happens, and what is known about it. Not [known] when the app could not tell what the command does or to what. */
+class Question(val title: String, val about: String, val known: Boolean)
 
-/** Longer commands are not searched: the patterns would take too long, and nobody would learn it from a sentence. */
+/** Longer lines are not searched: the patterns would take too long. */
 private const val LONGEST = 4_000
+private const val LONGEST_SCRIPT = 200_000
 private const val LONG_NAME = 60
+private val ADDRESS = Regex("""(?:https?|wss?)://([^/\s'"`?#<>)]+)""")
 
 /** Made from the command itself, not from what the agent says about it. What cannot be told is said to be unknown. */
 internal fun Language.question(command: String, folder: String? = null): Question {
-    if (command.length > LONGEST) return Question(text("approval.ask.unknown"), text("approval.ask.unknown_why"))
-    val deeds = Deed.entries.filter { it.regex.containsMatchIn(command) }
-    val outside = OUTSIDE.containsMatchIn(command)
-    val first = deeds.firstOrNull() ?: return Question(text(if (outside) "approval.ask.outside" else "approval.ask.unknown"), text("approval.ask.unknown_why"))
+    // No pattern spans lines, so a long script is searched line by line.
+    val lines = if (command.length > LONGEST_SCRIPT) emptyList() else command.replace("\\\n", " ").lines()
+    if (lines.isEmpty() || lines.any { it.length > LONGEST }) return Question(text("approval.ask.unknown"), text("approval.ask.unknown_why"), known = false)
+    val deeds = Deed.entries.filter { deed -> lines.any(deed.regex::containsMatchIn) }
+    val outside = lines.any(OUTSIDE::containsMatchIn)
+    val hosts = lines.flatMap { line -> ADDRESS.findAll(line).map { it.groupValues[1].substringAfterLast('@') } }.distinct()
+    val where = if (hosts.isEmpty()) null else text("approval.ask.hosts", "hosts" to hosts.joinToString(", ") { it.shortened() })
+    val first = deeds.firstOrNull()
+        ?: return Question(text(if (outside) "approval.ask.outside" else "approval.ask.unknown"), listOfNotNull(text("approval.ask.unknown_why"), where).joinToString("\n"), known = false)
+    val names = if (Deed.Files in deeds && command.length <= LONGEST) deleted(command, folder) else null
     val about = buildList {
         if (first in GONE) add(text("approval.delete_warning"))
         if (deeds.size > 1) add(text("approval.ask.also", "what" to deeds.drop(1).joinToString(", ") { text("approval.deed.${it.key}") }))
         // These reach other people anyway; for the rest it is worth saying.
         if (outside && deeds.all { it in LOCAL || it == Deed.Link }) add(text("approval.ask.also_outside"))
+        where?.let(::add)
         // Names come last and all of them: a long one must not push a warning out of sight, nor many hide the one that matters.
-        if (Deed.Files in deeds) add(deleted(command, folder)?.joinToString("\n") { if (it.length <= LONG_NAME) it else it.take(LONG_NAME / 2) + "…" + it.takeLast(LONG_NAME / 2) } ?: text("approval.ask.unclear"))
+        if (Deed.Files in deeds) {
+            if (names != null) addAll(names.map { it.shortened() })
+            // No code here: whoever cannot read it would just allow. The words say what may happen and what to do.
+            else add(text("approval.ask.unclear"))
+        }
     }
-    return Question(text("approval.ask.${first.key}"), about.joinToString("\n"))
+    return Question(text("approval.ask.${first.key}"), about.joinToString("\n"), known = Deed.Files !in deeds || names != null)
 }
+
+private fun String.shortened() = if (length <= LONG_NAME) this else take(LONG_NAME / 2) + "…" + takeLast(LONG_NAME / 2)
 
 private val LOCAL = setOf(Deed.Files, Deed.Commits, Deed.Untracked, Deed.Changes, Deed.Branch)
 private val GONE = LOCAL + setOf(Deed.Repository, Deed.GitHubDelete, Deed.RemoteBranch, Deed.ForcePush)

@@ -262,17 +262,19 @@ class ScreenService : AccessibilityService() {
         fun reply(kind: String) { prompt.reply(prompt.options.firstOrNull { it.kind == kind }?.id) }
         val delete = prompt.kind == PermissionPrompt.Kind.Delete
         val question = prompt.command?.let { language.question(it, prompt.folder) }
-        // What does not fit the few lines of the card goes where it must be scrolled through before allowing.
+        // What does not fit the few lines of the card goes where it must be scrolled through before allowing. The
+        // command itself is then left to the app: scrolling past its code would teach nobody anything.
         val long = question?.about?.takeIf { it.length > ABOUT_FITS || it.count { c -> c == '\n' } > 2 }
+        val sure = question?.known != false
         window.show(
             question?.title ?: language.text(if (delete) "approval.delete_title" else "approval.other_title"),
             if (long != null) "" else question?.about ?: if (delete) language.text("approval.delete_warning") else prompt.why.orEmpty(), PlanetState.Wait,
             listOfNotNull(
-                action("approval.deny", primary = false, allows = false) { reply("reject_once") },
+                action("approval.deny", primary = !sure, allows = false) { reply("reject_once") },
                 if (prompt.remember == null) null else action("approval.allow_always", primary = false, allows = true) { prompt.allowAlways() },
-                action("approval.allow_once", primary = true, allows = true) { reply("allow_once") },
+                action("approval.allow_once", primary = sure, allows = true) { reply("allow_once") },
             ),
-            if (long != null) long + "\n\n" + prompt.detail else prompt.detail, unfold = question?.takeIf { long == null }?.let { language.text("approval.details") },
+            long ?: prompt.detail, unfold = question?.takeIf { long == null }?.let { language.text("approval.details") }, reads = long != null,
         )
     }
 
@@ -761,6 +763,7 @@ class ScreenService : AccessibilityService() {
         fun approve(prompt: PermissionPrompt) {
             val current = service?.takeIf { _control.value } ?: return
             if (current.locked || prompt.options.none { it.kind == "allow_once" }) return askToReturn()
+            if (prompt in current.approvals.value) return
             current.approvals.value += prompt
             if (current.question == null && current.approvals.value.size == 1) current.showApproval(prompt)
         }

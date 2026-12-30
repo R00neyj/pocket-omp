@@ -11,6 +11,8 @@ import sh.omp.app.acp.Deed
 import sh.omp.app.acp.deleteSessionFiles
 import sh.omp.app.acp.deleted
 import sh.omp.app.acp.deletesOnlyTemporary
+import sh.omp.app.acp.question
+import sh.omp.app.i18n.Languages
 import java.io.File
 
 class AskingTest {
@@ -54,6 +56,25 @@ class AskingTest {
         assertEquals(listOf("/other/a"), deleted("rm a", "/other"))
         assertEquals(6, deleted("rm a b c d e projects")!!.size)
         for (unclear in listOf("rm -f a; find . -type f | xargs rm", "cd \$X; rm a", "rm -rf \$DIR", "find . -name x -delete", "for i in *; do rm \$i; done", "sh -c 'rm x'")) assertNull(unclear, deleted(unclear))
+    }
+
+    @Test
+    fun aLongScriptIsAskedInAFewLines() {
+        val korean = Languages({ File("src/main/assets", it).inputStream() }, File("no packs")) { pattern, _, args ->
+            args.entries.fold(pattern) { text, (name, value) -> text.replace("{$name}", "$value") }
+        }.select("ko")
+        val padding = (1..80).joinToString("\n") { "console.log('step $it of a long script that nobody reads on a phone')" }
+        val cleaning = korean.question("cat > a.js <<'E'\n$padding\nfetch('https://user@my.omp.sh/x')\nE\nnode a.js\n  rm -rf \"\$OUT\"")
+        assertEquals("파일을 삭제할까요?", cleaning.title)
+        assertEquals(listOf("삭제하면 되돌릴 수 없어요", "외부에도 접속해요", "명령에 적힌 주소: my.omp.sh", korean.text("approval.ask.unclear")), cleaning.about.lines())
+        assertFalse(cleaning.about, "rm" in cleaning.about)
+        assertFalse(cleaning.known)
+        assertTrue(korean.question("rm a.txt").known && korean.question("git push -f").known)
+        val connecting = korean.question("$padding\ncurl https://a.b/c")
+        assertEquals("외부에 접속하는 명령을 실행할까요?", connecting.title)
+        assertTrue(connecting.about, connecting.about.endsWith("a.b"))
+        // A line too long to search is said to be unknown, whatever else is there.
+        assertEquals("확인되지 않은 명령을 실행할까요?", korean.question("rm a\n" + "git push ".repeat(1000)).title)
     }
 
     @Test

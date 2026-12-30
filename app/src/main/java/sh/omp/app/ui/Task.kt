@@ -959,10 +959,13 @@ private fun ColumnScope.Permission(prompt: PermissionPrompt, waiting: Int, onRed
     val below = if (!open || scroll.maxValue == Int.MAX_VALUE) 0 else ceil((scroll.maxValue - scroll.value) / line).toInt()
     if (below > 0) Text(t("approval.more_below", "count" to below), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.omp)
     CompositionLocalProvider(LocalTap provides Tap.None) {
-        option("allow_once")?.let { OmpButton(t("approval.allow_once"), { choose(it) }, enabled = read) }
+        // Where the app cannot tell what a command does, allowing is not what stands out.
+        val unsure = question?.known == false
+        val no = if (unsure) ButtonKind.Primary else ButtonKind.Quiet
+        option("allow_once")?.let { OmpButton(t("approval.allow_once"), { choose(it) }, enabled = read, kind = if (unsure) ButtonKind.Quiet else ButtonKind.Primary) }
         val always = option("allow_always")
-        if (always != null) Pair(t("approval.deny"), { choose(option("reject_once")) }, t("approval.allow_task"), { if (read) choose(always) }, endKind = ButtonKind.Quiet)
-        else OmpButton(t("approval.deny"), { choose(option("reject_once")) }, kind = ButtonKind.Quiet)
+        if (always != null) Pair(t("approval.deny"), { choose(option("reject_once")) }, t("approval.allow_task"), { if (read) choose(always) }, startKind = no, endKind = ButtonKind.Quiet)
+        else OmpButton(t("approval.deny"), { choose(option("reject_once")) }, kind = no)
         if (prompt.remember != null) OmpButton(t("approval.allow_project"), {
             if (armed) {
                 haptic.feel(Tap.Allow)
