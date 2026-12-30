@@ -252,8 +252,12 @@ internal fun losesNothing(
 
 /** What the file tools last wrote in this conversation, by real path. */
 internal fun written(entries: List<Entry>): Map<String, String> = buildMap {
-    for (entry in entries) if (entry is Entry.Tool && entry.status == "completed") for (diff in entry.diffs) {
-        if (File(diff.path).isAbsolute) realPath(diff.path)?.let { put(it, diff.new) }
+    fun wrote(path: String, text: String) {
+        if (File(path).isAbsolute) realPath(path)?.let { put(it, text) }
+    }
+    for (entry in entries) if (entry is Entry.Tool && entry.status == "completed") {
+        if (entry.path != null && entry.wrote != null) wrote(entry.path, entry.wrote)
+        for (diff in entry.diffs) wrote(diff.path, diff.new)
     }
 }
 

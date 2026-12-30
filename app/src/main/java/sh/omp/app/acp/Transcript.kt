@@ -38,6 +38,8 @@ sealed interface Entry {
         /** For a call to a connected service: its id, and which of its tools. */
         val service: String? = null,
         val action: String? = null,
+        /** All of the file at [path], from a call that wrote it whole: omp sends no diff for that. */
+        val wrote: String? = null,
     ) : Entry {
         val running get() = status == "pending" || status == "in_progress"
     }
@@ -201,6 +203,7 @@ class Transcript {
             diffs = diffs.ifEmpty { old.diffs },
             intent = update.obj("_meta")?.string("intent") ?: old.intent,
             path = update.objects("locations").firstOrNull()?.string("path") ?: old.path,
+            wrote = update.takeIf { it.string("kind") == "edit" }?.obj("rawInput")?.string("content") ?: old.wrote,
         )
         val now = if (live) System.currentTimeMillis() else null
         val timed = next.copy(startedAt = next.startedAt ?: now.takeIf { at < 0 }, endedAt = next.endedAt ?: now.takeIf { !next.running })

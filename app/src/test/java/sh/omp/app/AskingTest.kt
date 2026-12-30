@@ -66,6 +66,8 @@ class AskingTest {
         assertTrue(unchanged(file.path, written(calls)))
         assertFalse(unchanged(file.path, written(calls.take(1))))
         assertFalse(unchanged(file.path, written(calls.map { it.copy(status = "failed") })))
+        val whole = Entry.Tool("b", "", "edit", "completed", path = file.path, wrote = "print(1)")
+        assertTrue(unchanged(file.path, written(calls.take(1) + whole)))
         file.writeText("print(2)")
         assertFalse(unchanged(file.path, written(calls)))
         assertFalse(unchanged(folder.root.path, written(calls)))
