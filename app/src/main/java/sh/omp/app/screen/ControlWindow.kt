@@ -14,6 +14,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.RoundedCorner
 import android.view.View
@@ -251,8 +252,13 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
         }
 
         private fun press(action: Action) {
-            if (action.allows && scroller.visibility == VISIBLE && scroller.canScrollVertically(1)) scroller.smoothScrollBy(0, scroller.height * 3 / 4)
-            else action.run.invoke()
+            if (action.allows && scroller.visibility == VISIBLE && scroller.canScrollVertically(1)) {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                scroller.smoothScrollBy(0, scroller.height * 3 / 4)
+            } else {
+                performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                action.run.invoke()
+            }
         }
 
         fun update(title: String, detail: String, state: PlanetState, actions: List<Action>, command: String?) {

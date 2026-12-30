@@ -1,6 +1,5 @@
 package sh.omp.app.ui
 
-import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,7 +20,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -63,14 +61,9 @@ fun MarkIcon(mark: Mark, on: Boolean, enabled: Boolean) {
 /** The whole row toggles. When it cannot, [detail] says why. */
 @Composable
 fun MarkRow(mark: Mark, title: String, detail: String?, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    val view = LocalView.current
-    val change = {
-        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        onChange(!on)
-    }
     val role = when (mark) { Mark.Switch -> Role.Switch; Mark.Check -> Role.Checkbox; Mark.Radio -> Role.RadioButton }
     Row(
-        modifier.fillMaxWidth().pressable(change, enabled = enabled, shape = RowShape, role = role)
+        modifier.fillMaxWidth().pressable({ onChange(!on) }, enabled = enabled, shape = RowShape, role = role)
             .semantics { toggleableState = ToggleableState(on) }.heightIn(min = 48.dp).padding(vertical = space8),
         Arrangement.spacedBy(space12), Alignment.CenterVertically,
     ) {

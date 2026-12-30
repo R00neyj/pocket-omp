@@ -1,6 +1,5 @@
 package sh.omp.app.ui
 
-import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +36,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -232,13 +230,7 @@ private fun SettingRow(view: AdvancedView, setting: OmpSetting, onOpen: (String)
     val toggle = setting.type == "boolean"
     val on = toggle && (setting.value as? JsonPrimitive)?.booleanOrNull == true
     val enabled = !policy && !pending
-    val haptics = LocalView.current
-    val click = {
-        if (toggle) {
-            haptics.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            view.write(setting, JsonPrimitive(!on), null)
-        } else onOpen(setting.key)
-    }
+    val click = { if (toggle) view.write(setting, JsonPrimitive(!on), null) else onOpen(setting.key) }
     val language = LocalLanguage.current
     val text = language.setting(setting.key)
     val label = text?.label

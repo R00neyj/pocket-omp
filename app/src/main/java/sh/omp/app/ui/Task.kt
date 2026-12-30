@@ -274,7 +274,7 @@ private fun Talk(view: TaskView, modifier: Modifier) {
 private fun Remark(entry: Entry.Notice) {
     var open by rememberSaveable { mutableStateOf(false) }
     Text(
-        entry.text, Modifier.clickable { open = !open }, style = Type.caption, color = if (entry.error) colors.red else colors.ink3,
+        entry.text, Modifier.clickable(onClick = withHaptic { open = !open }), style = Type.caption, color = if (entry.error) colors.red else colors.ink3,
         maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
     )
 }
@@ -296,7 +296,7 @@ private fun Mine(entry: Entry.User) = BoxWithConstraints(Modifier.fillMaxWidth()
     var long by remember { mutableStateOf(false) }
     Column(
         Modifier.widthIn(max = maxWidth * 0.85f).background(colors.raised, RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp))
-            .clickable(enabled = long || open) { open = !open }.padding(horizontal = space12, vertical = space8),
+            .clickable(enabled = long || open, onClick = withHaptic { open = !open }).padding(horizontal = space12, vertical = space8),
     ) {
         if (entry.text.isNotEmpty()) SelectionContainer {
             Text(
@@ -549,8 +549,9 @@ internal fun Composer(
                 transcript.usage?.cost?.takeIf { it > 0 }?.let { Text(Format.cost(it), Modifier.padding(horizontal = space4), style = Type.captionNumber, color = colors.ink2, softWrap = false) }
                 val ready = draft.isNotBlank() || images.isNotEmpty()
                 if (!ready && !running && listen != null) OmpIconButton(Icons.Outlined.Mic, t("composer.speak"), listen)
-                if (running && !ready) OmpIconButton(Icons.Filled.Stop, t("common.stop"), onStop, solid = true)
-                else OmpIconButton(Icons.Outlined.ArrowUpward, t("common.send"), {
+                if (running && !ready) CompositionLocalProvider(LocalTapHaptic provides HapticFeedbackConstants.CONFIRM) {
+                    OmpIconButton(Icons.Filled.Stop, t("common.stop"), onStop, solid = true)
+                } else OmpIconButton(Icons.Outlined.ArrowUpward, t("common.send"), {
                     // The draft is cleared first: a refused message puts itself back.
                     val sent = images
                     onDraft("")
@@ -802,17 +803,19 @@ private fun ColumnScope.Permission(prompt: PermissionPrompt, waiting: Int, onRed
     SelectionContainer(Modifier.weight(1f, fill = false)) { Code(prompt.detail, Modifier.heightIn(max = 320.dp).verticalScroll(scroll), wrap = true) }
     val below = if (scroll.maxValue == Int.MAX_VALUE) 0 else ceil((scroll.maxValue - scroll.value) / line).toInt()
     if (below > 0) Text(t("approval.more_below", "count" to below), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.omp)
-    option("allow_once")?.let { OmpButton(t("approval.allow_once"), { choose(it) }, enabled = read) }
-    val always = option("allow_always")
-    if (always != null) Pair(t("approval.deny"), { choose(option("reject_once")) }, t("approval.allow_task"), { if (read) choose(always) }, endKind = ButtonKind.Quiet)
-    else OmpButton(t("approval.deny"), { choose(option("reject_once")) }, kind = ButtonKind.Quiet)
-    if (prompt.remember != null) OmpButton(t("approval.allow_project"), {
-        if (armed) {
-            haptic.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-            prompt.allowAlways()
-        }
-    }, enabled = read, kind = ButtonKind.Quiet)
-    OmpButton(t("approval.redirect"), { choose(option("reject_once")); if (armed) onRedirect() }, kind = ButtonKind.Text)
+    CompositionLocalProvider(LocalTapHaptic provides null) {
+        option("allow_once")?.let { OmpButton(t("approval.allow_once"), { choose(it) }, enabled = read) }
+        val always = option("allow_always")
+        if (always != null) Pair(t("approval.deny"), { choose(option("reject_once")) }, t("approval.allow_task"), { if (read) choose(always) }, endKind = ButtonKind.Quiet)
+        else OmpButton(t("approval.deny"), { choose(option("reject_once")) }, kind = ButtonKind.Quiet)
+        if (prompt.remember != null) OmpButton(t("approval.allow_project"), {
+            if (armed) {
+                haptic.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                prompt.allowAlways()
+            }
+        }, enabled = read, kind = ButtonKind.Quiet)
+        OmpButton(t("approval.redirect"), { choose(option("reject_once")); if (armed) onRedirect() }, kind = ButtonKind.Text)
+    }
 }
 
 private const val MINE_LINES = 10

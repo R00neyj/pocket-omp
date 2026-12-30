@@ -121,13 +121,11 @@ private const val TONGUES = 7
 internal fun EffortButton(option: String, offered: List<String>, onPick: (String) -> Unit, onOpen: () -> Unit) {
     // Quick taps must not wait for omp's answer to each one.
     var shown by remember(option) { mutableStateOf(option) }
-    val view = LocalView.current
     val name = effort(shown, shown)
     val label = t("option.thought_level")
     Row(
         Modifier.pressable({
             nextEffort(shown, offered)?.let {
-                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 shown = it
                 onPick(it)
             }

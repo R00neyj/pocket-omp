@@ -36,6 +36,7 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -71,6 +72,20 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+/** The [HapticFeedbackConstants] a tap gives. Null where a tap may be ignored, so the caller vibrates once it counts. */
+val LocalTapHaptic = staticCompositionLocalOf<Int?> { HapticFeedbackConstants.CLOCK_TICK }
+
+/** [onClick] with the tap's vibration. The phone's own touch vibration setting applies. */
+@Composable
+fun withHaptic(onClick: () -> Unit): () -> Unit {
+    val haptic = LocalTapHaptic.current ?: return onClick
+    val view = LocalView.current
+    return {
+        view.performHapticFeedback(haptic)
+        onClick()
+    }
+}
+
 /**
  * The one press, hover and focus look of docs/design/components/states.md, coloured by the content colour
  * in effect where the modifier is applied. The focus ring lies outside [shape], so do not clip before this.
@@ -88,7 +103,7 @@ fun Modifier.pressable(
     enabled = enabled,
     role = role,
     onLongClick = onLongClick,
-    onClick = onClick,
+    onClick = withHaptic(onClick),
 )
 
 private data class PressIndication(val shape: Shape) : IndicationNodeFactory {

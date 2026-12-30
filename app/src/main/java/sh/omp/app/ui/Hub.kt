@@ -1,5 +1,6 @@
 package sh.omp.app.ui
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +49,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -188,8 +191,18 @@ private fun Ask(item: HubState.Waiting, modifier: Modifier) = Card(modifier.fill
         maxLines = COMMAND_LINES, overflow = TextOverflow.Ellipsis, onTextLayout = { whole = !it.hasVisualOverflow },
     )
     val approve = item.approve
-    if (whole && approve != null) Pair(t("approval.view"), item.open, t("approval.allow_once"), { if (armed) approve() })
-    else OmpButton(t("approval.view"), item.open)
+    if (whole && approve != null) {
+        val view = LocalView.current
+        val open = withHaptic(item.open)
+        CompositionLocalProvider(LocalTapHaptic provides null) {
+            Pair(t("approval.view"), open, t("approval.allow_once"), {
+                if (armed) {
+                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    approve()
+                }
+            })
+        }
+    } else OmpButton(t("approval.view"), item.open)
 }
 
 /** The one row with an outline: it is the agent that hands out the work, not one more conversation. */
