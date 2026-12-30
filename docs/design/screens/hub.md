@@ -28,7 +28,7 @@
 
 ## 바로가기
 
-"Stencil이 만든 omp로 움직여요" 아래에 omp.sh와 stencil.so 버튼을 둔다. 브라우저로 연다. 설정의 앱 정보에도 같은 버튼과 함께 "omp와 Stencil의 공식 앱이 아니에요"라고 적고, omp의 MIT 라이선스 전문을 볼 수 있게 한다.
+"Stencil이 만든 omp로 작동해요" 아래에 omp.sh와 stencil.so 버튼을 둔다. 브라우저로 연다. 설정의 앱 정보에도 같은 버튼과 함께 "omp와 Stencil의 공식 앱이 아니에요"라고 적고, omp의 MIT 라이선스 전문을 볼 수 있게 한다.
 
 ## 문구
 

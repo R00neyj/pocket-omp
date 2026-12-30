@@ -24,7 +24,7 @@
     "hub.see_all": "모두 보기",
     "hub.done.changed": "파일 {count, plural, other {#개}} 변경",
     "hub.done.answered": "답변 완료",
-    "hub.credit": "Stencil이 만든 omp로 움직여요",
+    "hub.credit": "Stencil이 만든 omp로 작동해요",
     "conversation.input": "추가 요청 입력",
     "conversation.worked": "{duration} 동안 작업",
     "conversation.stopped": "작업 멈춤",
