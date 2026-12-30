@@ -3,6 +3,7 @@ package sh.omp.app.acp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -34,10 +35,8 @@ internal class SharedOmp private constructor(private val process: Process) {
         environment: Environment, folder: File, session: String, view: Boolean, variables: Map<String, String>,
     ): String = withContext(Dispatchers.IO) {
         val omp = environment.binary("omp").path
-        fun ask(vararg args: String): JsonObject? {
-            val answer = environment.process(listOf(omp, "collab") + args, folder, variables).redirectError(File("/dev/null")).start()
-            val said = answer.inputStream.bufferedReader().readText()
-            answer.waitFor()
+        suspend fun ask(vararg args: String): JsonObject? {
+            val said = answerOf(environment.process(listOf(omp, "collab") + args, folder, variables).redirectError(File("/dev/null")).start(), ANSWER_MS) ?: return null
             return try {
                 Json.parseToJsonElement(said) as? JsonObject
             } catch (_: SerializationException) {
@@ -57,6 +56,7 @@ internal class SharedOmp private constructor(private val process: Process) {
     companion object {
         private const val START_MS = 45_000L
         private const val LOOK_MS = 1_000L
+        private const val ANSWER_MS = 15_000L
         private const val END_SECONDS = 10L
         private const val SETTLE_MS = 2_500L
 
@@ -67,6 +67,19 @@ internal class SharedOmp private constructor(private val process: Process) {
                 .redirectErrorStream(true).redirectOutput(File("/dev/null")).start(),
         )
     }
+}
+
+/**
+ * What [process] printed, or null if it did not end within [limit] ms. It is looked at rather than read to its end:
+ * a blocked read cannot be cancelled, and whoever ends the sharing waits for this. Only for answers that fit in a pipe.
+ */
+internal suspend fun answerOf(process: Process, limit: Long): String? = try {
+    withTimeoutOrNull(limit) {
+        while (process.isAlive) delay(50)
+        process.inputStream.bufferedReader().readText()
+    }
+} finally {
+    process.destroyForcibly()
 }
 
 /** One shell line that gives the terminal a size and runs [command] in place of the shell. */

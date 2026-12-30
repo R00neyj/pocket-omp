@@ -77,6 +77,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -194,6 +196,7 @@ class TaskView(
     val appCommands: Boolean = false,
     /** The link while this conversation is shared. A card of an earlier sharing has nothing to open or end. */
     val sharedLink: String? = null,
+    val images: SnapshotStateList<Attachment> = mutableStateListOf(),
 )
 
 class TaskActions(
@@ -218,7 +221,7 @@ fun TaskScreen(view: TaskView, actions: TaskActions) {
             if (view.running) Live(view)
             if (view.running) SubAgents(view.transcript.agents)
             Todos(view.transcript.plan)
-            if (view.draft != null) Composer(view.transcript, view.running, view.draft, view.assistant?.let { t("omp.input", "name" to it.name) } ?: t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, catalog = view.catalog, start = view.assistant?.start, onStarted = { view.assistant?.started?.invoke() }, appCommands = view.appCommands)
+            if (view.draft != null) Composer(view.transcript, view.running, view.draft, view.assistant?.let { t("omp.input", "name" to it.name) } ?: t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, images = view.images, catalog = view.catalog, start = view.assistant?.start, onStarted = { view.assistant?.started?.invoke() }, appCommands = view.appCommands)
         }
         Approval(view.prompts) { typing.requestFocus() }
     }
@@ -537,7 +540,7 @@ private val ENGINES = listOf("omp" to "omp", "agy" to "agy · Antigravity")
 internal fun Composer(
     transcript: Transcript, running: Boolean, draft: String, hint: String, onDraft: (String) -> Unit, onSend: (String, List<Attachment>) -> Unit,
     onStop: () -> Unit, onOption: (ConfigOption, String) -> Unit, typing: FocusRequester = remember { FocusRequester() }, projects: Projects? = null,
-    catalog: Map<String, ModelInfo> = emptyMap(), engines: EngineChoice? = null,
+    images: SnapshotStateList<Attachment> = remember { mutableStateListOf() }, catalog: Map<String, ModelInfo> = emptyMap(), engines: EngineChoice? = null,
     /** [Quick.TYPE] opens the keyboard, [Quick.SPEAK] listens. */
     start: String? = null, onStarted: () -> Unit = {}, appCommands: Boolean = false,
 ) {
@@ -553,10 +556,9 @@ internal fun Composer(
     var explaining by remember { mutableStateOf(false) }
     var choosingProject by remember { mutableStateOf(false) }
     var choosingEngine by remember { mutableStateOf(false) }
-    var images by remember(if (projects == null) transcript else Unit) { mutableStateOf(emptyList<Attachment>()) }
     var choosing by remember { mutableStateOf(false) }
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch { images = images + readImage(context, uri) }
+        if (uri != null) scope.launch { images += readImage(context, uri) }
     }
     fun pickImage() = photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     if (draft.startsWith("/") && ' ' !in draft && '\n' !in draft) Commands(if (appCommands) withAppCommands(transcript.commands) else transcript.commands, draft.drop(1)) { onDraft("/$it ") }
@@ -579,7 +581,7 @@ internal fun Composer(
                 OmpIconButton(Icons.Outlined.Add, t(if (projects == null) "conversation.attach" else "composer.add"), { if (projects == null) pickImage() else adding = true })
                 if (images.isNotEmpty()) Text(
                     t("conversation.images", "count" to images.size) + " ✕",
-                    Modifier.pressable({ images = emptyList() }, shape = RoundedCornerShape(8.dp), role = Role.Button).padding(space8), style = Type.caption, color = colors.ink2, softWrap = false,
+                    Modifier.pressable(images::clear, shape = RoundedCornerShape(8.dp), role = Role.Button).padding(space8), style = Type.caption, color = colors.ink2, softWrap = false,
                 )
                 val model = transcript.options.firstOrNull { it.category == "model" }
                 val thinking = transcript.options.firstOrNull { it.category == "thought_level" }
@@ -601,9 +603,9 @@ internal fun Composer(
                     if (stops) OmpIconButton(Icons.Filled.Stop, t("common.stop"), onStop, solid = true)
                     else OmpIconButton(Icons.Outlined.ArrowUpward, t("common.send"), {
                         // The draft is cleared first: a refused message puts itself back.
-                        val sent = images
+                        val sent = images.toList()
                         onDraft("")
-                        images = emptyList()
+                        images.clear()
                         onSend(draft.trim(), sent)
                     }, solid = ready, enabled = ready)
                 }

@@ -1,12 +1,22 @@
 package sh.omp.app
 
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 import sh.omp.app.acp.AppCommand
 import sh.omp.app.acp.Typed
+import sh.omp.app.acp.answerOf
 import sh.omp.app.acp.asTask
 import sh.omp.app.acp.classify
 import sh.omp.app.acp.terminalCommand
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.concurrent.CountDownLatch
 
 class SlashCommandsTest {
     private val listed = listOf("model", "plan", "move", "btw", "skill:notes", "team:ship", "init")
@@ -44,6 +54,32 @@ class SlashCommandsTest {
     fun anAgentsWordsNeverRunACommand() {
         for (prompt in listOf("/collab", "\n/share", "\uFEFF /collab", "\u00A0/plan")) assertEquals("Task: $prompt", asTask(prompt))
         assertEquals("fix /tmp", asTask("fix /tmp"))
+    }
+
+    /** A program that prints nothing and stays until it is killed. */
+    private class Stuck : Process() {
+        val killed = CountDownLatch(1)
+        override fun getOutputStream(): OutputStream = OutputStream.nullOutputStream()
+        override fun getInputStream() = object : InputStream() {
+            override fun read(): Int { killed.await(); return -1 }
+        }
+        override fun getErrorStream(): InputStream = InputStream.nullInputStream()
+        override fun waitFor(): Int { killed.await(); return 1 }
+        override fun exitValue() = if (killed.count == 0L) 1 else throw IllegalThreadStateException()
+        override fun destroy() = killed.countDown()
+    }
+
+    @Test(timeout = 5_000)
+    fun aStuckAnswerIsGivenUpAndCancelled() = runBlocking {
+        val slow = Stuck()
+        assertNull(answerOf(slow, 100))
+        assertFalse(slow.isAlive)
+
+        val dropped = Stuck()
+        val asking = launch { answerOf(dropped, 60_000) }
+        yield()
+        asking.cancelAndJoin()
+        assertFalse(dropped.isAlive)
     }
 
     @Test

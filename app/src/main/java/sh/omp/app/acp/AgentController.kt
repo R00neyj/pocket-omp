@@ -183,6 +183,8 @@ class AgentTask(val id: String, val cwd: String, /** The one lasting chat with t
     internal var turns = 0
     /** What the user has typed here and not sent. */
     var draft by mutableStateOf("")
+    /** Pictures attached to [draft]. */
+    val images = mutableStateListOf<Attachment>()
     /** When the current turn began. */
     var startedAt by mutableLongStateOf(0)
         internal set
@@ -693,26 +695,37 @@ class AgentController(
     }
 
     private fun send(target: AgentTask, text: String, images: List<Attachment> = emptyList()) {
-        if (!engine.extras || !isCommand(text)) return if (isShared(target)) refuse(target, text, say("collab.elsewhere")) else deliver(target, text, images)
+        if (!engine.extras || !isCommand(text)) return if (isShared(target)) refuse(target, text, images, say("collab.elsewhere")) else deliver(target, text, images)
         act(target) {
             // A conversation just opened has not been told its commands yet.
             if (target.transcript.commands.isEmpty()) withTimeoutOrNull(COMMANDS_WAIT) { snapshotFlow { target.transcript.commands }.first { it.isNotEmpty() } }
             val typed = classify(text, target.transcript.commands.map { it.name })
-            if (isShared(target) && typed !is Typed.App) return@act refuse(target, text, say("collab.elsewhere"))
+            if (isShared(target) && typed !is Typed.App) return@act refuse(target, text, images, say("collab.elsewhere"))
             when (typed) {
                 Typed.Message -> deliver(target, text, images)
-                is Typed.App -> perform(target, typed)
-                is Typed.Unsupported -> refuse(target, text, say("command.unsupported", "name" to typed.name))
+                is Typed.App -> {
+                    // The app's commands take no pictures.
+                    target.images += images
+                    perform(target, typed)
+                }
+                is Typed.Unsupported -> refuse(target, text, images, say("command.unsupported", "name" to typed.name))
                 // omp takes no command into a turn under way: it would reach the model, or end the turn.
-                is Typed.Command -> if (target.running) refuse(target, text, say("command.busy")) else deliver(target, typed.text, images, command = true)
+                is Typed.Command -> if (target.running) refuse(target, text, images, say("command.busy")) else deliver(target, typed.text, images, command = true)
             }
         }
     }
 
-    /** Nothing is sent, and the words stay to be changed. */
-    private fun refuse(target: AgentTask, text: String, why: String) {
+    /** Nothing is sent, and the message stays to be changed. */
+    private fun refuse(target: AgentTask, text: String, images: List<Attachment>, why: String) {
         target.transcript.entries += Entry.Notice(why)
-        if (target.draft.isEmpty()) target.draft = text
+        giveBack(target, text, images)
+    }
+
+    /** Puts an unsent message back where it was written, unless another has been begun there. */
+    private fun giveBack(target: AgentTask, text: String, images: List<Attachment>) {
+        if (target.draft.isNotEmpty() || target.images.isNotEmpty()) return
+        target.draft = text
+        target.images += images
     }
 
     /** A note in the conversation, or where there is none yet, a passing one. */
@@ -854,8 +867,8 @@ class AgentController(
             try {
                 turn(target, message, images)
             } catch (e: Exception) {
-                // Nothing came of it, so the words go back to where they can be sent again.
-                if (target.draft.isEmpty() && target.transcript.entries.lastOrNull() is Entry.User) target.draft = text
+                // Nothing came of it, so the message goes back to where it can be sent again.
+                if (target.transcript.entries.lastOrNull() is Entry.User) giveBack(target, text, images)
                 throw e
             }
         }

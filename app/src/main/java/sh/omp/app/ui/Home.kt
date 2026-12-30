@@ -28,6 +28,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,6 +51,7 @@ import sh.omp.app.acp.Moment
 import sh.omp.app.acp.AgentStatus
 import sh.omp.app.acp.AgentTask
 import sh.omp.app.acp.AppCommand
+import sh.omp.app.acp.Attachment
 import sh.omp.app.acp.Begun
 import sh.omp.app.acp.Entry
 import sh.omp.app.acp.FormPrompt
@@ -142,6 +144,7 @@ fun Home(app: App) {
     val focus = LocalFocusManager.current
     // Kept here, so that it survives a turn between one column and two.
     var draft by rememberSaveable { mutableStateOf("") }
+    val pictures = remember { mutableStateListOf<Attachment>() }
     val show: @Composable (Page) -> Unit = { shown ->
         when (shown) {
             Page.Hub -> Hub(
@@ -163,12 +166,13 @@ fun Home(app: App) {
                     if (!agent.engine.extras) EngineProblem(agent) { openSettings(Sub.Ai) }
                     Composer(
                         transcript, running = false, draft, if (agent.engine.extras) projects.hint() else "${agent.engine.id} · ${projects.hint()}", { draft = it },
-                        appCommands = agent.engine.extras,
+                        appCommands = agent.engine.extras, images = pictures,
                         onSend = { text, images ->
                             val began = agent.begin(text, images)
                             // Beside an open page the hub stays, and with it the keyboard.
                             focus.clearFocus()
-                            if (began == Begun.Conversation) openOn(agent) else if (began == Begun.Refused) draft = text
+                            if (began == Begun.Conversation) openOn(agent) else pictures += images
+                            if (began == Begun.Refused) draft = text
                         },
                         onStop = {}, catalog = agent.models, onOption = { option, value -> agent.setOption(agent.fresh, option, value) }, projects = projects,
                         engines = if (agyVersion != null) EngineChoice(agent.engine.id, app.settings::setEngine) else null,
@@ -197,7 +201,7 @@ fun Home(app: App) {
                 if (assistant != null && !introduced && remember { introNeeded(app) }) AssistantIntro(app, assistant.name, app.settings::introduceCompanion)
                 else key(task) {
                     TaskScreen(
-                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }, agent.models, assistant, agent.engine.extras, agent.sharedLink.takeIf { agent.isShared(task) }),
+                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }, agent.models, assistant, agent.engine.extras, agent.sharedLink.takeIf { agent.isShared(task) }, task?.images ?: pictures),
                         TaskActions(
                             { page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, { option, value -> agent.setOption(task, option, value) }, { page = Page.Files },
                             openShare = { sharedLink = it; page = Page.Shared }, endShare = { agent.endSharing() },
