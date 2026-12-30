@@ -166,6 +166,7 @@ import kotlin.math.abs
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.drawWithContent
 import sh.omp.app.i18n.t
+import java.util.WeakHashMap
 
 
 /** One row of the conversation: a message, or a run of thinking and tool calls folded together. */
@@ -475,9 +476,12 @@ private const val STEPS_OPEN = 6
 @Composable
 private fun Changes(diffs: List<Diff>) {
     if (diffs.isEmpty()) return
-    val lines = remember(diffs) { diffs.flatMap { changedLines(it.old.orEmpty(), it.new) } }
-    val added = lines.count { it.first == '+' }
-    val removed = lines.size - added
+    var added = 0
+    var removed = 0
+    for (diff in diffs) changesOf(diff).let {
+        added += it.added
+        removed += it.removed
+    }
     Text(
         buildAnnotatedString {
             if (added > 0) withStyle(SpanStyle(colors.add)) { append("+" + Format.count(added)) }
@@ -548,14 +552,23 @@ private fun Step(tool: Entry.Tool) {
 private fun DiffView(diff: Diff) = Column(Modifier.fillMaxWidth().background(colors.card, RoundedCornerShape(8.dp)).padding(horizontal = space12, vertical = space8)) {
     Text(diff.path, style = Type.code, color = colors.ink3, maxLines = 1, overflow = TextOverflow.StartEllipsis)
     Column(Modifier.sideScroll()) {
-        remember(diff) { changedLines(diff.old.orEmpty(), diff.new) }.forEach { (sign, line) ->
+        changesOf(diff).lines.forEach { (sign, line) ->
             Text("$sign $line", style = Type.code, softWrap = false, color = if (sign == '+') colors.add else colors.red)
         }
     }
 }
 
+/** [lines] are only the first of those that [added] and [removed] count. */
+internal class Changed(val lines: List<Pair<Char, String>>, val added: Int, val removed: Int)
+
+private const val DIFF_LINES = 200
+/** Rows leave the list and come back, and a long file takes a while to compare. Only composition uses it. */
+private val compared = WeakHashMap<Diff, Changed>()
+
+private fun changesOf(diff: Diff) = compared.getOrPut(diff) { changedLines(diff.old.orEmpty(), diff.new) }
+
 /** The differing middle of two texts, after their common first and last lines. */
-internal fun changedLines(old: String, new: String): List<Pair<Char, String>> {
+internal fun changedLines(old: String, new: String): Changed {
     val before = if (old.isEmpty()) emptyList() else old.lines()
     val after = if (new.isEmpty()) emptyList() else new.lines()
     val shorter = minOf(before.size, after.size)
@@ -563,7 +576,14 @@ internal fun changedLines(old: String, new: String): List<Pair<Char, String>> {
     while (head < shorter && before[head] == after[head]) head++
     var tail = 0
     while (tail < shorter - head && before[before.size - 1 - tail] == after[after.size - 1 - tail]) tail++
-    return (before.subList(head, before.size - tail).map { '-' to it } + after.subList(head, after.size - tail).map { '+' to it }).take(200)
+    val removed = before.size - tail - head
+    val added = after.size - tail - head
+    val gone = minOf(removed, DIFF_LINES)
+    val came = minOf(added, DIFF_LINES - gone)
+    val lines = ArrayList<Pair<Char, String>>(gone + came)
+    for (i in head until head + gone) lines += '-' to before[i]
+    for (i in head until head + came) lines += '+' to after[i]
+    return Changed(lines, added, removed)
 }
 
 /** What is happening now, with work that runs side by side drawn as branches. */
