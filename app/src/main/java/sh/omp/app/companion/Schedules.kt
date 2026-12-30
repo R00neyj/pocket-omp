@@ -136,6 +136,26 @@ internal data class Plan(
         off = off.filterNot { it.id == id },
     )
 
+    /** Everything of the schedule or watch [id]: itself, its runs and its last result. */
+    fun only(id: String) = Plan(
+        planned.filter { owns(id, it.schedule.id) }, pending.filter { owns(id, it.schedule.id) },
+        off.filter { owns(id, it.id) }, results.filterKeys { it == id },
+    )
+
+    /** All but [only]. */
+    fun minus(id: String) = Plan(
+        planned.filterNot { owns(id, it.schedule.id) }, pending.filterNot { owns(id, it.schedule.id) },
+        off.filterNot { owns(id, it.id) }, results - id,
+    )
+
+    /** With what [only] took of [id] as it was, in place of what has taken the id since. */
+    fun restored(id: String, kept: Plan): Plan {
+        val rest = minus(id)
+        return Plan(rest.planned + kept.planned, rest.pending + kept.pending, rest.off + kept.off, rest.results + kept.results)
+    }
+
+    private fun owns(id: String, run: String) = run.substringBefore('@') == id
+
     /** A run of a watch counts for the watch. */
     fun recorded(run: String, result: LastRun): Plan {
         val id = run.substringBefore('@')
@@ -182,16 +202,19 @@ class Schedules(context: Context) {
         arm()
     }
 
-    fun remove(id: String) {
-        val plan = state.plan
-        save(plan.without(id).copy(results = plan.results - id))
+    /** Removes a schedule, or the runs and result of a watch. The returned call puts it all back as it was. */
+    fun remove(id: String): () -> Unit {
+        val kept = state.plan.only(id)
+        save(state.plan.minus(id))
         arm()
+        return {
+            save(state.plan.restored(id, kept))
+            // A run that was left unfinished goes off again.
+            arm(retry = true)
+        }
     }
 
     internal fun record(run: String, outcome: Outcome) = save(state.plan.recorded(run, LastRun(Instant.now(), outcome)))
-
-    /** Forgets the result of a removed watch. */
-    internal fun forget(id: String) = save(state.plan.copy(results = state.plan.results - id))
 
     /** When the watch [id] next runs, if a run of it is planned. */
     internal fun planned(id: String): Instant? = state.plan.planned.filter { it.schedule.id.startsWith("$id@") }.minOfOrNull { it.next }
@@ -226,7 +249,7 @@ class Schedules(context: Context) {
         return true
     }
 
-    /** Forgets the runs of a removed watch. */
+    /** Forgets the planned runs of a watch that is turned off. */
     internal fun drop(watch: String) {
         val plan = state.plan
         save(plan.copy(planned = plan.planned.filterNot { it.schedule.id.startsWith(watch) }, pending = plan.pending.filterNot { it.schedule.id.startsWith(watch) }))

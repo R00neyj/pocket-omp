@@ -233,6 +233,7 @@ fun TaskScreen(view: TaskView, actions: TaskActions) {
             if (view.running) Live(view)
             if (view.running) SubAgents(view.transcript.agents)
             Todos(view.transcript.plan)
+            Notice(appNotices, Modifier.padding(horizontal = space16, vertical = space4))
             if (view.draft != null) Composer(view.transcript, view.running, view.draft, view.assistant?.let { t("omp.input", "name" to it.name) } ?: t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, images = view.images, catalog = view.catalog, start = view.assistant?.start, onStarted = { view.assistant?.started?.invoke() }, appCommands = view.appCommands)
         }
         Approval(view.prompts) { typing.requestFocus() }

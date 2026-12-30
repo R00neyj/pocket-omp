@@ -2,6 +2,8 @@ package sh.omp.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -105,8 +107,7 @@ internal val Sub.fromChat get() = this == Sub.Companion || this == Sub.Connectio
 internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSearched: () -> Unit, onBack: () -> Unit) {
     var sub by rememberSaveable { mutableStateOf(first) }
     val scroll = rememberScrollState()
-    val notices = remember { Notices() }
-    val models = remember { ModelSettings(app, notices) }
+    val models = remember { ModelSettings(app, appNotices) }
     LaunchedEffect(Unit) { models.load() }
     val toList = { sub = Sub.List }
     val leave = if (first.fromChat && sub == first) onBack else toList
@@ -174,7 +175,7 @@ internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSear
             Sub.About -> AboutPage(version, installed["omp"], toList)
             Sub.Notice -> NoticePage(toList)
         }
-        Notice(notices, Modifier.align(Alignment.BottomCenter).padding(space16))
+        Notice(appNotices, Modifier.align(Alignment.BottomCenter).systemBarsPadding().imePadding().padding(space16))
     }
 }
 

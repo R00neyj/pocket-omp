@@ -36,7 +36,10 @@ internal fun AssistantIntro(app: App, name: String, onDone: () -> Unit) {
     val fix = rememberNotificationFix()
     SetupPage(
         PlanetState.Idle, t("intro.title", "name" to name), t("intro.body"),
-        footer = { OmpButton(t("intro.start"), onDone) },
+        footer = {
+            Notice(appNotices)
+            OmpButton(t("intro.start"), onDone)
+        },
     ) {
         Card(Modifier.fillMaxWidth()) {
             Step(t("intro.notify"), t("intro.notify_why"), fix == null, fix ?: {

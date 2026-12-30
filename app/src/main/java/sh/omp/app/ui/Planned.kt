@@ -79,7 +79,7 @@ private fun Language.lastLine(run: LastRun?): String {
     return text("companion.last", "time" to at(run.at), "result" to text(result))
 }
 
-internal enum class Editing { Nothing, Time, Days, Text, Removal }
+internal enum class Editing { Nothing, Time, Days, Text }
 
 /**
  * One planned schedule or watch with everything that can be done to it. With [start] it opens on that
@@ -142,7 +142,11 @@ internal fun PlannedSheet(app: App, id: String, onDismiss: () -> Unit, start: Ed
                             Text(language.lastLine(results[id]), style = Type.caption, color = colors.ink3)
                         }
                         // The morning news that was never turned on has nothing to remove.
-                        if (watch != null || schedules.any { it.id == id }) OmpButton(t("screen_control.remove"), { editing = Editing.Removal }, kind = ButtonKind.Text)
+                        if (watch != null || schedules.any { it.id == id }) OmpButton(t("companion.remove_planned"), {
+                            val undo = if (watch != null) app.watches.remove(id) else app.schedules.remove(id)
+                            deleted(language, language.text("companion.removed_planned"), undo)
+                            onDismiss()
+                        }, kind = ButtonKind.Text)
                     }
                     Editing.Time -> {
                         val state = rememberTimePickerState(schedule!!.time.hour, schedule.time.minute, DateFormat.is24HourFormat(LocalContext.current))
@@ -177,13 +181,6 @@ internal fun PlannedSheet(app: App, id: String, onDismiss: () -> Unit, start: Ed
                             change(what = usual, name = language.text("companion.morning"))
                             done()
                         }, kind = ButtonKind.Text)
-                    }
-                    Editing.Removal -> {
-                        Text(t("companion.remove_confirm"), style = Type.body, color = colors.ink)
-                        Pair(t("companion.cancel"), { editing = Editing.Nothing }, t("screen_control.remove"), {
-                            if (watch != null) app.watches.remove(id) else app.schedules.remove(id)
-                            onDismiss()
-                        })
                     }
                 }
             }

@@ -28,6 +28,7 @@ import sh.omp.app.companion.encodePlan
 import sh.omp.app.companion.localMidnight
 import sh.omp.app.companion.nextFire
 import sh.omp.app.companion.parseAnswer
+import sh.omp.app.companion.putBack
 
 class ScheduleTest {
     private val newYork = ZoneId.of("America/New_York")
@@ -174,5 +175,30 @@ class ScheduleTest {
         val loaded = decodePlan(Json.parseToJsonElement(encodePlan(plan).toString()).jsonObject)
         assertEquals(plan, loaded)
         assertEquals(LastRun(now, Outcome.Failed), loaded.results["w1"])
+    }
+
+    @Test
+    fun undoingARemovalRestoresEverythingOfTheItem() {
+        val now = Instant.parse("2026-12-30T00:00:00Z")
+        val daily = schedule("08:00").copy(id = "w")
+        val run = daily.copy(id = "w@5", given = listOf("line"))
+        val plan = Plan(
+            planned = listOf(Planned(run, now.plusSeconds(60))),
+            pending = listOf(Pending(run.copy(id = "w@4"), now, 1)),
+            off = listOf(morning(false)),
+        ).recorded("w", LastRun(now, Outcome.Told))
+        for (id in listOf("w", Schedule.MORNING)) {
+            val gone = plan.minus(id)
+            // Gone at once: nothing of it can fire while it may still come back.
+            assertTrue(gone.claim(now.plusSeconds(120)).pending.none { it.schedule.id.substringBefore('@') == id })
+            assertEquals(plan, gone.restored(id, plan.only(id)))
+        }
+    }
+
+    @Test
+    fun putBackKeepsThePlaceAndNeverDoubles() {
+        assertEquals(listOf("a", "b", "c"), listOf("a", "c").putBack(1, "b") { it == "b" })
+        assertEquals(listOf("a", "b"), listOf("a").putBack(5, "b") { it == "b" })
+        assertEquals(listOf("b"), listOf("b").putBack(0, "b") { it == "b" })
     }
 }

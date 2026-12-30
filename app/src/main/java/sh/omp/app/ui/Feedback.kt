@@ -1,5 +1,6 @@
 package sh.omp.app.ui
 
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -42,15 +43,18 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import sh.omp.app.i18n.t
 
-private class Message(val text: String, val action: String?, val onAction: () -> Unit)
+private class Message(val text: String, val action: String?, val millis: Long, val onAction: () -> Unit) {
+    /** When it first came on screen. Kept here, so that leaving a page and coming back does not start the time again. */
+    var since = 0L
+}
 
 /** What [Notice] shows. A new message replaces the one on screen. Not for errors: it goes away by itself. */
 @Stable
 class Notices {
     private var message by mutableStateOf<Any?>(null)
 
-    fun show(text: String, action: String? = null, onAction: () -> Unit = {}) {
-        message = Message(text, action, onAction)
+    fun show(text: String, action: String? = null, millis: Long = if (action == null) 4_000L else 8_000L, onAction: () -> Unit = {}) {
+        message = Message(text, action, millis, onAction)
     }
 
     @Composable
@@ -59,7 +63,8 @@ class Notices {
         val context = LocalContext.current
         LaunchedEffect(shown) {
             val explored = context.getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled
-            delay((if (shown.action == null) 4_000L else 8_000L) * if (explored) 2 else 1)
+            if (shown.since == 0L) shown.since = SystemClock.elapsedRealtime()
+            delay(shown.since + shown.millis * (if (explored) 2 else 1) - SystemClock.elapsedRealtime())
             message = null
         }
         val c = colors

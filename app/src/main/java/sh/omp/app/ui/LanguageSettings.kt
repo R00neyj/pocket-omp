@@ -112,7 +112,13 @@ fun LanguageSettings(appearance: Appearance, settings: Settings, onBack: () -> U
                 picked = null
             },
             cancel = { picked = null },
-            remove = appearance::remove,
+            remove = { id ->
+                val name = languages.firstOrNull { it.id == id }?.name.orEmpty()
+                val undo = appearance.remove(id)
+                // Read after the removal: the message is in the language shown now.
+                val shown = appearance.current.value
+                deleted(shown, shown.text("language.removed", "name" to name), undo)
+            },
             hidesKeyboard = hides, setHidesKeyboard = settings::setHideKeyboard,
         ),
         onBack,

@@ -10,6 +10,8 @@
 
 화면을 만들거나 고치기 전에 [docs/design/DESIGN.md](docs/design/DESIGN.md)를 먼저 읽는다. 공통 규칙과 문서 목록이 있다. 나머지 디자인 문서는 그 목록에서 지금 하는 일에 필요한 것만 연다. 한꺼번에 모두 읽지 않는다.
 
+삭제, 해제 같은 버튼을 넣기 전에는 [파괴적 동작 규칙](docs/design/components/feedback.md#파괴적-동작)을 따른다.
+
 모양은 [시안](docs/design/index.html)을 브라우저로 열어 확인한다. 시안은 HTML이지만 앱은 Compose로 만든다.
 
 ## 문구 규칙

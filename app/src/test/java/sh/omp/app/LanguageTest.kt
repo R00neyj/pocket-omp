@@ -1,5 +1,8 @@
 package sh.omp.app
 
+import sh.omp.app.i18n.Appearance
+import java.lang.reflect.Proxy
+import android.content.SharedPreferences
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -36,6 +39,34 @@ class LanguageTest {
 
     private fun pack(strings: String, id: String = "ja", format: Int = 1) =
         """{"format":$format,"id":"$id","name":"日本語","strings":{$strings}}""".encodeToByteArray()
+
+    @Test
+    fun undoingARemovedPackRestoresItsPlaceAndTheChoice() {
+        val languages = languages()
+        for (id in listOf("aa", "bb", "cc")) languages.add(pack("", id))
+        val stored = HashMap<String, String?>()
+        val appearance = Appearance(preferences(stored), languages)
+        appearance.setLanguage("bb")
+        val before = languages.all.map { it.id }
+        val undo = appearance.remove("bb")
+        assertNull(appearance.language.value)
+        undo()
+        assertEquals(before, languages.all.map { it.id })
+        assertEquals("bb", appearance.language.value)
+        assertEquals("bb", stored["language"])
+        // It is on disk again.
+        assertEquals(before, languages().all.map { it.id })
+    }
+
+    private fun preferences(stored: MutableMap<String, String?>): SharedPreferences {
+        fun <T> fake(type: Class<T>, call: (Any, String, Array<out Any?>) -> Any?): T =
+            type.cast(Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { self, method, args -> call(self, method.name, args.orEmpty()) })!!
+        val editor = fake(SharedPreferences.Editor::class.java) { self, name, args ->
+            if (name == "putString") stored[args[0] as String] = args[1] as String?
+            self.takeIf { name != "apply" }
+        }
+        return fake(SharedPreferences::class.java) { _, name, args -> if (name == "edit") editor else stored[args[0]] }
+    }
 
     @Test
     fun builtInFilesHaveTheSameKeysAndPlaceholders() {

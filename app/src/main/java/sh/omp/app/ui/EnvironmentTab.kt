@@ -181,13 +181,16 @@ private fun AgyCard(app: App) {
             if (latest?.let { compareVersions(it, current) > 0 } == true) {
                 OmpButton(t("agy.update"), { install() }, kind = ButtonKind.Quiet, enabled = progress == null && !busy, icon = Icons.Outlined.Refresh)
             }
-            OmpButton(t("agy.remove"), {
-                run {
+            var removing by remember { mutableStateOf(false) }
+            OmpButton(t("agy.remove"), { removing = true }, kind = ButtonKind.Quiet, enabled = progress == null && !busy, icon = Icons.Outlined.Delete)
+            if (removing) ConfirmSheet(t("agy.remove_title"), t("agy.remove_lost"), t("agy.remove"), { removing = false }) {
+                // Work may have started while the question was open.
+                if (!app.agy.busy) run {
                     app.agy.remove()
                     app.settings.setEngine(app.agent.engine.id)
                     agy.remove()
                 }
-            }, kind = ButtonKind.Quiet, enabled = progress == null && !busy, icon = Icons.Outlined.Delete)
+            }
         }
     }
 }

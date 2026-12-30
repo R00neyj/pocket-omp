@@ -45,9 +45,15 @@ class Appearance(private val preferences: SharedPreferences, val languages: Lang
         refresh()
     }
 
-    fun remove(id: String) {
-        languages.remove(id)
-        if (chosen.value == id) setLanguage(null) else refresh()
+    /** The returned call brings the pack back, and chooses it again if it was chosen and nothing else is since. */
+    fun remove(id: String): () -> Unit {
+        val wasChosen = chosen.value == id
+        val restore = languages.remove(id)
+        if (wasChosen) setLanguage(null) else refresh()
+        return {
+            restore()
+            if (wasChosen && chosen.value == null) setLanguage(id) else refresh()
+        }
     }
 
     companion object {

@@ -66,7 +66,12 @@ private fun Services(app: App, onAdd: () -> Unit) {
     ready.forEach { key(it.id) { ServiceCard(app, it, google) } }
     OmpButton(t("connections.add"), onAdd, kind = ButtonKind.Quiet, icon = Icons.Outlined.Add)
     if (needClient.isNotEmpty()) GoogleClient(app, needClient)
-    if (google != null) OmpButton(t("connections.google_forget"), { connections.setGoogleClient(null) }, kind = ButtonKind.Text)
+    var forgetting by remember { mutableStateOf(false) }
+    if (google != null) OmpButton(t("connections.google_forget"), { forgetting = true }, kind = ButtonKind.Text)
+    if (forgetting) ConfirmSheet(
+        t("connections.google_forget_title"), t("connections.google_forget_lost"), t("connections.google_forget"),
+        { forgetting = false }, { connections.setGoogleClient(null) },
+    )
 }
 
 @Composable
@@ -77,6 +82,17 @@ private fun ServiceCard(app: App, service: Service, google: Client?) = Card(Modi
     val waiting by connections.waiting.collectAsState()
     val failure by connections.failure.collectAsState()
     val account = accounts[service.id]
+    var leaving by remember { mutableStateOf(false) }
+    if (leaving) {
+        // A service the user added goes off the list with its sign-in; the others only sign out.
+        if (service.added) ConfirmSheet(
+            t("connections.remove_title", "name" to service.name), t("connections.remove_lost"), t("connections.remove"),
+            { leaving = false }, { connections.remove(service) },
+        ) else ConfirmSheet(
+            t("connections.disconnect_title", "name" to service.name), t("connections.disconnect_lost"), t("connections.disconnect"),
+            { leaving = false }, { connections.disconnect(service) },
+        )
+    }
     fun connect(writes: Boolean) = connections.connect(service, (google ?: account?.client).takeIf { service.register == null && !service.added }, writes) { context.browse(it) }
     Text(service.name, style = Type.bodyStrong, color = colors.ink)
     if (service.added) Text(hostOf(service.url), style = Type.caption, color = colors.ink2)
@@ -99,7 +115,7 @@ private fun ServiceCard(app: App, service: Service, google: Client?) = Card(Modi
         }
         account == null -> {
             OmpButton(t("connections.connect"), { connect(false) }, kind = ButtonKind.Quiet)
-            if (service.added) OmpButton(t("connections.remove"), { connections.remove(service) }, kind = ButtonKind.Text)
+            if (service.added) OmpButton(t("connections.remove"), { leaving = true }, kind = ButtonKind.Text)
         }
         else -> {
             if (account.ended) OmpButton(t("connections.again"), { connect(account.writes) }, kind = ButtonKind.Quiet)
@@ -107,7 +123,7 @@ private fun ServiceCard(app: App, service: Service, google: Client?) = Card(Modi
                 Mark.Switch, t("connections.writes"), t(service.writeHelp), account.writes,
                 { on -> if (on && service.writeScope != null && !account.wider) connect(true) else connections.setWrites(service, on) },
             )
-            OmpButton(t("connections.disconnect"), { if (service.added) connections.remove(service) else connections.disconnect(service) }, kind = ButtonKind.Text)
+            OmpButton(t(if (service.added) "connections.remove" else "connections.disconnect"), { leaving = true }, kind = ButtonKind.Text)
         }
     }
 }

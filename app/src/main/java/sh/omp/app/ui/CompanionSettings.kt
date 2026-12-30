@@ -177,7 +177,12 @@ private fun AccessRows(app: App, onPickApps: () -> Unit) {
             NavRow(t("companion.apps"), t("companion.apps_count", "count" to chosen.size), onPickApps)
         }
         Text(t("companion.notices_help"), style = Type.caption, color = colors.ink3)
-        OmpButton(t("companion.notices_forget"), app.notices::forget, kind = ButtonKind.Text)
+        var forgetting by remember { mutableStateOf(false) }
+        OmpButton(t("companion.notices_forget"), { forgetting = true }, kind = ButtonKind.Text)
+        if (forgetting) ConfirmSheet(
+            t("companion.notices_forget_title"), t("companion.notices_forget_lost"), t("companion.notices_forget"),
+            { forgetting = false }, app.notices::forget,
+        )
     }
 }
 
@@ -220,10 +225,11 @@ private fun Reach() {
 @Composable
 private fun Remembered(app: App) {
     val memories by app.memories.all.collectAsState()
+    val language = LocalLanguage.current
     Heading(t("companion.memories"), Modifier.padding(horizontal = space4))
     Card(Modifier.fillMaxWidth()) {
         if (memories.isEmpty()) Empty(t("companion.memories_empty"))
-        memories.asReversed().forEach { Removable(it.text, null) { app.memories.remove(it.id) } }
+        memories.asReversed().forEach { Removable(it.text, null) { deleted(language, language.text("companion.removed_memory"), app.memories.remove(it.id)) } }
     }
 }
 

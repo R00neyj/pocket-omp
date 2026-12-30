@@ -39,8 +39,15 @@ class Memories internal constructor(private val file: File, private val now: () 
         return memory
     }
 
+    /** The returned call puts the memory back in its place. */
     @Synchronized
-    fun remove(id: String) = save(list.value.filter { it.id != id })
+    fun remove(id: String): () -> Unit {
+        val at = list.value.indexOfFirst { it.id == id }
+        if (at < 0) return {}
+        val memory = list.value[at]
+        save(list.value.filter { it.id != id })
+        return { synchronized(this) { save(list.value.putBack(at, memory) { it.id == id }) } }
+    }
 
     private fun save(next: List<Memory>) {
         val entries = next.map {

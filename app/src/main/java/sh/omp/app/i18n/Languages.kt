@@ -71,8 +71,25 @@ class Languages(
         return packLanguage(checked)
     }
 
-    fun remove(id: String) {
-        if (added.remove(id) != null) File(directory, "$id.json").delete()
+    /** The returned call brings the pack back, in its place in [all]. */
+    fun remove(id: String): () -> Unit {
+        val at = added.keys.indexOf(id)
+        if (at < 0) return {}
+        val file = File(directory, "$id.json")
+        val bytes = file.readBytes()
+        val checked = added.remove(id)!!
+        file.delete()
+        return {
+            // Added again meanwhile: the newer one stays.
+            if (id !in added) {
+                directory.mkdirs()
+                file.writeBytes(bytes)
+                val order = added.toList().toMutableList()
+                order.add(at.coerceAtMost(order.size), id to checked)
+                added.clear()
+                added.putAll(order)
+            }
+        }
     }
 
     /** The pack with only its usable sentences, and the keys that were dropped. */

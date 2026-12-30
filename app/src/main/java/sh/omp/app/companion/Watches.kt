@@ -118,12 +118,24 @@ class Watches(private val app: App) {
         if (!old.enabled && watch.minutesBefore != null) scope.launch { refresh() }
     }
 
-    fun remove(id: String) {
+    /** The returned call puts the watch back in its place, with its planned runs and last result. */
+    fun remove(id: String): () -> Unit {
+        val at = state.value.indexOfFirst { it.id == id }
+        if (at < 0) return {}
+        val watch = state.value[at]
+        val told = seen[id]
         state.value = state.value.filterNot { it.id == id }
         seen = seen - id
         save()
-        app.schedules.drop("$id@")
-        app.schedules.forget(id)
+        val runs = app.schedules.remove(id)
+        return {
+            state.value = state.value.putBack(at, watch) { it.id == id }
+            if (told != null) seen = seen + (id to told)
+            save()
+            runs()
+            // Events may have moved meanwhile.
+            if (watch.enabled && watch.minutesBefore != null) scope.launch { refresh() }
+        }
     }
 
     fun onNotice(notice: Notice) {
