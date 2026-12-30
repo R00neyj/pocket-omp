@@ -7,6 +7,7 @@ import sh.omp.app.acp.Entry
 import sh.omp.app.companion.News
 import sh.omp.app.ui.DarkColors
 import sh.omp.app.ui.Line
+import sh.omp.app.ui.StreamingMarkdown
 import sh.omp.app.ui.firstUnread
 import sh.omp.app.ui.highlight
 import java.time.Instant
@@ -20,6 +21,28 @@ import sh.omp.app.ui.plainText
 
 class MarkdownTest {
     private fun table(source: String) = parseMarkdown(source).single() as Block.Table
+
+    @Test
+    fun aGrowingTextParsesAsTheWholeWould() {
+        val sample = listOf(
+            "# 제목", "", "문단 **굵게**", "이어지는 줄[^1]", "  ", "- [ ] 할 일", "  - [x] 끝", "1. 하나", "",
+            "```kotlin", "val a = 1", "", "> not a quote", "```", "",
+            "> [!WARNING]", "> 조심", ">", "> ```", "> x", "", "> 다음",
+            "<details><summary>더 보기</summary>", "", "- a", "<details>", "", "b", "</details>", "", "</details>", "",
+            "| a | b |", "|:--|--:|", "| 1 | 2 |", "", "a | b", "", "-|-", "---", "![그림](out/a.png)", "",
+            "[^1]: 설명", "", "", "끝",
+        )
+        for (break_ in listOf("\n", "\r\n", "\r")) {
+            val text = sample.joinToString(break_)
+            val streaming = StreamingMarkdown()
+            for (end in 0..text.length) {
+                val shown = text.substring(0, end)
+                assertEquals(shown, parseMarkdown(shown), streaming.blocks(shown))
+            }
+            // Replaced by another text.
+            assertEquals(parseMarkdown("새 글\n\n둘"), streaming.blocks("새 글\n\n둘"))
+        }
+    }
 
     @Test
     fun alignmentComesFromTheDelimiterRow() {

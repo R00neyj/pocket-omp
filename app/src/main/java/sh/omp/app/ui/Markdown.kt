@@ -6,6 +6,8 @@ import android.content.Context
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
@@ -208,7 +210,50 @@ private const val DEEPEST = 8
 
 fun parseMarkdown(source: String): List<Block> = parse(source, 0)
 
-private fun parse(source: String, depth: Int): List<Block> {
+/**
+ * [parseMarkdown] for a text that grows at its end. Nothing after a blank line outside every fence, quote and
+ * details can change what stands before it, so that part is parsed once.
+ */
+internal class StreamingMarkdown {
+    private var settled = ""
+    private val done = ArrayList<Block>()
+
+    fun blocks(source: String): List<Block> {
+        if (!source.startsWith(settled)) {
+            settled = ""
+            done.clear()
+        }
+        val tail = source.substring(settled.length)
+        var lines = 0
+        var count = 0
+        val open = parse(tail, 0) { line, blocks ->
+            lines = line
+            count = blocks
+        }
+        val all = ArrayList<Block>(done.size + open.size)
+        all.addAll(done)
+        all.addAll(open)
+        if (lines > 0) {
+            done.addAll(open.subList(0, count))
+            settled = source.substring(0, settled.length + lineStart(tail, lines))
+        }
+        return all
+    }
+}
+
+/** Where line [index] of [text] begins, the lines being those of [String.lines]. */
+private fun lineStart(text: String, index: Int): Int {
+    var at = 0
+    repeat(index) {
+        while (text[at] != '\n' && text[at] != '\r') at++
+        if (text[at] == '\r' && at + 1 < text.length && text[at + 1] == '\n') at++
+        at++
+    }
+    return at
+}
+
+/** [settle] hears of each finished blank line at this level: the lines and blocks up to it are final. */
+private fun parse(source: String, depth: Int, settle: ((lines: Int, blocks: Int) -> Unit)? = null): List<Block> {
     val blocks = ArrayList<Block>()
     val paragraph = ArrayList<String>()
     fun flush() {
@@ -283,7 +328,10 @@ private fun parse(source: String, depth: Int): List<Block> {
         val item = ITEM.find(line)
         val note = FOOTNOTE.find(line)
         when {
-            line.isBlank() -> flush()
+            line.isBlank() -> {
+                flush()
+                if (i < lines.size) settle?.invoke(i, blocks.size)
+            }
             RULE.matches(line) -> {
                 flush()
                 blocks += Block.Rule
@@ -385,45 +433,59 @@ internal fun LinkSheet(url: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun Blocks(source: String, modifier: Modifier, fresh: Int) = Blocks(remember(source) { parseMarkdown(source) }, modifier, fresh)
+private fun Blocks(source: String, modifier: Modifier, fresh: Int) {
+    val markdown = remember { StreamingMarkdown() }
+    Blocks(remember(source) { markdown.blocks(source) }, modifier, fresh)
+}
+
+/** A long document: only the blocks on screen are composed. */
+@Composable
+internal fun LazyMarkdown(blocks: List<Block>, modifier: Modifier, header: (@Composable () -> Unit)? = null) = AskBeforeOpening {
+    LazyColumn(modifier, contentPadding = PaddingValues(space16)) {
+        if (header != null) item { header() }
+        items(blocks.size) { BlockView(blocks[it], blocks.getOrNull(it - 1), 0) }
+    }
+}
 
 @Composable
 private fun Blocks(blocks: List<Block>, modifier: Modifier, fresh: Int) {
-    val colors = colors
     Column(modifier) {
-        blocks.forEachIndexed { i, block ->
-            // 8 between paragraphs, 4 between list lines, and 8 more above a heading.
-            val top = when {
-                i == 0 -> 0.dp
-                block is Block.Item && blocks[i - 1] is Block.Item -> space4
-                block is Block.Header -> space16
-                else -> space8
-            }
-            val spaced = Modifier.padding(top = top)
-            val fading = if (i == blocks.lastIndex) fresh else 0
-            when (block) {
-                is Block.Paragraph -> Text(remember(block, colors, fading) { inline(block.text, colors, fading) }, spaced, style = Type.body)
-                is Block.Header -> Text(remember(block, colors, fading) { inline(block.text, colors, fading) }, spaced, style = Type.bodyStrong)
-                is Block.Item -> Row(Modifier.padding(start = space16 * block.indent, top = top)) {
-                    // Bullets sit in the 16dp list indent; a longer number widens it.
-                    if (block.done == null) Text(block.marker, Modifier.widthIn(min = space16).padding(end = space4), color = colors.ink3, style = Type.body)
-                    else Icon(
-                        if (block.done) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, t(if (block.done) "markdown.done" else "markdown.open"),
-                        Modifier.padding(top = 3.dp, end = space8).size(16.dp), tint = colors.ink3,
-                    )
-                    Text(remember(block, colors, fading) { inline(block.text, colors, fading) }, style = Type.body)
-                }
-                is Block.Code -> CodeBlock(block, spaced)
-                is Block.Quote -> Quote(block, spaced, fading)
-                is Block.Details -> Details(block, spaced, fading)
-                is Block.Rule -> HorizontalDivider(Modifier.padding(top = top + space4, bottom = space4), color = colors.line)
-                is Block.Footnote -> Text(
-                    remember(block, colors) { inline("[^${block.name}] ${block.text}", colors, 0, colors.ink3) }, spaced, style = Type.caption, color = colors.ink3,
-                )
-                is Block.Picture -> Picture(block.path, block.alt, spaced)
-                is Block.Table -> Table(block, spaced, fading)
-            }
+        blocks.forEachIndexed { i, block -> BlockView(block, blocks.getOrNull(i - 1), if (i == blocks.lastIndex) fresh else 0) }
+    }
+}
+
+@Composable
+private fun BlockView(block: Block, previous: Block?, fading: Int) {
+    val colors = colors
+    // 8 between paragraphs, 4 between list lines, and 8 more above a heading.
+    val top = when {
+        previous == null -> 0.dp
+        block is Block.Item && previous is Block.Item -> space4
+        block is Block.Header -> space16
+        else -> space8
+    }
+    val spaced = Modifier.padding(top = top)
+    when (block) {
+        is Block.Paragraph -> Text(remember(block, colors, fading) { inline(block.text, colors, fading) }, spaced, style = Type.body)
+        is Block.Header -> Text(remember(block, colors, fading) { inline(block.text, colors, fading) }, spaced, style = Type.bodyStrong)
+        is Block.Item -> Row(Modifier.padding(start = space16 * block.indent, top = top)) {
+            // Bullets sit in the 16dp list indent; a longer number widens it.
+            if (block.done == null) Text(block.marker, Modifier.widthIn(min = space16).padding(end = space4), color = colors.ink3, style = Type.body)
+            else Icon(
+                if (block.done) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, t(if (block.done) "markdown.done" else "markdown.open"),
+                Modifier.padding(top = 3.dp, end = space8).size(16.dp), tint = colors.ink3,
+            )
+            Text(remember(block, colors, fading) { inline(block.text, colors, fading) }, style = Type.body)
         }
+        is Block.Code -> CodeBlock(block, spaced)
+        is Block.Quote -> Quote(block, spaced, fading)
+        is Block.Details -> Details(block, spaced, fading)
+        is Block.Rule -> HorizontalDivider(Modifier.padding(top = top + space4, bottom = space4), color = colors.line)
+        is Block.Footnote -> Text(
+            remember(block, colors) { inline("[^${block.name}] ${block.text}", colors, 0, colors.ink3) }, spaced, style = Type.caption, color = colors.ink3,
+        )
+        is Block.Picture -> Picture(block.path, block.alt, spaced)
+        is Block.Table -> Table(block, spaced, fading)
     }
 }
 
