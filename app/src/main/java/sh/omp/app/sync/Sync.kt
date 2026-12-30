@@ -5,7 +5,9 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import sh.omp.app.App
 import sh.omp.app.env.InstallException
 import sh.omp.app.env.deleteTree
@@ -85,6 +88,11 @@ private fun askGitHub(repository: String): Privacy = try {
 private const val FRONT_EVERY = 5 * 60_000_000_000L
 private const val AFTER_CHANGE = 10_000L
 
+/** The assistant prepared [repository] and wants to connect it. */
+class SyncQuestion(val repository: String, val answer: CompletableDeferred<Boolean>)
+
+private const val QUESTION_MS = 2 * 60_000L
+
 /** Keeps notes, to-dos and skills the same on the user's devices. Only the user's presses turn it on. */
 class Sync(private val app: App) {
     private val folder = File(app.filesDir, "sync")
@@ -132,6 +140,31 @@ class Sync(private val app: App) {
     /** The first run, after the user added the key. */
     fun connect() = now()
 
+    private val question = MutableStateFlow<SyncQuestion?>(null)
+    val asked: StateFlow<SyncQuestion?> = question
+    private val asking = Mutex()
+
+    /**
+     * Asks the user whether to connect the prepared repository, and does it. The name they saw is the one that is used.
+     * False if they refused, null if they did not answer.
+     */
+    suspend fun askToConnect(wait: Long = QUESTION_MS): Boolean? = asking.withLock {
+        val view = _view.value
+        val repository = requireNotNull(view.state.repository) { "Nothing prepared" }
+        val answer = CompletableDeferred<Boolean>()
+        question.value = SyncQuestion(repository, answer)
+        val yes = try {
+            withTimeoutOrNull(wait) { answer.await() }
+        } finally {
+            question.value = null
+        }
+        if (yes == true) {
+            check(_view.value.state.repository == repository) { "The repository changed meanwhile" }
+            pull()
+        }
+        yes
+    }
+
     fun answerEmptied(restore: Boolean) {
         scope.launch { run(restore) }
     }
@@ -144,7 +177,7 @@ class Sync(private val app: App) {
     }
 
     /** Installs ssh and makes a key for [repository]. A deploy key serves one repository, so each gets a new one. */
-    fun choose(repository: String) {
+    fun choose(repository: String): Job =
         scope.launch {
             guarded {
                 if (!app.environment.binary("ssh").exists() || !app.environment.binary("ssh-keygen").exists()) app.environment.install(listOf("openssh"))
@@ -155,7 +188,6 @@ class Sync(private val app: App) {
                 _view.update { view -> view.copy(removed = null) }
             }
         }
-    }
 
     /** Local notes stay. The deploy key is destroyed here; on GitHub only the user can delete it. */
     fun disconnect() {

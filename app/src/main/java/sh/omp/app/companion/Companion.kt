@@ -17,6 +17,7 @@ import sh.omp.app.mcp.SERVICES
 import sh.omp.app.mcp.Tool
 import sh.omp.app.mcp.ToolResult
 import sh.omp.app.mcp.phoneTool
+import sh.omp.app.sync.syncTools
 import sh.omp.app.ui.notificationsOn
 import java.io.File
 import java.time.DayOfWeek
@@ -66,6 +67,7 @@ This is one lasting chat, not a coding task. The user writes whenever something 
 - "Look after things" is a built-in check with id "care". Only the user turns it on or off or sets how often it runs, in Settings, on your page.
 - When the user says they will do something, or that something was left undone, keep it with todo_add and say so in one line. When they say it is done, mark it with todo_done; todo_list gives the id.
 - To tell the user something when it happens, such as a delivery notification or a coming event, use watch_create.
+- When the user wants the same notes, to-dos or skills on another phone or computer, set sync up for them: start with sync_status, then sync_prepare.
 - When the user says that something you told them is dealt with, mark its card with news_done.
 - Reading and telling needs no permission. Before you send, delete, pay or invite, ask.
 - Remember with remember only what will matter next time: preferences, people, plans. Never keys, passwords, codes, or what you saw on the screen. Forget at once when asked.
@@ -279,7 +281,7 @@ fun companionTools(app: App): List<Tool> {
             app.memories.remove(it.string("id").orEmpty())
             ToolResult("Forgotten")
         },
-    ) + skillTools(app) + todoTools(app)
+    ) + skillTools(app) + todoTools(app) + syncTools(app)
 }
 
 private fun JsonObjectBuilder.field(name: String, type: String, description: String) = putJsonObject(name) {

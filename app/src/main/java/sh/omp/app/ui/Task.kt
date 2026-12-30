@@ -1012,5 +1012,6 @@ private val PHONE_TOOLS = listOf(
     "screen_read", "screen_shot", "screen_tap", "screen_swipe", "screen_type", "screen_key", "screen_handover", "app_list", "app_open", "url_open", "package_install", "package_search",
     "time_now", "calendar_read", "calendar_add", "schedule_create", "schedule_update", "watch_create", "schedule_list", "schedule_remove", "news_read", "news_done", "notifications_read", "task_create", "remember", "forget",
     "skill_save", "skill_list", "skill_remove", "todo_add", "todo_done", "todo_list",
+    "sync_status", "sync_prepare", "sync_connect", "sync_now",
     "service_tools", "service_call", "service_connect",
 ).associateWith { "tool.$it" }

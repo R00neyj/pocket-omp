@@ -148,6 +148,8 @@ fun Home(app: App) {
     wanted?.let { ControlQuestion({ it.complete(true) }) { it.complete(false) } }
     val skillAsked by app.skills.asked.collectAsState()
     skillAsked?.let { key(it) { SkillApproval(it) } }
+    val syncAsked by app.sync.asked.collectAsState()
+    syncAsked?.let { key(it) { SyncApproval(it) } }
     LaunchedEffect(omp) {
         omp.screens.collect {
             when (it) {

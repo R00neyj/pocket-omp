@@ -4,9 +4,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -18,18 +24,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import sh.omp.app.App
 import sh.omp.app.companion.SkillChange
 import sh.omp.app.companion.SkillQuestion
+import sh.omp.app.i18n.Language
 import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
-import sh.omp.app.i18n.Language
 import sh.omp.app.sync.Kind
 import sh.omp.app.sync.Problem
+import sh.omp.app.sync.SyncQuestion
 import sh.omp.app.sync.SyncView
 import sh.omp.app.sync.Waiting
 import sh.omp.app.sync.kindOf
@@ -208,4 +219,32 @@ internal fun synced(view: SyncView, notices: Notices, language: Language, open: 
         else -> notices.show(language.text("sync.done"))
     }
     return problem == null
+}
+
+/** The assistant prepared the repository; where the user's notes go is for them to say. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SyncApproval(question: SyncQuestion) {
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(300 + APPROVE_DELAY_MS); armed = true }
+    ModalBottomSheet(
+        { question.answer.complete(false) }, sheetState = feltSheetState(),
+        containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    ) {
+        CompositionLocalProvider(LocalOnCard provides true) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = space16, end = space16, bottom = space12),
+                Arrangement.spacedBy(space8),
+            ) {
+                Text(t("sync.ask_heading"), Modifier.semantics { heading() }, style = Type.heading, color = colors.ink)
+                Text(question.repository, style = Type.bodyStrong, color = colors.ink)
+                Text(t("sync.ask_check"), style = Type.body, color = colors.ink)
+                Text(t("sync.what"), style = Type.caption, color = colors.ink2)
+                CompositionLocalProvider(LocalTap provides Tap.None) {
+                    OmpButton(t("sync.connect"), { if (armed) question.answer.complete(true) })
+                    OmpButton(t("sync.ask_refuse"), { question.answer.complete(false) }, kind = ButtonKind.Quiet)
+                }
+            }
+        }
+    }
 }
