@@ -806,6 +806,8 @@
     "sync.done": "동기화 완료",
     "sync.done_waiting": "동기화 완료. 확인할 내용이 있어요",
     "sync.look": "보기",
+    "sync.pull": "당겨서 동기화",
+    "sync.release": "놓으면 동기화",
     "sync.running": "동기화 중",
     "sync.last": "마지막 동기화: {time}",
     "sync.never_synced": "동기화 기록 없음",

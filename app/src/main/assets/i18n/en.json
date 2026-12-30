@@ -806,6 +806,8 @@
     "sync.done": "Synced",
     "sync.done_waiting": "Synced. Something needs your check",
     "sync.look": "View",
+    "sync.pull": "Pull to sync",
+    "sync.release": "Release to sync",
     "sync.running": "Syncing",
     "sync.last": "Last sync: {time}",
     "sync.never_synced": "Not synced yet",

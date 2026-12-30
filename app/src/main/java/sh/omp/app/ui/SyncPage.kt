@@ -198,8 +198,8 @@ private fun Ask(app: App, waiting: Waiting, onClose: () -> Unit) {
     SkillApproval(question, fromSync = true, earlierDescription = earlier, onDismiss = onClose)
 }
 
-/** One line about a sync the user asked for on the hub, with the way to what still needs them. */
-internal fun synced(view: SyncView, notices: Notices, language: Language, open: () -> Unit) {
+/** One line about a sync the user asked for on the hub, with the way to what still needs them. False if it failed. */
+internal fun synced(view: SyncView, notices: Notices, language: Language, open: () -> Unit): Boolean {
     val problem = view.problem
     val waits = view.emptied.isNotEmpty() || view.state.waiting.isNotEmpty() || view.state.held.isNotEmpty()
     when {
@@ -207,4 +207,5 @@ internal fun synced(view: SyncView, notices: Notices, language: Language, open: 
         waits -> notices.show(language.text("sync.done_waiting"), language.text("sync.look"), onAction = open)
         else -> notices.show(language.text("sync.done"))
     }
+    return problem == null
 }

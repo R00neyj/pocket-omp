@@ -59,15 +59,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.derivedStateOf
 import kotlinx.coroutines.delay
 import sh.omp.app.acp.Question
 import sh.omp.app.acp.SubAgent
@@ -96,9 +96,10 @@ private const val COMMAND_LINES = 3
 /** A finger aimed at what was there before must not approve. */
 const val APPROVE_DELAY_MS = 500L
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Hub(
-    state: HubState, onSettings: () -> Unit, onRetry: () -> Unit, /** Syncs when the list is pulled down; null while sync is off. */ pull: (suspend () -> Unit)? = null,
+    state: HubState, onSettings: () -> Unit, onRetry: () -> Unit, /** Syncs when the list is pulled down, and says whether it went well; null while sync is off. */ pull: (suspend () -> Boolean)? = null,
     notices: Notices? = null, composer: @Composable () -> Unit,
 ) {
     var allWaiting by rememberSaveable { mutableStateOf(false) }
@@ -107,6 +108,8 @@ fun Hub(
     val bar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
     Column(Modifier.fillMaxSize().background(pane).navigationBarsPadding().imePadding()) {
         val list = rememberLazyListState()
+        val drag = rememberPullToRefreshState()
+        val pulled = remember { HubPull { drag.distanceFraction } }
         val rows: @Composable () -> Unit = {
             LazyColumn(
                 Modifier.fillMaxSize().drawWithContent {
@@ -119,11 +122,11 @@ fun Hub(
                 },
                 list, contentPadding = PaddingValues(bottom = space24),
             ) {
-                item(key = "planet") { HeroPlanet(state.planet, colors.isLight) }
+                item(key = "planet") { HeroPlanet(state.planet, colors.isLight, pull = pulled) }
                 item(key = "title") {
                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = space8), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            when {
+                            pullTitle(drag, pulled) ?: when {
                                 state.waiting.isNotEmpty() -> t("hub.title.waiting", "count" to state.waiting.size)
                                 state.running.isNotEmpty() -> t("hub.title.running", "count" to state.running.size)
                                 (state.assistant?.news ?: 0) > 0 -> t("hub.title.news", "count" to state.assistant!!.news)
@@ -176,36 +179,49 @@ fun Hub(
                 item(key = "credit") { Credit() }
             }
         }
-        Box(Modifier.weight(1f)) { if (pull == null) rows() else Pulled(pull) { rows() } }
+        Box(Modifier.weight(1f)) { if (pull == null) rows() else Pulled(drag, pulled, pull, rows) }
         notices?.let { Notice(it, Modifier.padding(start = space16, end = space16, bottom = space8)) }
         composer()
     }
 }
 
+/** The planet and the title show how far it is and what goes on; there is no spinner. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Pulled(pull: suspend () -> Unit, content: @Composable () -> Unit) {
+private fun Pulled(state: PullToRefreshState, pulled: HubPull, pull: suspend () -> Boolean, content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
-    val state = rememberPullToRefreshState()
-    var busy by remember { mutableStateOf(false) }
     fun start(): Boolean {
-        if (!busy) scope.launch {
-            busy = true
+        if (!pulled.syncing) scope.launch {
+            pulled.syncing = true
+            pulled.well = false
             try {
-                pull()
+                pulled.well = pull()
             } finally {
-                busy = false
+                pulled.syncing = false
             }
         }
         return true
     }
     val label = t("sync.now")
+    val view = LocalView.current
+    val ready by remember { derivedStateOf { state.distanceFraction >= 1f && !pulled.syncing } }
+    LaunchedEffect(ready) { if (ready && !pulled.syncing) view.feel(Tap.Press) }
     PullToRefreshBox(
-        busy, { start() },
+        pulled.syncing, { start() },
         // Pulling is out of reach for a screen reader.
-        Modifier.fillMaxSize().semantics { customActions = listOf(CustomAccessibilityAction(label, ::start)) }, state,
-        indicator = { PullToRefreshDefaults.Indicator(state, busy, Modifier.align(Alignment.TopCenter).statusBarsPadding(), containerColor = colors.raised, color = colors.omp) },
+        Modifier.fillMaxSize().semantics { customActions = listOf(CustomAccessibilityAction(label, ::start)) }, state, indicator = {},
     ) { content() }
+}
+
+/** What to say instead of the title, or null while nobody pulls. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun pullTitle(state: PullToRefreshState, pulled: HubPull): String? {
+    val step by remember { derivedStateOf { if (pulled.syncing) 3 else if (state.distanceFraction >= 1f) 2 else if (state.distanceFraction > .25f) 1 else 0 } }
+    // On its way back after a sync it is not being pulled.
+    var back by remember { mutableStateOf(false) }
+    LaunchedEffect(step) { if (step == 3) back = true else if (step == 0) back = false }
+    return if (step == 3) t("sync.running") else if (back || step == 0) null else t(if (step == 2) "sync.release" else "sync.pull")
 }
 
 private fun Modifier.section(top: androidx.compose.ui.unit.Dp) = padding(start = space16, end = space16, top = top)

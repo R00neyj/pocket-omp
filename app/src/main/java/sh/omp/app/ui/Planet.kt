@@ -4,12 +4,15 @@ import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -20,6 +23,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.IntSize
@@ -27,12 +31,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.delay
 
@@ -41,8 +48,10 @@ enum class PlanetState { Idle, Run, Wait }
 internal const val HERO_ROWS = 70
 internal const val MINI_CELLS = 28
 internal const val HERO_CELL_DP = 2
+internal const val MOST_LIFT = 45
 private const val DUST = 130
 private const val SPREAD_SECONDS = .8
+private const val STREAM_SECONDS = 1.6
 
 /** Cell colours in the order dark, mid, bright, rim. */
 internal class PlanetPalette(val ground: Int, val dust: Int, val idle: IntArray, val run: IntArray, val wait: IntArray) {
@@ -98,8 +107,35 @@ class Planet(val hero: Boolean) {
     /** Where the hub laid the hero out, so that the launch animation can end on the same pixels. */
     internal var topInRoot = 0f
 
-    val rows get() = if (hero) HERO_ROWS else MINI_CELLS
-    val spreading get() = progress < 1
+    /** Rows of sky the pull has opened above the planet. */
+    internal var lift = 0
+    /** Of these the bitmap has either none or all, so that it is not made anew for each row. */
+    private val above get() = if (lift > 0) MOST_LIFT else 0
+    val rows get() = if (hero) HERO_ROWS + above else MINI_CELLS
+    /** Rows of the bitmap that lie above the sky opened so far. */
+    internal val hidden get() = above - lift
+    /** How far the hub is pulled down to sync: at 1 the light along the horizon has reached both edges. */
+    internal var pulled = 0f
+        set(value) {
+            if (value == 0f) spent = false
+            field = value
+        }
+    /** The pull was let go and turned into a sync, so what is left of it on the way back shows nothing. */
+    private var spent = false
+    private var syncing = false
+    private var stream = 0.0
+    private var arrival = 1.0
+
+    val spreading get() = progress < 1 || syncing || arrival < 1
+
+    /** Light runs along the horizon into the logo while [on]; when it ends [well], it rises from there once. */
+    internal fun sync(on: Boolean, well: Boolean, animate: Boolean) {
+        if (on == syncing) return
+        syncing = on
+        spent = true
+        stream = 0.0
+        arrival = if (!on && well && animate) 0.0 else 1.0
+    }
 
     /** The first state appears at once; later ones spread over the old colour when [animate] is true. */
     fun show(next: PlanetState, animate: Boolean) {
@@ -121,6 +157,8 @@ class Planet(val hero: Boolean) {
             PlanetState.Wait -> { grain += .25 * seconds; drift += .15 * seconds; spin += .1 * seconds }
         }
         progress = min(1.0, progress + seconds / SPREAD_SECONDS)
+        if (syncing) stream += seconds / STREAM_SECONDS
+        arrival = min(1.0, arrival + seconds / SPREAD_SECONDS)
     }
 
     /** Writes [width] x [rows] ARGB cells. A mini planet is always [MINI_CELLS] wide. */
@@ -151,15 +189,15 @@ class Planet(val hero: Boolean) {
     }
 
     // Dots thin out towards the status bar and the title, so no horizontal cut shows.
-    private fun keep(x: Int, y: Int) = min(ease((y - 13) / 20.0), ease((HERO_ROWS - 2 - y) / 26.0)) > hash(x, y, 5)
+    private fun keep(x: Int, y: Int) = min(ease((y + lift - 13) / 20.0), ease((HERO_ROWS - 2 - y) / 26.0)) > hash(x, y, 5)
 
     private fun renderHero(pixels: IntArray, width: Int, palette: PlanetPalette) {
         val next = palette.of(state)
         val before = palette.of(from)
         for (x in 0 until width) {
             val rim = rim(x, width)
-            for (y in 0 until HERO_ROWS) {
-                val i = y * width + x
+            for (y in -above until HERO_ROWS) {
+                val i = (y + above) * width + x
                 val d = rim - y
                 if (d < 0 || !keep(x, y)) {
                     pixels[i] = palette.ground
@@ -167,18 +205,46 @@ class Planet(val hero: Boolean) {
                 }
                 // The new colour spreads outwards from the rim along a dithered edge.
                 val colors = if (progress * 130 > d + hash(x, y, 7) * 45) next else before
-                val light = .62 * exp(-d / 15)
+                // The dots reach a little higher into the sky that opened, but the ground still has to outweigh them there.
+                val light = .62 * exp(-d / (15 + lift * .2))
                 val edge = if (d < 1.3) 1.0 else .7 * exp(-d / 2.4)
-                pixels[i] = tone(x, y, light, edge, colors, palette.ground)
+                pixels[i] = if (glow(x, y, d, width) > hash(x, y, 9 + (stream * 12).toInt())) logoColor(floor(x * 8.0 / width + hash(x, y, 10) - .5) / 7.0, palette === LightPlanet)
+                else tone(x, y, light, edge, colors, palette.ground)
             }
         }
         for (i in 0 until DUST * 3 step 3) {
             val t = (dust[i + 1] + drift * dust[i + 2] * .07) % 1
             val x = floor((dust[i] + drift * .004) % 1 * width).toInt()
             val y = floor(rim(x, width) + 1 + t * t * 30).toInt()
-            if (y < HERO_ROWS && 1 - t > hash(x, y, 6) * .9 && keep(x, y)) pixels[y * width + x] = palette.dust
+            if (y < HERO_ROWS && 1 - t > hash(x, y, 6) * .9 && keep(x, y)) pixels[(y + above) * width + x] = palette.dust
         }
         renderLogo(pixels, width, palette)
+    }
+
+    /** How likely a cell [d] above the horizon takes the logo's colour, for the pull, the sync and its end. */
+    private fun glow(x: Int, y: Int, d: Double, width: Int): Double {
+        // 0 at the logo, 1 at either edge.
+        val away = abs(x - width / 2) * 2.0 / width
+        // Every front is a scattered edge, like the one of a new state's colour.
+        val torn = away + (hash(x, y, 8) - .5) * .16
+        var glow = 0.0
+        if (syncing) {
+            for (wave in 0..1) {
+                // The second one sets off half a round later.
+                val round = stream - .25 - wave * .5
+                if (round < 0) continue
+                val head = 1.15 - round % 1 * 1.6
+                val behind = (torn - head) / .5
+                if (behind in 0.0..1.0) glow = max(glow, (1 - behind) * exp(-d / 9))
+            }
+            // What the pull lit runs back into the logo first. Without animations it stays: nothing else would show.
+            if (torn < 1.1 * (1 - stream * 2.5)) glow = max(glow, exp(-d / 14))
+        } else if (!spent && pulled > 0) {
+            val reach = min(1f, pulled) * 1.1
+            if (torn < reach) glow = exp(-d / (3 + 11 * min(1f, pulled)))
+        }
+        if (arrival < 1) glow = max(glow, (1 - arrival) * exp(-abs(d - arrival * 52) / 6))
+        return glow
     }
 
     /** Cell of the small logo that belongs to a point of the logo, both given as fractions. */
@@ -191,7 +257,7 @@ class Planet(val hero: Boolean) {
     private fun renderLogo(pixels: IntArray, width: Int, palette: PlanetPalette) {
         if (width < SMALL_LOGO_W + 2 * HALO) return
         val left = (width - SMALL_LOGO_W) / 2
-        val top = logoTop(width)
+        val top = logoTop(width) + above
         for (y in -HALO until SMALL_LOGO_H) for (x in -HALO until SMALL_LOGO_W + HALO) {
             val i = (top + y) * width + left + x
             if (isLogo(x, y)) {
@@ -285,28 +351,48 @@ internal class PixelFrame {
     }
 }
 
+/** A full pull opens two thirds of what there is; beyond it gives way less and less. */
+private fun liftOf(pulled: Float) = (MOST_LIFT * (if (pulled <= 1) pulled * .67f else .67f + .33f * (1 - 1 / pulled))).toInt()
+
+/** The hub being pulled down to sync, as the planet shows it. */
+@Stable
+class HubPull(val fraction: () -> Float) {
+    var syncing by mutableStateOf(false)
+        internal set
+    /** How the last one ended. */
+    var well = false
+        internal set
+}
+
 @Composable
-fun HeroPlanet(state: PlanetState, light: Boolean, modifier: Modifier = Modifier) = PlanetCanvas(
-    heroPlanet, state, light,
-    modifier.fillMaxWidth().height(140.dp).onGloballyPositioned { heroPlanet.topInRoot = it.positionInRoot().y },
+fun HeroPlanet(state: PlanetState, light: Boolean, modifier: Modifier = Modifier, pull: HubPull? = null) = PlanetCanvas(
+    heroPlanet, state, light, pull,
+    modifier.fillMaxWidth().layout { measurable, constraints ->
+        // Grows by whole cells, so that the planet and the title move together.
+        val height = 140.dp.roundToPx() + (liftOf(pull?.fraction() ?: 0f) * HERO_CELL_DP.dp.toPx()).roundToInt()
+        val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+        layout(placeable.width, height) { placeable.place(0, 0) }
+    }.onGloballyPositioned { heroPlanet.topInRoot = it.positionInRoot().y },
 )
 
 @Composable
 fun MiniPlanet(state: PlanetState, light: Boolean, modifier: Modifier = Modifier) {
     val planet = remember { Planet(hero = false).apply { show(state, animate = false) } }
-    PlanetCanvas(planet, state, light, modifier.size(MINI_CELLS.dp))
+    PlanetCanvas(planet, state, light, null, modifier.size(MINI_CELLS.dp))
 }
 
 @Composable
-private fun PlanetCanvas(planet: Planet, state: PlanetState, light: Boolean, modifier: Modifier) {
+private fun PlanetCanvas(planet: Planet, state: PlanetState, light: Boolean, pull: HubPull?, modifier: Modifier) {
     val frame = remember { PixelFrame() }
     // Read only while drawing, so a new frame redraws the canvas without recomposing anything.
     val tick = remember { mutableIntStateOf(0) }
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(planet, state, owner) {
+    val syncing = pull?.syncing == true
+    LaunchedEffect(planet, state, owner, syncing) {
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             val animate = ValueAnimator.areAnimatorsEnabled()
             planet.show(state, animate)
+            if (planet.hero) planet.sync(syncing, pull?.well == true, animate)
             tick.intValue++
             if (!animate) return@repeatOnLifecycle
             var last = System.nanoTime()
@@ -323,11 +409,15 @@ private fun PlanetCanvas(planet: Planet, state: PlanetState, light: Boolean, mod
         modifier.clipToBounds().drawBehind {
             tick.intValue
             val cell = if (planet.hero) HERO_CELL_DP.dp.toPx() else 1.dp.toPx()
+            if (planet.hero) {
+                planet.pulled = pull?.fraction() ?: 0f
+                planet.lift = liftOf(planet.pulled)
+            }
             val width = if (planet.hero) ceil(size.width / cell).toInt() else MINI_CELLS
             if (width > 0) {
                 frame.resize(width, planet.rows)
                 planet.render(frame.pixels, width, light)
-                frame.draw(this, cell, 0f)
+                frame.draw(this, cell, -planet.hidden * cell)
             }
         },
     )
