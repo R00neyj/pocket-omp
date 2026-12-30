@@ -17,6 +17,8 @@ import sh.omp.app.i18n.Appearance
 object Quick {
     const val TYPE = "type"
     const val SPEAK = "speak"
+    /** Followed by the engine whose current conversation is to be shown. */
+    const val TASK = "task/"
 
     fun intent(context: Context, route: String): Intent =
         Intent(context, MainActivity::class.java).putExtra("open", route).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

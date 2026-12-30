@@ -599,6 +599,20 @@ class ScreenService : AccessibilityService() {
             if (current.question == null) current.restore()
         }
 
+        /**
+         * The work on the screen is done: opens this app again, where the answer is. Not when the user has the phone
+         * or went to an app of their own. Main thread only.
+         */
+        fun bringBack(route: String): Boolean {
+            val current = service?.takeIf { _control.value } ?: return false
+            if (_paused.value || current.locked) return false
+            val front = current.rootInActiveWindow?.packageName?.toString()
+            if (front == null || (front != current.target && front != current.home)) return false
+            (current.application as App).route.value = route
+            current.openApp()
+            return true
+        }
+
         /** Approving brings this app to the front, where the agent can do nothing; this goes back to its work. */
         fun returnToTarget() {
             val current = service?.takeIf { _control.value } ?: return

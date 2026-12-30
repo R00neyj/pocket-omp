@@ -30,6 +30,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import sh.omp.app.KeepAliveService
+import sh.omp.app.Quick
 import sh.omp.app.QuickWidget
 import sh.omp.app.Settings
 import sh.omp.app.companion.AppContext
@@ -639,7 +640,7 @@ class AgentController(
             val result = request("session/prompt") { message(target.id, text, images) }
             // An earlier prompt's answer says nothing while a later one is still being worked on.
             if (target.turns == 1) when (val reason = result.string("stopReason")) {
-                "end_turn" -> if (!visible) KeepAliveService.alert(context, say("notification.done"), target.transcript.title ?: AppContext.split(text).text.take(80))
+                "end_turn" -> if (!visible && !returnFromScreen(target)) KeepAliveService.alert(context, say("notification.done"), target.transcript.title ?: AppContext.split(text).text.take(80))
                 "cancelled" -> target.transcript.entries += Entry.Notice(say("conversation.stopped"))
                 else -> target.transcript.entries += Entry.Notice(say("conversation.ended", "reason" to reason.orEmpty()), error = true)
             }
@@ -650,6 +651,14 @@ class AgentController(
             }
         }
         refreshSessions()
+    }
+
+    /** Back from the app [target] worked in to its conversation, unless another one still works there. */
+    private fun returnFromScreen(target: AgentTask): Boolean {
+        if (!target.usesScreen || fleet.any { other -> other.tasks.values.any { it !== target && it.running && it.usesScreen } }) return false
+        if (!ScreenService.bringBack(Quick.TASK + engine.id)) return false
+        current = target
+        return true
     }
 
     private fun markRunning(target: AgentTask, value: Boolean) {

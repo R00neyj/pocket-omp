@@ -78,7 +78,11 @@ fun Home(app: App) {
     val route by app.route.collectAsState()
     LaunchedEffect(route, omp.status) {
         val open = route
-        if (open != null && omp.status == AgentStatus.Ready) {
+        if (open != null && open.startsWith(Quick.TASK)) {
+            app.route.value = null
+            shownEngine = open.removePrefix(Quick.TASK)
+            page = Page.Task
+        } else if (open != null && omp.status == AgentStatus.Ready) {
             app.route.value = null
             starting = open.takeIf { it == Quick.TYPE || it == Quick.SPEAK }
             omp.openCompanion()

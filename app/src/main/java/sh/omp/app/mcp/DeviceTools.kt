@@ -59,7 +59,7 @@ class DeviceTools(private val context: Context, private val environment: Environ
         }, listOf("text")) {
             ToolResult(ScreenService.active().type(it.int("id"), it.string("text").orEmpty(), it.bool("submit") == true))
         },
-        tool("screen_key", "Press a system button. Returns the screen afterwards.", {
+        tool("screen_key", "Press a system button. Returns the screen afterwards. Do not press home to finish: once you answer, the user is brought back to the conversation.", {
             putJsonObject("key") {
                 put("type", "string")
                 putJsonArray("enum") { ScreenService.KEYS.keys.forEach { add(it) } }
