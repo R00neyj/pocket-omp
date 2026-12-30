@@ -48,6 +48,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Add
@@ -135,6 +136,7 @@ import sh.omp.app.connect.actionKey
 import sh.omp.app.connect.productName
 import sh.omp.app.acp.FormPrompt
 import sh.omp.app.acp.PermissionPrompt
+import sh.omp.app.acp.question
 import sh.omp.app.acp.Prompt
 import sh.omp.app.acp.Transcript
 import sh.omp.app.acp.Usage
@@ -208,6 +210,8 @@ class TaskActions(
     val files: () -> Unit,
     val openShare: (String) -> Unit = {},
     val endShare: () -> Unit = {},
+    /** Null while the conversation cannot be deleted. */
+    val delete: (() -> Unit)? = null,
 )
 
 @Composable
@@ -235,6 +239,23 @@ private fun Top(title: String?, actions: TaskActions) = Row(Modifier.fillMaxWidt
         style = Type.bodyStrong, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
     OmpIconButton(Icons.Outlined.FolderOpen, t("conversation.files"), actions.files)
+    actions.delete?.let { delete ->
+        var asking by remember { mutableStateOf(false) }
+        OmpIconButton(Icons.Outlined.DeleteOutline, t("session.delete"), { asking = true })
+        if (asking) DeleteSession(title, { asking = false }, delete)
+    }
+}
+
+@Composable
+internal fun DeleteSession(title: String?, onDismiss: () -> Unit, onDelete: () -> Unit) = PickSheet(t("session.delete_title"), onDismiss) {
+    item {
+        Column(Modifier.padding(horizontal = space12), Arrangement.spacedBy(space8)) {
+            if (title != null) Text(title, style = Type.bodyStrong, color = colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(t("session.delete_why"), style = Type.body, color = colors.ink2)
+            OmpButton(t("session.delete"), { onDismiss(); onDelete() }, icon = Icons.Outlined.DeleteOutline)
+            OmpButton(t("ai.cancel"), onDismiss, kind = ButtonKind.Text)
+        }
+    }
 }
 
 @Composable
@@ -839,8 +860,12 @@ private fun ColumnScope.Permission(prompt: PermissionPrompt, waiting: Int, onRed
     val scroll = rememberScrollState()
     var armed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(300 + APPROVE_DELAY_MS); armed = true }
-    // Allowing needs the end of the command to have been on screen.
-    var read by remember { mutableStateOf(false) }
+    val language = LocalLanguage.current
+    // A sentence says what the command does; the command itself is there for those who want it.
+    val question = remember(prompt, language) { prompt.command?.let(language::question) }
+    var open by remember { mutableStateOf(question == null) }
+    // Without a sentence, allowing needs the end of the request to have been on screen.
+    var read by remember { mutableStateOf(question != null) }
     if (scroll.maxValue != Int.MAX_VALUE && !scroll.canScrollForward) LaunchedEffect(Unit) { read = true }
     val line = with(LocalDensity.current) { Type.code.lineHeight.toPx() }
     val haptic = LocalView.current
@@ -854,15 +879,20 @@ private fun ColumnScope.Permission(prompt: PermissionPrompt, waiting: Int, onRed
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            t(when (prompt.kind) { PermissionPrompt.Kind.Command -> "approval.title"; PermissionPrompt.Kind.Delete -> "approval.delete_title"; else -> "approval.other_title" }),
+            question?.title ?: t(if (prompt.kind == PermissionPrompt.Kind.Delete) "approval.delete_title" else "approval.other_title"),
             Modifier.weight(1f).padding(horizontal = space4).semantics { heading() }, style = Type.heading, color = colors.ink,
         )
         if (waiting > 1) Text(t("approval.number", "index" to 1, "count" to waiting), Modifier.padding(horizontal = space4), style = Type.captionNumber, color = colors.ink3)
     }
-    val why = if (prompt.kind == PermissionPrompt.Kind.Delete) t("approval.delete_warning") else prompt.why
-    if (!why.isNullOrBlank()) Text(why, Modifier.padding(horizontal = space4), style = Type.body, color = colors.ink2, maxLines = 3, overflow = TextOverflow.Ellipsis)
-    SelectionContainer(Modifier.weight(1f, fill = false)) { Code(prompt.detail, Modifier.heightIn(max = 320.dp).verticalScroll(scroll), wrap = true) }
-    val below = if (scroll.maxValue == Int.MAX_VALUE) 0 else ceil((scroll.maxValue - scroll.value) / line).toInt()
+    val about = question?.about ?: if (prompt.kind == PermissionPrompt.Kind.Delete) t("approval.delete_warning") else prompt.why
+    if (!about.isNullOrBlank()) Text(about, Modifier.padding(horizontal = space4), style = Type.body, color = colors.ink2, maxLines = 6, overflow = TextOverflow.Ellipsis)
+    // The agent's own words may not match what it runs, so they are marked as its own.
+    if (question != null && !prompt.why.isNullOrBlank()) Text(
+        t("approval.agent_says", "why" to prompt.why), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.ink3, maxLines = 3, overflow = TextOverflow.Ellipsis,
+    )
+    if (question != null) OmpButton(t(if (open) "approval.fold" else "approval.details"), { open = !open }, kind = ButtonKind.Text)
+    if (open) SelectionContainer(Modifier.weight(1f, fill = false)) { Code(prompt.detail, Modifier.heightIn(max = 320.dp).verticalScroll(scroll), wrap = true) }
+    val below = if (!open || scroll.maxValue == Int.MAX_VALUE) 0 else ceil((scroll.maxValue - scroll.value) / line).toInt()
     if (below > 0) Text(t("approval.more_below", "count" to below), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.omp)
     CompositionLocalProvider(LocalTap provides Tap.None) {
         option("allow_once")?.let { OmpButton(t("approval.allow_once"), { choose(it) }, enabled = read) }

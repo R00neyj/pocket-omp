@@ -43,7 +43,7 @@ private fun tool(id: Int, title: String, intent: String?, status: String = "comp
 private fun permission(command: String, why: String?, always: Boolean = true) = PermissionPrompt(
     "bash", command,
     listOfNotNull(PermissionPrompt.Option("1", "Allow", "allow_once"), PermissionPrompt.Option("2", "Always", "allow_always").takeIf { always }, PermissionPrompt.Option("3", "Reject", "reject_once")),
-    why = why,
+    why = why, command = command,
 )
 
 /** `task`, `task-ask`, `task-askLong`, `task-long`, `task-empty`, `task-new`, `task-stream`. */
@@ -82,7 +82,7 @@ internal fun ShowHub(korean: Boolean) {
     fun say(ko: String, en: String) = if (korean) ko else en
     val state = remember {
         HubState(
-            listOf(HubState.Waiting("w", say("결제 모듈 배포", "Deploy the payment module"), "npm run deploy -- --prod", {}, {})),
+            listOf(HubState.Waiting("w", say("결제 모듈 배포", "Deploy the payment module"), "npm run deploy -- --prod", {}) {}),
             listOf(HubState.Running("r", say("로그인 버그 수정", "Fix the login bug"), say("테스트 실행", "Running tests"), System.currentTimeMillis() - 252_000, 3, 5) {}),
             listOf(
                 HubState.Done("a", say("회의록 정리", "Meeting notes"), say("답변 완료", "Answered"), say("12분 전", "12 min ago")) {},

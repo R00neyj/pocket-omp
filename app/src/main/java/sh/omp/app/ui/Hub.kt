@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import sh.omp.app.acp.Question
 import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
 
@@ -67,9 +68,9 @@ class HubState(val waiting: List<Waiting>, val running: List<Running>, val done:
     class Assistant(val name: String, val last: String?, val time: String?, val news: Int, val running: Boolean, val open: () -> Unit)
 
     /** [approve] is null when the request needs more than a yes. */
-    class Waiting(val key: String, val title: String, val command: String, val approve: (() -> Unit)?, val open: () -> Unit)
+    class Waiting(val key: String, val title: String, val command: String, val approve: (() -> Unit)?, /** What the command does, instead of the command. */ val question: Question? = null, val open: () -> Unit)
     class Running(val key: String, val title: String, val activity: String?, val startedAt: Long, val done: Int, val total: Int, val open: () -> Unit)
-    class Done(val key: String, val title: String, val result: String?, val time: String, val open: () -> Unit)
+    class Done(val key: String, val title: String, val result: String?, val time: String, val delete: (() -> Unit)? = null, val open: () -> Unit)
 
     val planet = if (waiting.isNotEmpty()) PlanetState.Wait else if (running.isNotEmpty()) PlanetState.Run else PlanetState.Idle
 }
@@ -148,7 +149,11 @@ fun Hub(state: HubState, onSettings: () -> Unit, onRetry: () -> Unit, composer: 
             if (state.done.isNotEmpty()) {
                 section("done") { t("hub.section.done") }
                 val shown = if (allDone) state.done else state.done.take(DONE_SHOWN)
-                rows(shown, { it.key }) { TaskRow(it.title, it.time, it.open) { it.result?.let { result -> OneLine(result) } } }
+                rows(shown, { it.key }) { row ->
+                    var asking by remember { mutableStateOf(false) }
+                    TaskRow(row.title, row.time, row.open, row.delete?.let { { asking = true } }) { row.result?.let { result -> OneLine(result) } }
+                    if (asking) DeleteSession(row.title, { asking = false }) { row.delete?.invoke() }
+                }
                 if (shown.size < state.done.size) item(key = "all") { OmpButton(t("hub.see_all"), { allDone = true }, Modifier.section(space4), ButtonKind.Text) }
             }
             item(key = "credit") { Credit() }
@@ -183,10 +188,10 @@ private fun Ask(item: HubState.Waiting, modifier: Modifier) = Card(modifier.fill
     var whole by remember(item.command) { mutableStateOf(true) }
     var armed by remember(item.key) { mutableStateOf(false) }
     LaunchedEffect(item.key) { delay(APPROVE_DELAY_MS); armed = true }
-    Text(t("approval.card_title"), style = Type.captionStrong, color = colors.omp)
+    Text(item.question?.title ?: t("approval.card_title"), style = Type.captionStrong, color = colors.omp)
     Text(item.title, style = Type.heading, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Text(
-        item.command, Modifier.padding(bottom = space8), style = Type.code, color = colors.ink2,
+        item.question?.about ?: item.command, Modifier.padding(bottom = space8), style = if (item.question == null) Type.code else Type.body, color = colors.ink2,
         maxLines = COMMAND_LINES, overflow = TextOverflow.Ellipsis, onTextLayout = { whole = !it.hasVisualOverflow },
     )
     val approve = item.approve
@@ -232,8 +237,8 @@ private fun AssistantRow(item: HubState.Assistant, modifier: Modifier) = Row(
 }
 
 @Composable
-private fun TaskRow(title: String, time: String, onOpen: () -> Unit, below: @Composable () -> Unit) = Column(
-    Modifier.fillMaxWidth().pressable(onOpen, shape = RoundedCornerShape(12.dp), role = Role.Button)
+private fun TaskRow(title: String, time: String, onOpen: () -> Unit, onHold: (() -> Unit)? = null, below: @Composable () -> Unit) = Column(
+    Modifier.fillMaxWidth().pressable(onOpen, onHold, shape = RoundedCornerShape(12.dp), role = Role.Button)
         .heightIn(min = 48.dp).padding(horizontal = space12, vertical = space8)
         .semantics(mergeDescendants = true) {},
     Arrangement.Center,

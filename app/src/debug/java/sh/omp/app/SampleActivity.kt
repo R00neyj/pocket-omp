@@ -62,7 +62,7 @@ class SampleActivity : ComponentActivity() {
     private val unbroken = "https://example.com/" + "averyveryverylongpathwithoutanybreak/".repeat(6)
     private val now = System.currentTimeMillis()
 
-    private fun waiting(n: Int, title: String, command: String) = HubState.Waiting("w$n", title, command, {}, {})
+    private fun waiting(n: Int, title: String, command: String) = HubState.Waiting("w$n", title, command, {}) {}
     private fun running(n: Int, title: String, activity: String?, ago: Long, done: Int, total: Int) = HubState.Running("r$n", title, activity, now - ago, done, total) {}
     private fun done(n: Int, title: String, result: String?, time: String) = HubState.Done("d$n", title, result, time) {}
 

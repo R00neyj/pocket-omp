@@ -29,8 +29,10 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import sh.omp.app.App
+import sh.omp.app.KeepAliveService
 import sh.omp.app.MainActivity
 import sh.omp.app.acp.PermissionPrompt
+import sh.omp.app.acp.question
 import sh.omp.app.ui.PlanetState
 import sh.omp.app.ui.Tap
 import java.io.ByteArrayOutputStream
@@ -168,15 +170,16 @@ class ScreenService : AccessibilityService() {
         }
         fun reply(kind: String) { prompt.reply(prompt.options.firstOrNull { it.kind == kind }?.id) }
         val delete = prompt.kind == PermissionPrompt.Kind.Delete
+        val question = prompt.command?.let(language::question)
         window.show(
-            language.text(when (prompt.kind) { PermissionPrompt.Kind.Command -> "approval.title"; PermissionPrompt.Kind.Delete -> "approval.delete_title"; else -> "approval.other_title" }),
-            if (delete) language.text("approval.delete_warning") else prompt.why.orEmpty(), PlanetState.Wait,
+            question?.title ?: language.text(if (delete) "approval.delete_title" else "approval.other_title"),
+            question?.about ?: if (delete) language.text("approval.delete_warning") else prompt.why.orEmpty(), PlanetState.Wait,
             listOfNotNull(
                 action("approval.deny", primary = false, allows = false) { reply("reject_once") },
                 if (prompt.remember == null) null else action("approval.allow_always", primary = false, allows = true) { prompt.allowAlways() },
                 action("approval.allow_once", primary = true, allows = true) { reply("allow_once") },
             ),
-            prompt.detail,
+            prompt.detail, unfold = question?.let { language.text("approval.details") },
         )
     }
 
@@ -277,7 +280,7 @@ class ScreenService : AccessibilityService() {
     }
 
     private suspend fun mark(bounds: Rect, pause: Long) {
-        withContext(Dispatchers.Main) { if (_control.value && !paused.value) window.mark(bounds) }
+        withContext(Dispatchers.Main) { if (_control.value && !paused.value && approvals.value.isEmpty()) window.mark(bounds) }
         delay(pause)
         active()
         requireUntouched()
@@ -542,6 +545,28 @@ class ScreenService : AccessibilityService() {
         /** Off at every app start. */
         private val _control = MutableStateFlow(false)
         val control: StateFlow<Boolean> = _control
+
+        /** The agent wants to act while control is off; true switches it on. The app shows the question. */
+        private val _wanted = MutableStateFlow<CompletableDeferred<Boolean>?>(null)
+        val wanted: StateFlow<CompletableDeferred<Boolean>?> = _wanted
+
+        /** Asks the user to switch control on if it is off, and waits for the answer. */
+        suspend fun ready(app: App) {
+            if (service == null || _control.value) return
+            withContext(Dispatchers.Main) {
+                val asked = CompletableDeferred<Boolean>()
+                _wanted.value = asked
+                val away = !app.agent.visible
+                if (away) KeepAliveService.alert(app, app.languages.select(null).text("screen_control.turn_on_title"), app.languages.select(null).text("screen_control.waiting_why"))
+                try {
+                    if (withTimeoutOrNull(QUESTION_MS) { asked.await() } == true) setControl(true)
+                    else throw ScreenException("The user did not switch screen control on. Do not try again; go on without the screen or tell them what you need it for.")
+                } finally {
+                    _wanted.value = null
+                    if (away) KeepAliveService.clearAlert(app)
+                }
+            }
+        }
 
         /** The user took the phone back; the agent waits. */
         private val _paused = MutableStateFlow(false)

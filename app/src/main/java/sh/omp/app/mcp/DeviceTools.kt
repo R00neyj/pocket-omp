@@ -12,6 +12,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import sh.omp.app.App
 import sh.omp.app.acp.array
 import sh.omp.app.acp.bool
 import sh.omp.app.acp.int
@@ -111,6 +112,7 @@ class DeviceTools(private val context: Context, private val environment: Environ
         // Calls sent together arrive in any order, so only the first runs; the rest would press the wrong things.
         if (!screen.tryLock()) throw ScreenException("Not done: another screen call is still running. Send screen calls one at a time and wait for each result, or give screen_tap several ids.")
         try {
+            ScreenService.ready(context.applicationContext as App)
             call(arguments)
         } finally {
             screen.unlock()

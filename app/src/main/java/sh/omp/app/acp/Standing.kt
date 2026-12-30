@@ -12,7 +12,7 @@ private val EXPANDS = Regex("""[$`\n\r\\]""")
 private val ELSEWHERE = Regex("""(^|[\s"'=;&|(])[~/]|\.\.""")
 /** The whole project. */
 private val EVERYTHING = Regex("""(^|\s)["']?(\.|\./|\*|\./\*)["']?(\s|$)""")
-private val FIELDS = setOf("command", "cwd", "timeout", "i", "_i")
+internal val FIELDS = setOf("command", "cwd", "timeout", "i", "_i")
 
 /** The rule that would cover this call, or null when the user must be asked each time. */
 internal fun standing(project: String, input: JsonObject?): Standing? {

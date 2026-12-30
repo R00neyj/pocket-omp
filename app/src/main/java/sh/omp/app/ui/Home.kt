@@ -3,6 +3,7 @@ package sh.omp.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -56,6 +57,7 @@ import sh.omp.app.acp.Begun
 import sh.omp.app.acp.Entry
 import sh.omp.app.acp.FormPrompt
 import sh.omp.app.acp.PermissionPrompt
+import sh.omp.app.acp.question
 import sh.omp.app.acp.Transcript
 import sh.omp.app.acp.mergeSessions
 import sh.omp.app.companion.Shared
@@ -131,6 +133,8 @@ fun Home(app: App) {
     }
     // What another app shared goes into the hub's composer. Left on another page, it would turn up there much later.
     LaunchedEffect(Unit) { Shared.draft.collect { if (it != null) page = Page.Hub } }
+    val wanted by ScreenService.wanted.collectAsState()
+    wanted?.let { ControlQuestion({ it.complete(true) }) { it.complete(false) } }
     LaunchedEffect(omp) {
         omp.screens.collect {
             when (it) {
@@ -207,6 +211,7 @@ fun Home(app: App) {
                         TaskActions(
                             { page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, { option, value -> agent.setOption(task, option, value) }, { page = Page.Files },
                             openShare = { sharedLink = it; page = Page.Shared }, endShare = { agent.endSharing() },
+                            delete = task?.takeIf { agent.engine.extras && !it.companion && !agent.running && !agent.isShared(it) }?.let { open -> { page = Page.Hub; agent.delete(open.id) } },
                         ),
                     )
                 }
@@ -264,6 +269,23 @@ private fun EngineProblem(agent: AgentController, onSignIn: () -> Unit) {
     }
 }
 
+/** Asked when omp first reaches for another app, so that nobody has to look for the switch. */
+@Composable
+private fun ControlQuestion(onAllow: () -> Unit, onRefuse: () -> Unit) {
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(300 + APPROVE_DELAY_MS); armed = true }
+    PickSheet(t("screen_control.turn_on_title"), onRefuse) {
+        item {
+            Column(Modifier.padding(horizontal = space12), Arrangement.spacedBy(space8)) {
+                Text(t("screen_control.intro"), style = Type.body, color = colors.ink2)
+                Text(t("screen_control.caution") + "\n" + t("screen_control.note.restart"), style = Type.caption, color = colors.ink3)
+                OmpButton(t("screen_control.turn_on"), { if (armed) onAllow() })
+                OmpButton(t("screen_control.refuse"), onRefuse, kind = ButtonKind.Quiet)
+            }
+        }
+    }
+}
+
 private var launched = false
 /** The logo has already been seen as the system's splash icon, so the animation starts where it breaks up. */
 private const val LAUNCH_FROM = 0.56f
@@ -305,7 +327,7 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
             // A new request must not inherit the state of the one before it.
             key = "${task.id} ${System.identityHashCode(prompt)}", title = labelled(owner, task.transcript.title ?: untitled)!!,
             command = when (prompt) { is PermissionPrompt -> prompt.detail; is FormPrompt -> prompt.message },
-            approve = once?.let { { (prompt as PermissionPrompt).reply(it.id) } }, open = open(owner, task),
+            approve = once?.let { { (prompt as PermissionPrompt).reply(it.id) } }, question = (prompt as? PermissionPrompt)?.command?.let(language::question), open = open(owner, task),
         )
     }
     val thinking = t("hub.activity.thinking")
@@ -324,7 +346,7 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
         val changed = owner.task(session.id)?.takeIf { it.transcript.entries.isNotEmpty() }?.changedFiles
         HubState.Done(
             session.id, session.title, labelled(owner, changed?.let { if (it > 0) language.text("hub.done.changed", "count" to it) else answered }),
-            Format.moment(session.updatedAt, language),
+            Format.moment(session.updatedAt, language), if (owner.engine.extras) ({ owner.delete(session.id) }) else null,
         ) { owner.openSession(session); onOpen(owner) }
     }
     val news by app.news.all.collectAsState()

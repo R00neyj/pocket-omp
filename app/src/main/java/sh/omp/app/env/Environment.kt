@@ -44,6 +44,9 @@ class Environment(context: Context) {
     /** Replace Termux commands that would talk to the separate Termux app. */
     private val shims = File(files, "shims")
     private val ompConfig = File(home, ".omp/agent/config.yml")
+    val sessions = File(home, ".omp/agent/sessions")
+    /** Where commands leave files nobody misses. */
+    val temporary get() = listOf("${prefix.path}/tmp", "${home.path}/tmp")
     private val record = File(prefix, "var/lib/omp-mobile/installed.json")
 
     /** Date of the newest Termux package list accepted, so that an older one cannot be replayed. */

@@ -1,6 +1,7 @@
 package sh.omp.app.acp
 
 import sh.omp.app.i18n.say
+import sh.omp.app.i18n.speaking
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -137,6 +138,8 @@ class PermissionPrompt(
     val why: String? = null,
     /** Keeps the exact command from being asked about again in this project; null when it must be asked each time. */
     val remember: (() -> Unit)? = null,
+    /** What would run. The user is asked about it in a sentence, and sees it on request. */
+    val command: String? = null,
 ) : Prompt<String?>(null) {
     enum class Kind { Command, Delete, Other }
     data class Option(val id: String, val name: String, val kind: String)
@@ -482,6 +485,18 @@ class AgentController(
     }
 
     fun loadSessions() = act { refreshSessions() }
+
+    /** Removes a conversation for good. The files it worked on stay. */
+    fun delete(session: String) = act {
+        val open = tasks[session]
+        if (open != null && (open.running || isShared(open))) return@act tell(null, say("session.delete_busy"))
+        if (open != null) discard(session)
+        if (current?.id == session) current = null
+        val deleted = withContext(Dispatchers.IO) { deleteSessionFiles(environment.sessions, session) }
+        settings.setTitle(session, null)
+        refreshSessions()
+        if (!deleted || sessions.any { it.id == session }) tell(null, say("session.delete_failed"))
+    }
 
     /** An empty conversation kept ready for the hub's composer, so its model can be seen and chosen before sending. */
     var fresh by mutableStateOf<AgentTask?>(null)
@@ -989,7 +1004,14 @@ class AgentController(
                 PermissionPrompt.Option(it.string("optionId").orEmpty(), it.string("name").orEmpty(), it.string("kind").orEmpty())
             }
             val once = options.firstOrNull { it.kind == "allow_once" }?.id
-            val rule = if (once != null && settings.approval.value == Settings.Approval.Auto) standing(asking.cwd, input) else null
+            val auto = once != null && settings.approval.value == Settings.Approval.Auto
+            val rule = if (auto) standing(asking.cwd, input) else null
+            val command = input?.string("command")
+            val unmissed = auto && command != null && FIELDS.containsAll(input.keys) && withContext(Dispatchers.IO) {
+                val names = environment.variables().filterKeys { it == "HOME" || it == "PREFIX" || it == "TMPDIR" }
+                    .flatMap { (name, value) -> listOf("$$name" to value, "\${$name}" to value) }.toMap() + ("~" to environment.home.path)
+                deletesOnlyTemporary(command, environment.temporary, names, ::realPath)
+            }
             val prompt = PermissionPrompt(
                 title = tool ?: title,
                 detail = describeCall(tool ?: title, input),
@@ -1002,8 +1024,10 @@ class AgentController(
                 why = input?.string("i") ?: input?.string("_i"),
                 options = options,
                 remember = rule?.let { { settings.setStanding(it, true) } },
+                command = command ?: input?.string("code"),
             )
-            val choice = if (rule != null && rule in settings.standing.value) once else ask(asking, prompt, prompt.title)
+            val choice = if (unmissed || (rule != null && rule in settings.standing.value)) once
+            else ask(asking, prompt, prompt.command?.let { speaking()?.question(it)?.title } ?: prompt.title)
             buildJsonObject {
                 putJsonObject("outcome") {
                     put("outcome", if (choice == null) "cancelled" else "selected")

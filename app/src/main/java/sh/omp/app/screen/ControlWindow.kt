@@ -61,8 +61,11 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
         y = offset
     }
 
-    /** With a [command], an action that allows it first scrolls to its end: what was not on screen cannot be allowed. */
-    fun show(title: String, detail: String, state: PlanetState, actions: List<Action>, command: String? = null) {
+    /**
+     * With a [command] in view, an action that allows it first scrolls to its end. With [unfold], [title] and [detail]
+     * already say what it does, and it is shown when that word is pressed.
+     */
+    fun show(title: String, detail: String, state: PlanetState, actions: List<Action>, command: String? = null, unfold: String? = null) {
         // Added first, so that it lies under the card.
         val around = frame ?: Frame().also {
             windows.addView(it, LayoutParams(
@@ -80,7 +83,7 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
             windows.addView(it, placement)
             card = it
         }
-        current.update(title, detail, state, actions, command)
+        current.update(title, detail, state, actions, command, unfold)
     }
 
     fun hide() {
@@ -200,7 +203,18 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
     private inner class Card : LinearLayout(service) {
         private val planet = PlanetView()
         private val title = label(15f, R.color.control_ink, 600, 2)
-        private val detail = label(13f, R.color.control_ink2, 400, 2)
+        private val detail = label(13f, R.color.control_ink2, 400, 4)
+        private val unfold = label(13f, R.color.control_ink2, 600, 1).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minHeight = dp(48)
+            visibility = GONE
+            isClickable = true
+            setOnClickListener {
+                feel(Tap.Press)
+                visibility = GONE
+                scroller.visibility = VISIBLE
+            }
+        }
         private val command = TextView(service).apply {
             textSize = 13f
             setTextColor(color(R.color.control_ink))
@@ -234,6 +248,7 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
                 orientation = VERTICAL
                 addView(title)
                 addView(detail, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+                addView(unfold, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             }
             val top = LinearLayout(service).apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -265,12 +280,18 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
             }
         }
 
-        fun update(title: String, detail: String, state: PlanetState, actions: List<Action>, command: String?) {
+        fun update(title: String, detail: String, state: PlanetState, actions: List<Action>, command: String?, unfold: String?) {
             if (this.title.text != title) this.title.text = title
             if (this.detail.text != detail) this.detail.text = detail
             this.detail.visibility = if (detail.isEmpty()) GONE else VISIBLE
-            scroller.visibility = if (command == null) GONE else VISIBLE
-            if (this.command.text.toString() != command.orEmpty()) {
+            // One already unfolded stays so while the same command is shown again.
+            val same = this.command.text.toString() == command.orEmpty()
+            if (command == null || unfold == null || !same) {
+                scroller.visibility = if (command == null || unfold != null) GONE else VISIBLE
+                this.unfold.text = unfold.orEmpty()
+                this.unfold.visibility = if (command == null || unfold == null) GONE else VISIBLE
+            }
+            if (!same) {
                 this.command.text = command.orEmpty()
                 scroller.scrollTo(0, 0)
             }

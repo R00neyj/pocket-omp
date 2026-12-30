@@ -11,7 +11,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import sh.omp.app.acp.Standing
 
 /** Raise it when the notice changes, to show it again. */
-private const val NOTICE_VERSION = 3
+private const val NOTICE_VERSION = 4
 
 class Settings(context: Context) {
     private val store = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -123,7 +123,7 @@ class Settings(context: Context) {
 
     /** Names for conversations omp has not titled, by session id. */
     fun title(session: String): String? = store.getString("title.$session", null)
-    fun setTitle(session: String, title: String) = store.edit().putString("title.$session", title).apply()
+    fun setTitle(session: String, title: String?) = store.edit().putString("title.$session", title).apply()
 
     /** Environment variables for the agent, such as provider API keys. */
     private val _variables = MutableStateFlow(
