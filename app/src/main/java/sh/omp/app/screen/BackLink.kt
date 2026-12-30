@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -65,6 +66,7 @@ class BackLink(private val app: App) : BackClient, BackHost {
     @Volatile
     private var running: HttpURLConnection? = null
     private var ending: Job? = null
+    private var closing: Job? = null
 
     private val _connected = MutableStateFlow(token != null)
     val connected: StateFlow<Boolean> = _connected
@@ -101,7 +103,14 @@ class BackLink(private val app: App) : BackClient, BackHost {
     }
 
     fun end(release: Boolean) {
-        screen.end(release)?.let { send -> ending = scope.launch { send() } }
+        val send = screen.end(release) ?: return
+        ending = scope.launch { send() }
+        closing?.cancel()
+        // Long enough to answer "shall I send it?" while the page is still there.
+        if (!release) closing = scope.launch {
+            delay(KEPT_MS)
+            screen.closeKept()
+        }
     }
 
     /** Takes the message Agent-VScreen gives for an agent, or the one-time code in it. The text is not kept. */
@@ -259,6 +268,7 @@ class BackLink(private val app: App) : BackClient, BackHost {
             .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
         private const val SESSION = "omp-mobile"
         private const val SHORT_MS = 3_000
+        private const val KEPT_MS = 60_000L
         /** A step may wait a minute for the user's confirmation, after a minute in the queue. */
         private const val COMMAND_MS = 150_000
     }

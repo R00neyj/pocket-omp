@@ -226,7 +226,28 @@ class BackScreenTest {
         fake.replies += reply(null)
         screen.end(release = false)!!.invoke()
         assertEquals(listOf("done"), fake.sent.last())
+        // Left for a request that follows on, then closed once, unless it is in use again.
+        fake.replies += listOf(reply(APP, element(1, "Buy")), reply(null))
+        screen.read()
+        screen.closeKept()
+        assertEquals(listOf("act"), fake.sent.last())
+        screen.end(release = false)!!.invoke()
+        screen.closeKept()
+        assertEquals(listOf("release"), fake.sent.last())
+        val sent = fake.sent.size
+        screen.closeKept()
         assertNull(screen.end(release = true))
+        assertEquals(sent, fake.sent.size)
+    }
+
+    @Test
+    fun anAppWithTheUserKeepsTheWindowThatGivesItBack() = runBlocking {
+        val fake = Fake(reply(null, ok = false, code = "APP_WITH_USER"), reply(null))
+        val screen = BackScreen(fake, fake)
+        refused { screen.open(APP) }
+        screen.end(release = false)!!.invoke()
+        screen.closeKept()
+        assertEquals(listOf("done"), fake.sent.last())
     }
 
     @Test

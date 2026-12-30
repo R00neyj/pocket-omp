@@ -42,6 +42,12 @@ class BackScreen internal constructor(private val host: BackHost, private val cl
     /** Something was asked of Agent-VScreen since the turn there was last ended. */
     @Volatile
     private var open = false
+    /** The turn was ended but the screen and its app were left, for a request that follows on. */
+    @Volatile
+    private var kept = false
+    /** An app is with the user, whose way of giving it back is on the small window. */
+    @Volatile
+    private var handed = false
     /** Raised when the work is ended, so that a reply still on the way is dropped. */
     @Volatile
     private var ended = 0
@@ -135,6 +141,7 @@ class BackScreen internal constructor(private val host: BackHost, private val cl
         val note = (listOf(card.what) + card.facts.map { "${it.first}: ${it.second}" }).joinToString("\n")
         send(listOf("handoff", "out", app, "--note=$note"), mustShow = false)
         seen = null
+        handed = true
         return host.handOver(card, app)
     }
 
@@ -143,8 +150,9 @@ class BackScreen internal constructor(private val host: BackHost, private val cl
      * dropped now; what is returned sends the word, and is null when there is nothing to end.
      */
     fun end(release: Boolean): (suspend () -> Unit)? {
-        if (!open) return null
+        if (!open && !(release && kept)) return null
         open = false
+        kept = !release && !handed
         seen = null
         ended++
         if (release) client.abort()
@@ -155,6 +163,17 @@ class BackScreen internal constructor(private val host: BackHost, private val cl
                 // Agent-VScreen ends a quiet turn by itself.
             } catch (_: ScreenException) {
             }
+        }
+    }
+
+    /** Closes a screen that was left after its turn and not used since; its small window covers the user's. */
+    suspend fun closeKept() = sending.withLock {
+        if (open || !kept) return@withLock
+        kept = false
+        try {
+            client.run(listOf("release"))
+        } catch (_: IOException) {
+        } catch (_: ScreenException) {
         }
     }
 
@@ -196,6 +215,7 @@ class BackScreen internal constructor(private val host: BackHost, private val cl
     private suspend fun send(args: List<String>, mustShow: Boolean): BackView? {
         val started = ended
         open = true
+        handed = false
         val json = sending.withLock {
             if (ended != started) throw ScreenException("Screen control was stopped; nothing was done.")
             reach { client.run(args) }
@@ -203,12 +223,17 @@ class BackScreen internal constructor(private val host: BackHost, private val cl
         requireStill(started)
         val reply = BackReply.parse(json)
         val view = reply.view
+        if (reply.code == "APP_WITH_USER") handed = true
         if (reply.code in HANDS_OFF) {
             seen = null
             throw ScreenException(backMessage(reply.code))
         }
+        // Refused without saying where it is: nothing was done, so there is nothing to back out of.
+        if (view?.app == null && !reply.ok) {
+            seen = null
+            throw ScreenException(backMessage(reply.code))
+        }
         if (view == null) {
-            if (!reply.ok) throw ScreenException(backMessage(reply.code))
             if (mustShow) leave("The app on the background screen is unknown, so nothing of it is returned.")
             return null
         }
