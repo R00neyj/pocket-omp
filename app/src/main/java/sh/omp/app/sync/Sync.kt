@@ -122,6 +122,13 @@ class Sync(private val app: App) {
         scope.launch { run(null) }
     }
 
+    /** Pulled down on the hub: returns when it is over, with how it went. */
+    suspend fun pull(): SyncView {
+        // In its own scope, so that leaving the hub does not break it off halfway.
+        scope.launch { run(null) }.join()
+        return _view.value
+    }
+
     /** The first run, after the user added the key. */
     fun connect() = now()
 

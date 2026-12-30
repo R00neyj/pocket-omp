@@ -59,6 +59,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import sh.omp.app.acp.Question
 import sh.omp.app.acp.SubAgent
@@ -88,82 +97,115 @@ private const val COMMAND_LINES = 3
 const val APPROVE_DELAY_MS = 500L
 
 @Composable
-fun Hub(state: HubState, onSettings: () -> Unit, onRetry: () -> Unit, composer: @Composable () -> Unit) {
+fun Hub(
+    state: HubState, onSettings: () -> Unit, onRetry: () -> Unit, /** Syncs when the list is pulled down; null while sync is off. */ pull: (suspend () -> Unit)? = null,
+    notices: Notices? = null, composer: @Composable () -> Unit,
+) {
     var allWaiting by rememberSaveable { mutableStateOf(false) }
     var allDone by rememberSaveable { mutableStateOf(false) }
     val pane = colors.pane
     val bar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
     Column(Modifier.fillMaxSize().background(pane).navigationBarsPadding().imePadding()) {
         val list = rememberLazyListState()
-        LazyColumn(
-            Modifier.weight(1f).drawWithContent {
-                drawContent()
-                // The planet thins out under the clock by itself; rows would run into it.
-                if (list.firstVisibleItemIndex > 0) drawRect(pane, size = Size(size.width, bar))
-                // Rows thin out above the composer instead of being cut by its edge.
-                val fade = space24.toPx()
-                drawRect(Brush.verticalGradient(listOf(pane.copy(alpha = 0f), pane), size.height - fade, size.height), Offset(0f, size.height - fade), Size(size.width, fade))
-            },
-            list, contentPadding = PaddingValues(bottom = space24),
-        ) {
-            item(key = "planet") { HeroPlanet(state.planet, colors.isLight) }
-            item(key = "title") {
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = space8), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        when {
-                            state.waiting.isNotEmpty() -> t("hub.title.waiting", "count" to state.waiting.size)
-                            state.running.isNotEmpty() -> t("hub.title.running", "count" to state.running.size)
-                            (state.assistant?.news ?: 0) > 0 -> t("hub.title.news", "count" to state.assistant!!.news)
-                            else -> t("hub.title.idle")
-                        },
-                        Modifier.weight(1f).semantics { heading() }, style = Type.title, color = colors.ink,
-                    )
-                    OmpIconButton(Icons.Outlined.Settings, t("hub.settings"), onSettings)
-                }
-            }
-            state.problem?.let { problem ->
-                item(key = "problem") {
-                    Card(Modifier.section(space4)) {
-                        Text(t("hub.start_failed"), style = Type.heading, color = colors.ink)
-                        Text(problem, style = Type.caption, color = colors.ink3, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        OmpButton(t("common.retry"), onRetry, Modifier.padding(top = space8), ButtonKind.Quiet)
+        val rows: @Composable () -> Unit = {
+            LazyColumn(
+                Modifier.fillMaxSize().drawWithContent {
+                    drawContent()
+                    // The planet thins out under the clock by itself; rows would run into it.
+                    if (list.firstVisibleItemIndex > 0) drawRect(pane, size = Size(size.width, bar))
+                    // Rows thin out above the composer instead of being cut by its edge.
+                    val fade = space24.toPx()
+                    drawRect(Brush.verticalGradient(listOf(pane.copy(alpha = 0f), pane), size.height - fade, size.height), Offset(0f, size.height - fade), Size(size.width, fade))
+                },
+                list, contentPadding = PaddingValues(bottom = space24),
+            ) {
+                item(key = "planet") { HeroPlanet(state.planet, colors.isLight) }
+                item(key = "title") {
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = space8), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            when {
+                                state.waiting.isNotEmpty() -> t("hub.title.waiting", "count" to state.waiting.size)
+                                state.running.isNotEmpty() -> t("hub.title.running", "count" to state.running.size)
+                                (state.assistant?.news ?: 0) > 0 -> t("hub.title.news", "count" to state.assistant!!.news)
+                                else -> t("hub.title.idle")
+                            },
+                            Modifier.weight(1f).semantics { heading() }, style = Type.title, color = colors.ink,
+                        )
+                        OmpIconButton(Icons.Outlined.Settings, t("hub.settings"), onSettings)
                     }
                 }
-            }
-            state.notifications?.let { turnOn ->
-                item(key = "notifications") {
-                    Card(Modifier.section(space4)) {
-                        Text(t("notifications.off"), style = Type.heading, color = colors.ink)
-                        Text(t("notifications.off_why"), style = Type.body, color = colors.ink2)
-                        OmpButton(t("notifications.turn_on"), turnOn, Modifier.padding(top = space8), icon = Icons.Outlined.Notifications)
+                state.problem?.let { problem ->
+                    item(key = "problem") {
+                        Card(Modifier.section(space4)) {
+                            Text(t("hub.start_failed"), style = Type.heading, color = colors.ink)
+                            Text(problem, style = Type.caption, color = colors.ink3, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            OmpButton(t("common.retry"), onRetry, Modifier.padding(top = space8), ButtonKind.Quiet)
+                        }
                     }
                 }
-            }
-            val asked = if (allWaiting) state.waiting else state.waiting.take(WAITING_SHOWN)
-            itemsIndexed(asked, key = { _, it -> "ask " + it.key }) { i, it -> Ask(it, Modifier.section(if (i == 0) space4 else space8).animateItem()) }
-            if (asked.size < state.waiting.size) item(key = "more") {
-                val rest = t("hub.more", "count" to state.waiting.size - asked.size)
-                OmpButton(rest, { allWaiting = true }, Modifier.section(space4), ButtonKind.Text)
-            }
-            state.assistant?.let { item(key = "omp") { AssistantRow(it, Modifier.section(space8)) } }
-            if (state.running.isNotEmpty()) {
-                section("running") { t("hub.section.running") }
-                rows(state.running, { it.key }) { RunningRow(it) }
-            }
-            if (state.done.isNotEmpty()) {
-                section("done") { t("hub.section.done") }
-                val shown = if (allDone) state.done else state.done.take(DONE_SHOWN)
-                rows(shown, { it.key }) { row ->
-                    var asking by remember { mutableStateOf(false) }
-                    TaskRow(row.title, row.time, row.open, row.delete?.let { { asking = true } }, row.unread) { row.result?.let { result -> OneLine(result) } }
-                    if (asking) DeleteSession(row.title, { asking = false }) { row.delete?.invoke() }
+                state.notifications?.let { turnOn ->
+                    item(key = "notifications") {
+                        Card(Modifier.section(space4)) {
+                            Text(t("notifications.off"), style = Type.heading, color = colors.ink)
+                            Text(t("notifications.off_why"), style = Type.body, color = colors.ink2)
+                            OmpButton(t("notifications.turn_on"), turnOn, Modifier.padding(top = space8), icon = Icons.Outlined.Notifications)
+                        }
+                    }
                 }
-                if (shown.size < state.done.size) item(key = "all") { OmpButton(t("hub.see_all"), { allDone = true }, Modifier.section(space4), ButtonKind.Text) }
+                val asked = if (allWaiting) state.waiting else state.waiting.take(WAITING_SHOWN)
+                itemsIndexed(asked, key = { _, it -> "ask " + it.key }) { i, it -> Ask(it, Modifier.section(if (i == 0) space4 else space8).animateItem()) }
+                if (asked.size < state.waiting.size) item(key = "more") {
+                    val rest = t("hub.more", "count" to state.waiting.size - asked.size)
+                    OmpButton(rest, { allWaiting = true }, Modifier.section(space4), ButtonKind.Text)
+                }
+                state.assistant?.let { item(key = "omp") { AssistantRow(it, Modifier.section(space8)) } }
+                if (state.running.isNotEmpty()) {
+                    section("running") { t("hub.section.running") }
+                    rows(state.running, { it.key }) { RunningRow(it) }
+                }
+                if (state.done.isNotEmpty()) {
+                    section("done") { t("hub.section.done") }
+                    val shown = if (allDone) state.done else state.done.take(DONE_SHOWN)
+                    rows(shown, { it.key }) { row ->
+                        var asking by remember { mutableStateOf(false) }
+                        TaskRow(row.title, row.time, row.open, row.delete?.let { { asking = true } }, row.unread) { row.result?.let { result -> OneLine(result) } }
+                        if (asking) DeleteSession(row.title, { asking = false }) { row.delete?.invoke() }
+                    }
+                    if (shown.size < state.done.size) item(key = "all") { OmpButton(t("hub.see_all"), { allDone = true }, Modifier.section(space4), ButtonKind.Text) }
+                }
+                item(key = "credit") { Credit() }
             }
-            item(key = "credit") { Credit() }
         }
+        Box(Modifier.weight(1f)) { if (pull == null) rows() else Pulled(pull) { rows() } }
+        notices?.let { Notice(it, Modifier.padding(start = space16, end = space16, bottom = space8)) }
         composer()
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Pulled(pull: suspend () -> Unit, content: @Composable () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val state = rememberPullToRefreshState()
+    var busy by remember { mutableStateOf(false) }
+    fun start(): Boolean {
+        if (!busy) scope.launch {
+            busy = true
+            try {
+                pull()
+            } finally {
+                busy = false
+            }
+        }
+        return true
+    }
+    val label = t("sync.now")
+    PullToRefreshBox(
+        busy, { start() },
+        // Pulling is out of reach for a screen reader.
+        Modifier.fillMaxSize().semantics { customActions = listOf(CustomAccessibilityAction(label, ::start)) }, state,
+        indicator = { PullToRefreshDefaults.Indicator(state, busy, Modifier.align(Alignment.TopCenter).statusBarsPadding(), containerColor = colors.raised, color = colors.omp) },
+    ) { content() }
 }
 
 private fun Modifier.section(top: androidx.compose.ui.unit.Dp) = padding(start = space16, end = space16, top = top)

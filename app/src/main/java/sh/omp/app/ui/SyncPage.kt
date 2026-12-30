@@ -27,6 +27,7 @@ import sh.omp.app.companion.SkillChange
 import sh.omp.app.companion.SkillQuestion
 import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
+import sh.omp.app.i18n.Language
 import sh.omp.app.sync.Kind
 import sh.omp.app.sync.Problem
 import sh.omp.app.sync.SyncView
@@ -42,7 +43,7 @@ private val Kind.title
         Kind.Skills -> "sync.kind.skills"
     }
 
-private val Problem.Kind.message
+internal val Problem.Kind.message
     get() = when (this) {
         Problem.Kind.Network -> "sync.problem.network"
         Problem.Kind.HostKey -> "sync.problem.host_key"
@@ -195,4 +196,15 @@ private fun Ask(app: App, waiting: Waiting, onClose: () -> Unit) {
     }
     val earlier = mine?.description?.takeIf { theirs != null && !change && it != theirs.description }
     SkillApproval(question, fromSync = true, earlierDescription = earlier, onDismiss = onClose)
+}
+
+/** One line about a sync the user asked for on the hub, with the way to what still needs them. */
+internal fun synced(view: SyncView, notices: Notices, language: Language, open: () -> Unit) {
+    val problem = view.problem
+    val waits = view.emptied.isNotEmpty() || view.state.waiting.isNotEmpty() || view.state.held.isNotEmpty()
+    when {
+        problem != null -> notices.show(language.text(problem.kind.message), language.text("sync.look"), onAction = open)
+        waits -> notices.show(language.text("sync.done_waiting"), language.text("sync.look"), onAction = open)
+        else -> notices.show(language.text("sync.done"))
+    }
 }

@@ -164,11 +164,14 @@ fun Home(app: App) {
     // Kept here, so that it survives a turn between one column and two.
     var draft by rememberSaveable { mutableStateOf("") }
     val pictures = remember { mutableStateListOf<Attachment>() }
+    val hubNotices = remember { Notices() }
+    val language = LocalLanguage.current
+    val syncing = app.sync.view.collectAsState().value.state.connected
     val show: @Composable (Page) -> Unit = { shown ->
         when (shown) {
             Page.Hub -> Hub(
                 hubState(app, if (agyVersion != null) listOf(omp, app.agy) else listOf(omp), ::openOn), onSettings = { openSettings(Sub.List) },
-                onRetry = { omp.restart() },
+                onRetry = { omp.restart() }, pull = if (syncing) ({ synced(app.sync.pull(), hubNotices, language) { openSettings(Sub.Sync) } }) else null, notices = hubNotices,
             ) {
                 val agent = controller(engine)
                 val projects = Projects(app.environment.projects, agent.project, agent::chooseProject)
