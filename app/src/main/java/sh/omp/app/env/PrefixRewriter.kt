@@ -1,5 +1,6 @@
 package sh.omp.app.env
 
+import sh.omp.app.BuildConfig
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -9,7 +10,7 @@ import java.io.OutputStream
  */
 object PrefixRewriter {
     const val FROM = "data/data/com.termux"
-    const val TO = "data/data/sh.omp.app"
+    const val TO = "data/data/" + BuildConfig.APPLICATION_ID
 
     private val from = FROM.toByteArray()
     private val to = TO.toByteArray()
