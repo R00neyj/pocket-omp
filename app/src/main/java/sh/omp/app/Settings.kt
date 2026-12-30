@@ -121,6 +121,27 @@ class Settings(context: Context) {
         store.edit().putLong("news_seen", at).apply()
     }
 
+    /** How many replies in each conversation the user has not seen, by session id. */
+    private val _unread = MutableStateFlow(
+        store.getStringSet("unread", null).orEmpty().mapNotNull { line -> line.substringAfter(' ').toIntOrNull()?.let { line.substringBefore(' ') to it } }.toMap(),
+    )
+    val unread: StateFlow<Map<String, Int>> = _unread
+
+    fun setUnread(session: String, count: Int) {
+        if ((_unread.value[session] ?: 0) == count) return
+        _unread.value = if (count > 0) _unread.value + (session to count) else _unread.value - session
+        store.edit().putStringSet("unread", _unread.value.mapTo(HashSet()) { "${it.key} ${it.value}" }).apply()
+    }
+
+    private val _hideKeyboard = MutableStateFlow(store.getBoolean("hide_keyboard", false))
+    /** Whether sending a message puts the keyboard away. */
+    val hideKeyboard: StateFlow<Boolean> = _hideKeyboard
+
+    fun setHideKeyboard(on: Boolean) {
+        _hideKeyboard.value = on
+        store.edit().putBoolean("hide_keyboard", on).apply()
+    }
+
     /** Names for conversations omp has not titled, by session id. */
     fun title(session: String): String? = store.getString("title.$session", null)
     fun setTitle(session: String, title: String?) = store.edit().putString("title.$session", title).apply()

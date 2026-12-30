@@ -48,7 +48,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Add
@@ -76,6 +78,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -125,6 +129,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import sh.omp.app.App
 import sh.omp.app.acp.AppCommand
 import sh.omp.app.acp.Attachment
 import sh.omp.app.acp.Choice
@@ -199,6 +204,9 @@ class TaskView(
     /** The link while this conversation is shared. A card of an earlier sharing has nothing to open or end. */
     val sharedLink: String? = null,
     val images: SnapshotStateList<Attachment> = mutableStateListOf(),
+    /** How many replies, and since when news, had not been seen as this page opened. */
+    val unread: Int = 0,
+    val newsSince: Long = Long.MAX_VALUE,
 )
 
 class TaskActions(
@@ -278,6 +286,21 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
         }
     }
     LaunchedEffect(lines.firstOrNull { it.entries.first() is Entry.User }?.start) { following = true }
+    // Where the first thing not seen yet stands; it stays there while the page is open.
+    var newFrom by remember(transcript) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(transcript, transcript.live, view.unread, view.newsSince) {
+        if (!transcript.live) return@LaunchedEffect
+        val at = firstUnread(lines, view.unread, view.newsSince) ?: return@LaunchedEffect
+        newFrom = lines[at].start
+        snapshotFlow { list.layoutInfo.totalItemsCount > at }.first { it }
+        following = false
+        list.scrollToItem(at)
+        withFrameNanos {}
+        val info = list.layoutInfo
+        // Its beginning goes to the top, unless all that is new fits below.
+        info.visibleItemsInfo.firstOrNull { it.index == at }?.let { list.scrollToItem(at, it.size - info.viewportSize.height + near * 2) }
+        following = !list.canScrollBackward
+    }
     Box(modifier.fillMaxWidth()) {
         if (lines.isEmpty() && view.draft != null && view.assistant != null) Text(
             t("omp.welcome"), Modifier.align(Alignment.Center).padding(horizontal = space32), style = Type.body, color = colors.ink3, textAlign = TextAlign.Center,
@@ -295,13 +318,19 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
                     if (height[0] > 0 && grown != 0 && (!following || list.isScrollInProgress) && list.firstVisibleItemIndex == 0) list.dispatchRawDelta(grown.toFloat())
                     height[0] = it.size.height
                 }
-                Box(hold.fillMaxWidth()) { when (val entry = line.entries.first()) {
+                Column(hold.fillMaxWidth()) {
+                if (line.start == newFrom) NewFrom()
+                when (val entry = line.entries.first()) {
                     is Entry.User -> Column(verticalArrangement = Arrangement.spacedBy(space12)) {
                         if (view.assistant != null) WhenSaid(entry, lines, i)
                         Mine(entry)
                     }
-                    is Entry.Agent -> if (view.assistant != null) Bubble { SelectionContainer { Reply(entry.text, live = i == 0 && view.running, animate) } }
-                    else SelectionContainer { Reply(entry.text, live = i == 0 && view.running, animate) }
+                    is Entry.Agent -> {
+                        if (view.assistant != null) Bubble { SelectionContainer { Reply(entry.text, live = i == 0 && view.running, animate) } }
+                        else SelectionContainer { Reply(entry.text, live = i == 0 && view.running, animate) }
+                        // Under the end of a turn only, not between its steps.
+                        if (if (i == 0) !view.running else lines[i - 1].entries.first() is Entry.User) ReplyActions(entry.text)
+                    }
                     is Entry.Notice -> Remark(entry)
                     is Entry.Share -> ShareCard(entry, entry.link == view.sharedLink, actions.openShare, actions.endShare)
                 is Entry.Compacted -> Text(
@@ -316,9 +345,39 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
                 } }
             }
         }
-        if (!following) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = space8).background(colors.raised, CircleShape)) {
+        if (!following && list.canScrollBackward) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = space8).background(colors.raised, CircleShape)) {
             OmpIconButton(Icons.Outlined.ArrowDownward, t("conversation.scroll_down"), { following = true })
         }
+    }
+}
+
+/** The index in [lines], newest first, of the oldest line not seen: [unread] turns back, or the oldest news after [since]. */
+internal fun firstUnread(lines: List<Line>, unread: Int, since: Long): Int? {
+    var turns = 0
+    var reply: Int? = null
+    if (unread > 0) for (i in lines.indices) {
+        if (lines[i].entries.first() !is Entry.User) reply = i else if (++turns == unread) break
+    }
+    val news = lines.indexOfLast { line -> (line.entries.first() as? Entry.Card)?.let { it.news.at.toEpochMilli() > since } == true }.takeIf { it >= 0 }
+    return listOfNotNull(reply, news).maxOrNull()
+}
+
+@Composable
+private fun NewFrom() = Row(Modifier.fillMaxWidth().padding(bottom = space12), Arrangement.spacedBy(space8), Alignment.CenterVertically) {
+    HorizontalDivider(Modifier.weight(1f), color = colors.omp)
+    Text(t("conversation.new_from"), style = Type.captionStrong, color = colors.omp)
+    HorizontalDivider(Modifier.weight(1f), color = colors.omp)
+}
+
+@Composable
+private fun ReplyActions(text: String) = Row {
+    val context = LocalContext.current
+    val share = t("conversation.share_reply")
+    CompositionLocalProvider(LocalContentColor provides colors.ink3) {
+        OmpIconButton(Icons.Outlined.ContentCopy, t("conversation.copy_reply"), { copy(context, text) })
+        OmpIconButton(Icons.Outlined.Share, share, {
+            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), share))
+        })
     }
 }
 
@@ -578,15 +637,18 @@ internal fun Composer(
     var choosingProject by remember { mutableStateOf(false) }
     var choosingEngine by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
-    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch { images += readImage(context, uri) }
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_IMAGES)) { uris ->
+        scope.launch { for (uri in uris.take(MOST_IMAGES - images.size)) images += readImage(context, uri) }
     }
+    val hidesKeyboard by (context.applicationContext as App).settings.hideKeyboard.collectAsState()
+    val focus = LocalFocusManager.current
     fun pickImage() = photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     if (draft.startsWith("/") && ' ' !in draft && '\n' !in draft) Commands(if (appCommands) withAppCommands(transcript.commands) else transcript.commands, draft.drop(1)) { onDraft("/$it ") }
     Column(Modifier.padding(start = space12, end = space12, top = space4, bottom = space12)) {
         // A session that has not begun holds only omp's own instructions.
         Gauge(transcript.usage.takeIf { projects == null }, transcript.compaction, transcript.compactions) { explaining = true }
         Column(Modifier.fillMaxWidth().background(colors.raised, RoundedCornerShape(24.dp))) {
+            Attachments(images) { images -= it }
             BasicTextField(
                 draft, onDraft, Modifier.fillMaxWidth().focusRequester(typing),
                 textStyle = Type.body.copy(color = colors.ink), cursorBrush = SolidColor(colors.ink), maxLines = 6,
@@ -600,10 +662,6 @@ internal fun Composer(
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OmpIconButton(Icons.Outlined.Add, t(if (projects == null) "conversation.attach" else "composer.add"), { if (projects == null) pickImage() else adding = true })
-                if (images.isNotEmpty()) Text(
-                    t("conversation.images", "count" to images.size) + " ✕",
-                    Modifier.pressable(images::clear, shape = RoundedCornerShape(8.dp), role = Role.Button).padding(space8), style = Type.caption, color = colors.ink2, softWrap = false,
-                )
                 val model = transcript.options.firstOrNull { it.category == "model" }
                 val thinking = transcript.options.firstOrNull { it.category == "thought_level" }
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -627,6 +685,7 @@ internal fun Composer(
                         val sent = images.toList()
                         onDraft("")
                         images.clear()
+                        if (hidesKeyboard) focus.clearFocus()
                         onSend(draft.trim(), sent)
                     }, solid = ready, enabled = ready)
                 }
@@ -910,6 +969,7 @@ private fun ColumnScope.Permission(prompt: PermissionPrompt, waiting: Int, onRed
 }
 
 private const val MINE_LINES = 10
+private const val MOST_IMAGES = 10
 private const val BRANCHES = 3
 private val ENTER = CubicBezierEasing(.2f, .8f, .2f, 1f)
 

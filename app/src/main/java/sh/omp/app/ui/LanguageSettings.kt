@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import sh.omp.app.Settings
 import sh.omp.app.i18n.Appearance
 import sh.omp.app.i18n.Brightness
 import sh.omp.app.i18n.Language
@@ -56,10 +57,13 @@ class LanguageView(
     val confirm: () -> Unit,
     val cancel: () -> Unit,
     val remove: (String) -> Unit,
+    val hidesKeyboard: Boolean = false,
+    val setHidesKeyboard: (Boolean) -> Unit = {},
 )
 
 @Composable
-fun LanguageSettings(appearance: Appearance, onBack: () -> Unit) {
+fun LanguageSettings(appearance: Appearance, settings: Settings, onBack: () -> Unit) {
+    val hides by settings.hideKeyboard.collectAsState()
     val current by appearance.current.collectAsState()
     val chosen by appearance.language.collectAsState()
     val brightness by appearance.brightness.collectAsState()
@@ -109,6 +113,7 @@ fun LanguageSettings(appearance: Appearance, onBack: () -> Unit) {
             },
             cancel = { picked = null },
             remove = appearance::remove,
+            hidesKeyboard = hides, setHidesKeyboard = settings::setHideKeyboard,
         ),
         onBack,
     )
@@ -145,6 +150,8 @@ fun LanguagePage(view: LanguageView, onBack: () -> Unit) = SettingsPage(t("setti
     }
     OmpButton(t("language.add"), view.pick, kind = ButtonKind.Quiet, icon = Icons.Outlined.Add)
     view.error?.let { Text(t(it), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.red) }
+    Heading(t("keyboard.title"), Modifier.padding(horizontal = space4))
+    Card(Modifier.fillMaxWidth()) { MarkRow(Mark.Switch, t("keyboard.hide"), t("keyboard.hide_detail"), view.hidesKeyboard, view.setHidesKeyboard) }
     Heading(t("brightness.title"), Modifier.padding(horizontal = space4))
     Card(Modifier.fillMaxWidth()) {
         Brightness.entries.forEach {

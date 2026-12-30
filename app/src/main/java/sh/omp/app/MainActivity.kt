@@ -45,13 +45,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        app.agents.forEach { it.visible = true }
+        app.agents.forEach { it.show(true) }
         ScreenService.onAppOpened()
         app.agents.forEach { it.start() }
     }
 
     override fun onStop() {
-        app.agents.forEach { it.visible = false }
+        app.agents.forEach { it.show(false) }
         super.onStop()
     }
 }

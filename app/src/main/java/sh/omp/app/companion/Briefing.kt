@@ -115,6 +115,12 @@ class Briefing(private val app: App) {
     }
 
     companion object {
+        /** Takes away the notifications of news that was read. */
+        fun clear(context: Context, news: List<News>) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            news.forEach { manager.cancel(it.id, ID_NEWS) }
+        }
+
         /** Lines about the notifications since a time. Set at the start of the app. */
         var notices: (since: Instant) -> List<String> = { emptyList() }
 

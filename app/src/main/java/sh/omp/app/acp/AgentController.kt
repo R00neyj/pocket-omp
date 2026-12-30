@@ -261,11 +261,16 @@ class AgentController(
     /** Typed commands that change which screen is shown. */
     val screens = MutableSharedFlow<AppCommand>(extraBufferCapacity = 4)
 
-    var visible = false
-        set(value) {
-            field = value
-            if (value) KeepAliveService.clearAlert(context)
-        }
+    var visible by mutableStateOf(false)
+        private set
+
+    fun show(on: Boolean) {
+        visible = on
+        if (on) KeepAliveService.clearAlert(context)
+    }
+
+    /** The conversation whose page is open. With the app in front, what is said there is read as it arrives. */
+    var open: AgentTask? = null
 
     private fun fail(transcript: Transcript, message: String) {
         transcript.entries += Entry.Notice(message, error = true)
@@ -494,6 +499,7 @@ class AgentController(
         if (current?.id == session) current = null
         val deleted = withContext(Dispatchers.IO) { deleteSessionFiles(environment.sessions, session) }
         settings.setTitle(session, null)
+        settings.setUnread(session, 0)
         refreshSessions()
         if (!deleted || sessions.any { it.id == session }) tell(null, say("session.delete_failed"))
     }
@@ -894,6 +900,9 @@ class AgentController(
         try {
             val result = request("session/prompt") { message(target.id, text, images) }
             // An earlier prompt's answer says nothing while a later one is still being worked on.
+            if (target.turns == 1 && result.string("stopReason") == "end_turn" && !(visible && open === target)) {
+                settings.setUnread(target.id, (settings.unread.value[target.id] ?: 0) + 1)
+            }
             if (target.turns == 1) when (val reason = result.string("stopReason")) {
                 "end_turn" -> if (visible) moments.tryEmit(if (target.companion) Moment.AgentReply else Moment.Reply) else if (!returnFromScreen(target)) KeepAliveService.alert(context, say("notification.done"), target.transcript.title ?: AppContext.split(text).text.take(80))
                 "cancelled" -> target.transcript.entries += Entry.Notice(say("conversation.stopped"))

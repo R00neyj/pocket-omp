@@ -45,7 +45,7 @@ sealed interface Entry {
 
 /** A subagent at work for this conversation, as the extension in assets/omp/mobile.ts reports it. */
 data class SubAgent(
-    val id: String, val kind: String, val model: String?, val effort: String?, val percent: Double?, val running: Boolean, val startedAt: Long, val steps: List<Step>,
+    val id: String, val kind: String, val model: String?, val effort: String?, val percent: Double?, val running: Boolean, val startedAt: Long, val steps: List<Step>, val failed: Boolean = false,
 ) {
     data class Step(val tool: String, val about: String)
 }
@@ -73,7 +73,7 @@ class Transcript {
         private set
     var title by mutableStateOf<String?>(null)
     /** False while history is replayed, whose steps carry no times. */
-    var live = true
+    var live by mutableStateOf(true)
 
     /** Null while unknown or switched off. */
     var compaction by mutableStateOf<Compaction?>(null)
@@ -89,8 +89,8 @@ class Transcript {
         val step = report.string("tool")?.let { SubAgent.Step(it, report.string("step").orEmpty()) }
         val next = SubAgent(
             id, report.string("name") ?: old?.kind.orEmpty(), report.string("model") ?: old?.model, report.string("effort") ?: old?.effort,
-            report.double("percent") ?: old?.percent, report.string("state") != "done", old?.startedAt ?: now,
-            (old?.steps.orEmpty() + listOfNotNull(step)).takeLast(STEPS_KEPT),
+            report.double("percent") ?: old?.percent, report.string("state") == "running", old?.startedAt ?: now,
+            (old?.steps.orEmpty() + listOfNotNull(step)).takeLast(STEPS_KEPT), report.string("state") == "failed",
         )
         if (at >= 0) agents[at] = next else agents += next
     }

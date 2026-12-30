@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -60,6 +61,7 @@ import sh.omp.app.acp.PermissionPrompt
 import sh.omp.app.acp.question
 import sh.omp.app.acp.Transcript
 import sh.omp.app.acp.mergeSessions
+import sh.omp.app.companion.Briefing
 import sh.omp.app.companion.Shared
 import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
@@ -198,22 +200,39 @@ fun Home(app: App) {
                     { item -> app.news.add(item.copy(handled = true)) },
                     { openSettings(Sub.Companion) }, starting, { starting = null },
                 )
-                if (assistant != null) DisposableEffect(task) {
-                    app.settings.setNewsSeen(System.currentTimeMillis())
-                    onDispose { app.settings.setNewsSeen(System.currentTimeMillis()) }
+                val front = agent.visible
+                // As they were when the page came to the front; reading clears them right after.
+                val unread = remember(task, front) { task?.let { app.settings.unread.value[it.id] } ?: 0 }
+                val newsSince = remember(task, front) { app.settings.newsSeen.value }
+                DisposableEffect(task, front) {
+                    fun seen() {
+                        if (task?.companion == true) {
+                            app.settings.setNewsSeen(System.currentTimeMillis())
+                            Briefing.clear(app, app.news.all.value)
+                        }
+                    }
+                    if (front) {
+                        agent.open = task
+                        task?.let { app.settings.setUnread(it.id, 0) }
+                        seen()
+                    }
+                    onDispose {
+                        if (front) seen()
+                        if (agent.open === task) agent.open = null
+                    }
                 }
                 val introduced by app.settings.companionIntroduced.collectAsState()
                 // Someone who has everything on already is not stopped.
                 if (assistant != null && !introduced && remember { introNeeded(app) }) AssistantIntro(app, assistant.name, app.settings::introduceCompanion)
                 else key(task) {
-                    TaskScreen(
-                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }, agent.models, assistant, agent.engine.extras, agent.sharedLink.takeIf { agent.isShared(task) }, task?.images ?: pictures),
+                    CompositionLocalProvider(LocalFolder provides task?.let { File(it.cwd) }) { TaskScreen(
+                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }, agent.models, assistant, agent.engine.extras, agent.sharedLink.takeIf { agent.isShared(task) }, task?.images ?: pictures, unread, if (assistant != null) newsSince else Long.MAX_VALUE),
                         TaskActions(
                             { page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, { option, value -> agent.setOption(task, option, value) }, { page = Page.Files },
                             openShare = { sharedLink = it; page = Page.Shared }, endShare = { agent.endSharing() },
                             delete = task?.takeIf { agent.engine.extras && !it.companion && !agent.running && !agent.isShared(it) }?.let { open -> { page = Page.Hub; agent.delete(open.id) } },
                         ),
-                    )
+                    ) }
                 }
             }
             Page.Files -> {
@@ -336,17 +355,18 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
         val activity = task.activity?.let(language::toolName)
         HubState.Running(
             task.id, task.transcript.title ?: untitled, if (owner.engine.extras) activity else labelled(owner, activity ?: thinking),
-            task.startedAt, plan.count { it.status == "completed" }, plan.size, open(owner, task),
+            task.startedAt, plan.count { it.status == "completed" }, plan.size, task.transcript.agents.toList(), open(owner, task),
         )
     }
     val finished = agents.map { owner ->
         owner to owner.sessions.filterNot { it.id == owner.fresh?.id || it.cwd == owner.companionHome.path || owner.isRunning(it.id) || owner.isWaiting(it.id) }
     }
+    val unread by app.settings.unread.collectAsState()
     val done = mergeSessions(finished).map { (owner, session) ->
         val changed = owner.task(session.id)?.takeIf { it.transcript.entries.isNotEmpty() }?.changedFiles
         HubState.Done(
             session.id, session.title, labelled(owner, changed?.let { if (it > 0) language.text("hub.done.changed", "count" to it) else answered }),
-            Format.moment(session.updatedAt, language), if (owner.engine.extras) ({ owner.delete(session.id) }) else null,
+            Format.moment(session.updatedAt, language), if (owner.engine.extras) ({ owner.delete(session.id) }) else null, unread[session.id] ?: 0,
         ) { owner.openSession(session); onOpen(owner) }
     }
     val news by app.news.all.collectAsState()
@@ -361,7 +381,7 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
         name = name ?: t("omp.name"),
         last = if (freshNews) newest!!.title else ((said as? Entry.Agent)?.text?.let(::plainText) ?: (said as? Entry.User)?.text)?.let { Format.title(it) },
         time = (if (freshNews) newest!!.at else at?.let(Instant::ofEpochMilli))?.let { Format.moment(it.toString(), language) },
-        news = news.count { it.at.toEpochMilli() > seen }, running = chat?.running == true,
+        news = news.count { it.at.toEpochMilli() > seen } + (chat?.let { unread[it.id] } ?: 0), running = chat?.running == true,
     ) { agent.openCompanion(); onOpen(agent) }
     return HubState(waiting, running, done, (agent.status as? AgentStatus.Failed)?.message, assistant, rememberNotificationFix())
 }

@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -54,10 +56,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import sh.omp.app.acp.Question
+import sh.omp.app.acp.SubAgent
 import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
 
@@ -69,8 +73,8 @@ class HubState(val waiting: List<Waiting>, val running: List<Running>, val done:
 
     /** [approve] is null when the request needs more than a yes. */
     class Waiting(val key: String, val title: String, val command: String, val approve: (() -> Unit)?, /** What the command does, instead of the command. */ val question: Question? = null, val open: () -> Unit)
-    class Running(val key: String, val title: String, val activity: String?, val startedAt: Long, val done: Int, val total: Int, val open: () -> Unit)
-    class Done(val key: String, val title: String, val result: String?, val time: String, val delete: (() -> Unit)? = null, val open: () -> Unit)
+    class Running(val key: String, val title: String, val activity: String?, val startedAt: Long, val done: Int, val total: Int, val agents: List<SubAgent> = emptyList(), val open: () -> Unit)
+    class Done(val key: String, val title: String, val result: String?, val time: String, val delete: (() -> Unit)? = null, /** Replies not seen yet. */ val unread: Int = 0, val open: () -> Unit)
 
     val planet = if (waiting.isNotEmpty()) PlanetState.Wait else if (running.isNotEmpty()) PlanetState.Run else PlanetState.Idle
 }
@@ -151,7 +155,7 @@ fun Hub(state: HubState, onSettings: () -> Unit, onRetry: () -> Unit, composer: 
                 val shown = if (allDone) state.done else state.done.take(DONE_SHOWN)
                 rows(shown, { it.key }) { row ->
                     var asking by remember { mutableStateOf(false) }
-                    TaskRow(row.title, row.time, row.open, row.delete?.let { { asking = true } }) { row.result?.let { result -> OneLine(result) } }
+                    TaskRow(row.title, row.time, row.open, row.delete?.let { { asking = true } }, row.unread) { row.result?.let { result -> OneLine(result) } }
                     if (asking) DeleteSession(row.title, { asking = false }) { row.delete?.invoke() }
                 }
                 if (shown.size < state.done.size) item(key = "all") { OmpButton(t("hub.see_all"), { allDone = true }, Modifier.section(space4), ButtonKind.Text) }
@@ -227,6 +231,7 @@ private fun AssistantRow(item: HubState.Assistant, modifier: Modifier) = Row(
                     style = Type.captionStrong, color = colors.ink, softWrap = false,
                 )
             }
+            if (item.news > 0) Badge(item.news, Modifier.alignByBaseline())
             item.time?.let { Text(it, Modifier.alignByBaseline(), style = Type.captionNumber, color = colors.ink3, softWrap = false) }
         }
         Text(
@@ -237,7 +242,7 @@ private fun AssistantRow(item: HubState.Assistant, modifier: Modifier) = Row(
 }
 
 @Composable
-private fun TaskRow(title: String, time: String, onOpen: () -> Unit, onHold: (() -> Unit)? = null, below: @Composable () -> Unit) = Column(
+private fun TaskRow(title: String, time: String, onOpen: () -> Unit, onHold: (() -> Unit)? = null, unread: Int = 0, below: @Composable () -> Unit) = Column(
     Modifier.fillMaxWidth().pressable(onOpen, onHold, shape = RoundedCornerShape(12.dp), role = Role.Button)
         .heightIn(min = 48.dp).padding(horizontal = space12, vertical = space8)
         .semantics(mergeDescendants = true) {},
@@ -245,6 +250,7 @@ private fun TaskRow(title: String, time: String, onOpen: () -> Unit, onHold: (()
 ) {
     Row {
         Text(title, Modifier.weight(1f).alignByBaseline(), style = Type.bodyStrong, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (unread > 0) Badge(unread, Modifier.padding(start = space8).alignByBaseline())
         Text(time, Modifier.padding(start = space12).alignByBaseline(), style = Type.captionNumber, color = colors.ink3, maxLines = 1, softWrap = false)
     }
     below()
@@ -255,7 +261,24 @@ private fun OneLine(text: String, running: Boolean = false) =
     Text(text, style = Type.caption, color = if (running) colors.run else colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
 @Composable
-private fun RunningRow(item: HubState.Running) = TaskRow(item.title, elapsed(item.startedAt), item.open) {
+private fun RunningRow(item: HubState.Running) = Column {
+    RunningTask(item)
+    SubAgentRows(item.agents)
+}
+
+/** How many are new. */
+@Composable
+private fun Badge(count: Int, modifier: Modifier) {
+    val spoken = t("hub.unread", "count" to count)
+    Text(
+        if (count > 99) "99+" else "$count",
+        modifier.background(colors.omp, CircleShape).widthIn(min = 20.dp).padding(horizontal = 6.dp, vertical = 1.dp).clearAndSetSemantics { contentDescription = spoken },
+        style = Type.captionStrong, color = colors.pane, textAlign = TextAlign.Center, softWrap = false,
+    )
+}
+
+@Composable
+private fun RunningTask(item: HubState.Running) = TaskRow(item.title, elapsed(item.startedAt), item.open) {
     OneLine(item.activity ?: t("hub.activity.thinking"), running = true)
     if (item.total > 0) {
         val label = t("hub.trace", "total" to item.total, "done" to item.done)

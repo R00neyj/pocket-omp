@@ -1,6 +1,28 @@
 package sh.omp.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,14 +61,23 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import sh.omp.app.i18n.say
 import sh.omp.app.i18n.t
 
 sealed interface Block {
     data class Paragraph(val text: String) : Block
     data class Header(val level: Int, val text: String) : Block
-    data class Item(val marker: String, val indent: Int, val text: String) : Block
+    /** [done] is set for a task that can be ticked off. */
+    data class Item(val marker: String, val indent: Int, val text: String, val done: Boolean? = null) : Block
 
-    data class Code(val text: String) : Block
+    data class Code(val text: String, val language: String = "") : Block
+    /** [kind] is set for GitHub's alerts, such as "warning". */
+    data class Quote(val kind: String?, val blocks: List<Block>) : Block
+    data object Rule : Block
+    data class Details(val summary: String, val blocks: List<Block>) : Block
+    data class Footnote(val name: String, val text: String) : Block
+    /** Only one on this phone: fetching any other would tell its server that, and what, someone read. */
+    data class Picture(val path: String, val alt: String) : Block
 
     /** [header] and every row have exactly as many cells as [aligns]. */
     data class Table(val header: List<String>, val aligns: List<Align>, val rows: List<List<String>>) : Block
@@ -58,7 +89,8 @@ private val HEADER = Regex("^(#{1,6})\\s+(.*)")
 private val ITEM = Regex("^(\\s*)([-*+]|\\d+[.)])\\s+(.*)")
 // Not CommonMark on purpose: bold and italics must render with a Korean particle attached (**"결제"**를), and
 // `\w` would count Hangul on Android, so italics only refuse ASCII word characters as neighbours.
-private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)|(?<![A-Za-z0-9_*])\\*([^*\\s][^*]*)\\*(?![A-Za-z0-9_])|<?(https?://$URL_PART+)>?")
+private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)|(?<![A-Za-z0-9_*])\\*([^*\\s][^*]*)\\*(?![A-Za-z0-9_])|<?(https?://$URL_PART+)>?" +
+    "|~~(.+?)~~|\\[\\^([^\\]\\s]+)]|!\\[([^\\]]*)]\\(([^)\\s]+)(?:\\s+\"[^\"]*\")?\\)")
 
 /**
  * A Korean particle follows an address without a space, so Hangul ends one, except where a name in it begins.
@@ -151,17 +183,32 @@ private fun alignments(line: String): List<Block.Align>? {
     }
 }
 
-private fun startsBlock(line: String) = line.trimStart().startsWith("```") || HEADER.containsMatchIn(line) || ITEM.containsMatchIn(line)
+private fun startsBlock(line: String) = line.trimStart().startsWith("```") || line.trimStart().startsWith(">") || HEADER.containsMatchIn(line) || ITEM.containsMatchIn(line)
 
 /** For one line in a list, where the marks would only be noise. */
 internal fun plainText(source: String): String = INLINE.replace(source.lineSequence().joinToString("\n") { it.replace(LEADING, "") }) { match ->
-    val (code, bold, label, _, italic) = match.destructured
-    code.ifEmpty { bold.ifEmpty { label.ifEmpty { italic.ifEmpty { match.value } } } }
+    val (code, bold, label, _, italic, _, struck, note, alt, picture) = match.destructured
+    if (note.isNotEmpty()) "" else if (picture.isNotEmpty()) alt
+    else code.ifEmpty { bold.ifEmpty { label.ifEmpty { italic.ifEmpty { struck.ifEmpty { match.value } } } } }
 }
 
 private val LEADING = Regex("^\\s*(#{1,6}\\s+|[-*+]\\s+|>\\s?)")
 
-fun parseMarkdown(source: String): List<Block> {
+private val RULE = Regex("^ {0,3}([-*_])(?:\\s*\\1){2,}\\s*$")
+private val QUOTE = Regex("^ {0,3}> ?")
+private val ALERT = Regex("^\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)]\\s*$", RegexOption.IGNORE_CASE)
+private val TASK = Regex("^\\[([ xX])]\\s+(.*)")
+private val FOOTNOTE = Regex("^\\[\\^([^\\]\\s]+)]:\\s*(.*)")
+private val PICTURE = Regex("^\\s*!\\[([^\\]]*)]\\(([^)\\s]+)(?:\\s+\"[^\"]*\")?\\)\\s*$")
+private val SUMMARY = Regex("<summary[^>]*>(.*?)</summary>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val DETAILS = Regex("^\\s*<details[^>]*>", RegexOption.IGNORE_CASE)
+private val DETAILS_ANY = Regex("<(/?)details[^>]*>", RegexOption.IGNORE_CASE)
+/** Quotes within quotes beyond this are shown as written. */
+private const val DEEPEST = 8
+
+fun parseMarkdown(source: String): List<Block> = parse(source, 0)
+
+private fun parse(source: String, depth: Int): List<Block> {
     val blocks = ArrayList<Block>()
     val paragraph = ArrayList<String>()
     fun flush() {
@@ -177,11 +224,38 @@ fun parseMarkdown(source: String): List<Block> {
         if (trimmed.startsWith("```")) {
             flush()
             val fence = trimmed.takeWhile { it == '`' }
+            val language = trimmed.drop(fence.length).trim().substringBefore(' ')
             val code = ArrayList<String>()
             // An unclosed fence is one still streaming in.
             while (i < lines.size && !(lines[i].trim().startsWith(fence) && lines[i].trim().all { it == '`' })) code += lines[i++]
             i++
-            blocks += Block.Code(code.joinToString("\n"))
+            blocks += Block.Code(code.joinToString("\n"), language)
+            continue
+        }
+        if (depth < DEEPEST && QUOTE.containsMatchIn(line)) {
+            flush()
+            val quoted = arrayListOf(line.replace(QUOTE, ""))
+            while (i < lines.size && QUOTE.containsMatchIn(lines[i])) quoted += lines[i++].replace(QUOTE, "")
+            val kind = ALERT.find(quoted[0])?.groupValues?.get(1)?.lowercase()
+            if (kind != null) quoted.removeAt(0)
+            blocks += Block.Quote(kind, parse(quoted.joinToString("\n"), depth + 1))
+            continue
+        }
+        if (depth < DEEPEST && DETAILS.containsMatchIn(line)) {
+            flush()
+            // Without its end it is still streaming in.
+            val inside = StringBuilder(line)
+            fun open() = DETAILS_ANY.findAll(inside).sumOf { (if (it.groupValues[1].isEmpty()) 1 else -1).toInt() }
+            while (open() > 0 && i < lines.size) inside.append('\n').append(lines[i++])
+            val body = inside.replace(DETAILS, "").let { text -> DETAILS_ANY.findAll(text).lastOrNull()?.takeIf { it.groupValues[1] == "/" && open() <= 0 }?.let { text.take(it.range.first) + text.drop(it.range.last + 1) } ?: text }
+            val summary = SUMMARY.find(body)
+            blocks += Block.Details(summary?.groupValues?.get(1)?.trim().orEmpty(), parse(if (summary == null) body else body.removeRange(summary.range), depth + 1))
+            continue
+        }
+        val picture = PICTURE.find(line)
+        if (picture != null && "://" !in picture.groupValues[2]) {
+            flush()
+            blocks += Block.Picture(picture.groupValues[2], picture.groupValues[1])
             continue
         }
         // A header is a table only once its delimiter row is here; until then, while streaming, it is plain text.
@@ -203,8 +277,17 @@ fun parseMarkdown(source: String): List<Block> {
         }
         val header = HEADER.find(line)
         val item = ITEM.find(line)
+        val note = FOOTNOTE.find(line)
         when {
             line.isBlank() -> flush()
+            RULE.matches(line) -> {
+                flush()
+                blocks += Block.Rule
+            }
+            note != null -> {
+                flush()
+                blocks += Block.Footnote(note.groupValues[1], note.groupValues[2])
+            }
             header != null -> {
                 flush()
                 blocks += Block.Header(header.groupValues[1].length, header.groupValues[2])
@@ -212,7 +295,8 @@ fun parseMarkdown(source: String): List<Block> {
             item != null -> {
                 flush()
                 val (space, marker, text) = item.destructured
-                blocks += Block.Item(if (marker[0].isDigit()) marker else "•", space.length / 2, text)
+                val task = TASK.find(text)
+                blocks += Block.Item(if (marker[0].isDigit()) marker else "•", space.length / 2, task?.groupValues?.get(2) ?: text, task?.let { it.groupValues[1] != " " })
             }
             else -> paragraph += line
         }
@@ -231,7 +315,7 @@ internal fun inline(text: String, colors: Colors, fresh: Int = 0, ink: Color = c
     for (match in INLINE.findAll(text)) {
         append(text, at, match.range.first)
         at = match.range.last + 1
-        val (code, bold, label, url, italic, bare) = match.destructured
+        val (code, bold, label, url, italic, bare, struck, note, alt, picture) = match.destructured
         when {
             code.isNotEmpty() -> withStyle(SpanStyle(fontFamily = Type.code.fontFamily, fontSize = Type.code.fontSize, background = colors.card)) {
                 if (ADDRESS.matches(code) && trimAddress(code) == code) link(code, code) else append(code)
@@ -243,6 +327,11 @@ internal fun inline(text: String, colors: Colors, fresh: Int = 0, ink: Color = c
                 append(bare.removePrefix(address))
                 if (match.value.endsWith('>') && !match.value.startsWith('<')) append('>')
             }
+            struck.isNotEmpty() -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(inline(struck, colors)) }
+            note.isNotEmpty() -> withStyle(SpanStyle(color = colors.ink3, fontSize = Type.caption.fontSize)) { append("[$note]") }
+            // Never fetched by itself; the address is shown before it is opened.
+            picture.startsWith("https://") || picture.startsWith("http://") -> link(picture, alt.ifEmpty { picture })
+            picture.isNotEmpty() -> append(alt.ifEmpty { picture })
             // Hangul has no italic face, so italics are bold too.
             else -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(inline(bold.ifEmpty { italic }, colors)) }
         }
@@ -292,8 +381,10 @@ internal fun LinkSheet(url: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun Blocks(source: String, modifier: Modifier, fresh: Int) {
-    val blocks = remember(source) { parseMarkdown(source) }
+private fun Blocks(source: String, modifier: Modifier, fresh: Int) = Blocks(remember(source) { parseMarkdown(source) }, modifier, fresh)
+
+@Composable
+private fun Blocks(blocks: List<Block>, modifier: Modifier, fresh: Int) {
     val colors = colors
     Column(modifier) {
         blocks.forEachIndexed { i, block ->
@@ -311,14 +402,77 @@ private fun Blocks(source: String, modifier: Modifier, fresh: Int) {
                 is Block.Header -> Text(remember(block, colors, fading) { inline(block.text, colors, fading) }, spaced, style = Type.bodyStrong)
                 is Block.Item -> Row(Modifier.padding(start = space16 * block.indent, top = top)) {
                     // Bullets sit in the 16dp list indent; a longer number widens it.
-                    Text(block.marker, Modifier.widthIn(min = space16).padding(end = space4), color = colors.ink3, style = Type.body)
+                    if (block.done == null) Text(block.marker, Modifier.widthIn(min = space16).padding(end = space4), color = colors.ink3, style = Type.body)
+                    else Icon(
+                        if (block.done) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, t(if (block.done) "markdown.done" else "markdown.open"),
+                        Modifier.padding(top = 3.dp, end = space8).size(16.dp), tint = colors.ink3,
+                    )
                     Text(remember(block, colors, fading) { inline(block.text, colors, fading) }, style = Type.body)
                 }
-                is Block.Code -> Code(block.text, spaced, color = colors.card)
+                is Block.Code -> CodeBlock(block, spaced)
+                is Block.Quote -> Quote(block, spaced, fading)
+                is Block.Details -> Details(block, spaced, fading)
+                is Block.Rule -> HorizontalDivider(Modifier.padding(top = top + space4, bottom = space4), color = colors.line)
+                is Block.Footnote -> Text(
+                    remember(block, colors) { inline("[^${block.name}] ${block.text}", colors, 0, colors.ink3) }, spaced, style = Type.caption, color = colors.ink3,
+                )
+                is Block.Picture -> Picture(block.path, block.alt, spaced)
                 is Block.Table -> Table(block, spaced, fading)
             }
         }
     }
+}
+
+@Composable
+private fun CodeBlock(code: Block.Code, modifier: Modifier) = Column(modifier.fillMaxWidth().background(colors.card, RoundedCornerShape(8.dp))) {
+    val context = LocalContext.current
+    val colors = colors
+    Row(Modifier.fillMaxWidth().padding(start = space12), verticalAlignment = Alignment.CenterVertically) {
+        Text(code.language, Modifier.weight(1f), style = Type.caption, color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        CompositionLocalProvider(LocalContentColor provides colors.ink3) { OmpIconButton(Icons.Outlined.ContentCopy, t("markdown.copy_code"), { copy(context, code.text) }) }
+    }
+    Text(
+        remember(code, colors) { highlight(code.text, code.language, colors) },
+        Modifier.fillMaxWidth().sideScroll().padding(start = space12, end = space12, bottom = space12), style = Type.code, softWrap = false,
+    )
+}
+
+@Composable
+private fun Quote(quote: Block.Quote, modifier: Modifier, fresh: Int) {
+    val colors = colors
+    val tint = when (quote.kind) {
+        null -> colors.line
+        "warning" -> colors.fire
+        "caution" -> colors.red
+        "tip" -> colors.add
+        "important" -> colors.omp
+        else -> colors.run
+    }
+    Column(modifier.fillMaxWidth().drawBehind { drawRect(tint, size = Size(3.dp.toPx(), size.height)) }.padding(start = space16), Arrangement.spacedBy(space4)) {
+        if (quote.kind != null) Text(t("markdown.${quote.kind}"), style = Type.captionStrong, color = tint)
+        CompositionLocalProvider(LocalContentColor provides if (quote.kind == null) colors.ink2 else colors.ink) { Blocks(quote.blocks, Modifier, fresh) }
+    }
+}
+
+@Composable
+private fun Details(details: Block.Details, modifier: Modifier, fresh: Int) = Column(modifier.fillMaxWidth()) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val colors = colors
+    Row(
+        Modifier.fillMaxWidth().pressable({ open = !open }, shape = RoundedCornerShape(8.dp), role = Role.Button).heightIn(min = 48.dp),
+        Arrangement.spacedBy(space8), Alignment.CenterVertically,
+    ) {
+        Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(16.dp), tint = colors.ink3)
+        val summary = details.summary.ifEmpty { t("markdown.details") }
+        Text(remember(summary, colors) { inline(summary, colors) }, Modifier.weight(1f), style = Type.bodyStrong)
+    }
+    if (open) Blocks(details.blocks, Modifier.padding(start = space24), fresh)
+}
+
+internal fun copy(context: Context, text: String) {
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("omp", text))
+    // From Android 13 on the phone says so itself.
+    if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, say("command.copied"), Toast.LENGTH_SHORT).show()
 }
 
 private val TableColumnMax = 220.dp

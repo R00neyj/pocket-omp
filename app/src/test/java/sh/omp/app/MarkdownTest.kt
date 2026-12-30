@@ -3,7 +3,13 @@ package sh.omp.app
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import androidx.compose.ui.text.LinkAnnotation
+import sh.omp.app.acp.Entry
+import sh.omp.app.companion.News
 import sh.omp.app.ui.DarkColors
+import sh.omp.app.ui.Line
+import sh.omp.app.ui.firstUnread
+import sh.omp.app.ui.highlight
+import java.time.Instant
 import sh.omp.app.ui.inline
 import sh.omp.app.ui.Block
 import sh.omp.app.ui.Block.Align.Center
@@ -21,6 +27,61 @@ class MarkdownTest {
             Block.Table(listOf("a", "b", "c", "d"), listOf(Start, Center, End, Start), listOf(listOf("1", "2", "3", "4"))),
             table("| a | b | c | d |\n|:--|:-:|--:|---|\n| 1 | 2 | 3 | 4 |"),
         )
+    }
+
+    @Test
+    fun quotesHoldOtherBlocksAndAlerts() {
+        assertEquals(listOf(Block.Paragraph("앞"), Block.Quote(null, listOf(Block.Paragraph("a **b**"), Block.Item("•", 0, "c"), Block.Quote(null, listOf(Block.Paragraph("d"))))), Block.Paragraph("뒤")), parseMarkdown("앞\n> a **b**\n> - c\n>> d\n\n뒤"))
+        assertEquals(listOf(Block.Quote("warning", listOf(Block.Paragraph("조심")))), parseMarkdown("> [!WARNING]\n> 조심"))
+        // Still streaming in.
+        for (partial in listOf(">", "> [!WARN", "> [!NOTE]")) assertEquals(partial, 1, parseMarkdown(partial).size)
+        // Deep nesting ends in plain text instead of an overflow.
+        parseMarkdown(">".repeat(5000) + " x")
+    }
+
+    @Test
+    fun rulesTasksAndFootnotes() {
+        assertEquals(listOf(Block.Paragraph("a"), Block.Rule, Block.Rule, Block.Rule, Block.Item("•", 0, "b")), parseMarkdown("a\n\n---\n***\n- - -\n- b"))
+        assertEquals(listOf(Block.Item("•", 0, "할 일", false), Block.Item("•", 1, "끝", true), Block.Item("•", 0, "[링크](https://a.b)")), parseMarkdown("- [ ] 할 일\n  - [x] 끝\n- [링크](https://a.b)"))
+        assertEquals(listOf(Block.Paragraph("글[^1]"), Block.Footnote("1", "설명")), parseMarkdown("글[^1]\n[^1]: 설명"))
+        assertEquals("글[1] 지움", inline("글[^1] ~~지움~~", DarkColors).text)
+    }
+
+    @Test
+    fun detailsHoldBlocksAndMayNest() {
+        val blocks = parseMarkdown("<details><summary>더 보기</summary>\n\n- a\n\n<details>\n<summary>안</summary>\nb\n</details>\n</details>\n뒤")
+        assertEquals(listOf(Block.Details("더 보기", listOf(Block.Item("•", 0, "a"), Block.Details("안", listOf(Block.Paragraph("b"))))), Block.Paragraph("뒤")), blocks)
+        assertEquals(listOf(Block.Details("s", listOf(Block.Paragraph("아직")))), parseMarkdown("<details><summary>s</summary>\n아직"))
+    }
+
+    @Test
+    fun remotePicturesAreOnlyLinks() {
+        assertEquals(listOf(Block.Picture("out/a.png", "그림")), parseMarkdown("![그림](out/a.png)"))
+        assertEquals("그림" to listOf("그림 -> hidden:https://a.com/x.png"), links("![그림](https://a.com/x.png)"))
+    }
+
+    @Test
+    fun codeKeepsItsLanguageAndText() {
+        assertEquals(listOf(Block.Code("val a = 1", "kotlin")), parseMarkdown("```kotlin\nval a = 1\n```"))
+        val code = "val a = \"x // y\" // 끝\n/* 안 닫힘"
+        val shown = highlight(code, "kotlin", DarkColors)
+        assertEquals(code, shown.text)
+        assertEquals(listOf("val", "\"x // y\"", "// 끝", "/* 안 닫힘"), shown.spanStyles.map { code.substring(it.start, it.end) })
+        assertEquals(0, highlight(code, "brainfuck", DarkColors).spanStyles.size)
+    }
+
+    @Test
+    fun theFirstUnreadLineIsFound() {
+        val news = { at: Long -> Entry.Card(News("n$at", Instant.ofEpochMilli(at), "t", "b", emptyList(), null, null)) }
+        val reply = Entry.Agent("r", null)
+        val lines = listOf(reply, Entry.User("3"), reply, news(20), Entry.User("2"), reply, news(5), Entry.User("1")).mapIndexed { i, it -> Line(100 - i, listOf(it)) }
+        val never = Long.MAX_VALUE
+        assertEquals(null, firstUnread(lines, 0, never))
+        assertEquals(0, firstUnread(lines, 1, never))
+        assertEquals(3, firstUnread(lines, 2, never))
+        assertEquals(6, firstUnread(lines, 9, never))
+        assertEquals(3, firstUnread(lines, 1, 10))
+        assertEquals(null, firstUnread(emptyList(), 2, 0))
     }
 
     @Test

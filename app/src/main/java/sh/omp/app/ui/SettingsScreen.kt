@@ -76,7 +76,7 @@ internal val SETTINGS_INDEX: List<PageRows> by lazy {
                 listOf("agy.name", "tools.update", "tools.restart", "tools.storage"),
         ),
         PageRows(Sub.Advanced, listOf("settings.advanced")),
-        PageRows(Sub.Appearance, listOf("settings.appearance", "language.title", "brightness.title", "language.add")),
+        PageRows(Sub.Appearance, listOf("settings.appearance", "language.title", "keyboard.hide", "brightness.title", "language.add")),
         PageRows(Sub.About, listOf("settings.about", "update.app", "update.omp", "update.update", "about.licenses")),
         PageRows(Sub.Notice, listOf("notice.title"), under = "settings.about"),
     )
@@ -166,7 +166,7 @@ internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSear
             Sub.Connections -> ConnectionsPage(app, serviceSearch, onSearched, leave)
             Sub.Tools -> SettingsPage(t("settings.tools"), toList) { ToolsSettings(app) }
             Sub.Advanced -> AdvancedSettings(app, toList, advancedQuery)
-            Sub.Appearance -> LanguageSettings(appearance, toList)
+            Sub.Appearance -> LanguageSettings(appearance, app.settings, toList)
             Sub.About -> AboutPage(version, installed["omp"], toList)
             Sub.Notice -> NoticePage(toList)
         }

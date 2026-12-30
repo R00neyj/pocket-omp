@@ -169,8 +169,9 @@ export default function (pi: any) {
 		wake(ctx.sessionManager.getSessionId());
 		card(ctx, { state: "running" });
 	});
-	pi.on("agent_end", (_event: any, ctx: any) => {
-		card(ctx, { state: "done" });
+	pi.on("agent_end", (event: any, ctx: any) => {
+		const reason = event?.messages?.findLast?.((m: any) => m.role === "assistant")?.stopReason;
+		card(ctx, { state: reason === "error" || reason === "aborted" ? "failed" : "done" });
 		if (ctx.agent?.kind !== "sub") rest(ctx);
 		return limits(ctx);
 	});
