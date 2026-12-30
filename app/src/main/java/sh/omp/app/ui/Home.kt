@@ -69,6 +69,7 @@ fun Home(app: App) {
     var shownEngine by rememberSaveable { mutableStateOf(omp.engine.id) }
     var page by rememberSaveable { mutableStateOf(Page.Hub) }
     var toAccounts by rememberSaveable { mutableStateOf(false) }
+    var toCompanion by rememberSaveable { mutableStateOf(false) }
     // Survives rotation but not a new process: the launch animation belongs to a cold start.
     var launching by remember { mutableStateOf(!launched) }
     BackHandler(page != Page.Hub) { page = if (page == Page.Files) Page.Task else Page.Hub }
@@ -111,7 +112,7 @@ fun Home(app: App) {
     val show: @Composable (Page) -> Unit = { shown ->
         when (shown) {
             Page.Hub -> Hub(
-                hubState(app, if (agyVersion != null) listOf(omp, app.agy) else listOf(omp), ::openOn), onSettings = { page = Page.Settings },
+                hubState(app, if (agyVersion != null) listOf(omp, app.agy) else listOf(omp), ::openOn), onSettings = { toCompanion = false; page = Page.Settings },
                 onRetry = { omp.restart() },
             ) {
                 val agent = controller(engine)
@@ -128,6 +129,7 @@ fun Home(app: App) {
                 Column {
                     if (!agent.engine.extras) EngineProblem(agent) {
                         toAccounts = true
+                        toCompanion = false
                         page = Page.Settings
                     }
                     Composer(
@@ -154,7 +156,7 @@ fun Home(app: App) {
                     upcoming(app, schedules), agent.working.map { (it.transcript.title ?: "") to { agent.show(it) } },
                     { item -> item.proposals.filterNot { it.done }.forEach { omp.hand(it.prompt) }; app.news.add(item.copy(proposals = item.proposals.map { it.copy(done = true) })) },
                     { item -> app.news.add(item.copy(handled = true)) },
-                    { page = Page.Settings }, starting, { starting = null },
+                    { toCompanion = true; page = Page.Settings }, starting, { starting = null },
                 )
                 if (assistant != null) DisposableEffect(task) {
                     app.settings.setNewsSeen(System.currentTimeMillis())
@@ -177,9 +179,10 @@ fun Home(app: App) {
                     page = Page.Task
                 }
             }
-            Page.Settings -> SettingsScreen(app, ai = toAccounts) {
+            Page.Settings -> SettingsScreen(app, ai = toAccounts, companion = toCompanion) {
                 toAccounts = false
-                page = Page.Hub
+                page = if (toCompanion) Page.Task else Page.Hub
+                toCompanion = false
             }
         }
     }

@@ -93,15 +93,17 @@ class SettingsValues(
     val companion: String,
 )
 
+/** With [companion], opened from the assistant's chat: its page comes first, and leaving that page goes back there. */
 @Composable
-fun SettingsScreen(app: App, ai: Boolean = false, onBack: () -> Unit) {
-    var sub by rememberSaveable { mutableStateOf(if (ai) Sub.Ai else Sub.List) }
+fun SettingsScreen(app: App, ai: Boolean = false, companion: Boolean = false, onBack: () -> Unit) {
+    var sub by rememberSaveable { mutableStateOf(if (ai) Sub.Ai else if (companion) Sub.Companion else Sub.List) }
     val scroll = rememberScrollState()
     val notices = remember { Notices() }
     val models = remember { ModelSettings(app, notices) }
     LaunchedEffect(Unit) { models.load() }
     val toList = { sub = Sub.List }
-    BackHandler(sub != Sub.List) { sub = if (sub == Sub.AddAi) Sub.Ai else Sub.List }
+    val leaveCompanion = if (companion) onBack else toList
+    BackHandler(sub != Sub.List) { if (sub == Sub.Companion) leaveCompanion() else sub = if (sub == Sub.AddAi) Sub.Ai else Sub.List }
 
     val choices = modelChoices(app)
     val approval by app.settings.approval.collectAsState()
@@ -152,7 +154,7 @@ fun SettingsScreen(app: App, ai: Boolean = false, onBack: () -> Unit) {
                 StandingRules(standing) { app.settings.setStanding(it, false) }
             }
             Sub.Screen -> SettingsPage(t("settings.screen"), toList) { ScreenSettings(app) }
-            Sub.Companion -> CompanionSettings(app, toList)
+            Sub.Companion -> CompanionSettings(app, leaveCompanion)
             Sub.Tools -> SettingsPage(t("settings.tools"), toList) { ToolsSettings(app) }
             Sub.Advanced -> AdvancedSettings(app, toList, advancedQuery)
             Sub.Appearance -> LanguageSettings(appearance, toList)

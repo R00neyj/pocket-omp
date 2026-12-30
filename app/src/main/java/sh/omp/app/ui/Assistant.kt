@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Text
@@ -103,10 +104,10 @@ internal fun AssistantTop(assistant: Assistant, running: Boolean, onBack: () -> 
             }
             Icon(Icons.Outlined.ExpandMore, null, Modifier.size(22.dp), tint = colors.ink3)
         }
+        OmpIconButton(Icons.Outlined.Settings, t("settings.companion", "name" to assistant.name), assistant.settings)
     }
     if (open) {
         val none = t("omp.activity_none")
-        val settings = t("settings.companion", "name" to assistant.name)
         val remove = t("screen_control.remove")
         PickSheet(t("omp.activity"), { open = false }) {
             if (assistant.working.isEmpty() && assistant.schedules.isEmpty()) item { Text(none, Modifier.padding(space12), style = Type.body, color = colors.ink3) }
@@ -120,7 +121,6 @@ internal fun AssistantTop(assistant: Assistant, running: Boolean, onBack: () -> 
                     OmpIconButton(Icons.Outlined.Close, remove, schedule.remove)
                 }
             }
-            item { Choose(settings, null, null, false) { open = false; assistant.settings() } }
         }
     }
 }
