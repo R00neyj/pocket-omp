@@ -16,6 +16,8 @@ import sh.omp.app.companion.PhoneCalendar
 import sh.omp.app.companion.Schedules
 import sh.omp.app.companion.Watches
 import sh.omp.app.companion.companionTools
+import sh.omp.app.connect.Connections
+import sh.omp.app.connect.serviceTools
 import sh.omp.app.env.Environment
 import sh.omp.app.i18n.Appearance
 import sh.omp.app.i18n.Languages
@@ -56,6 +58,8 @@ class App : Application() {
         private set
     lateinit var news: NewsStore
         private set
+    lateinit var connections: Connections
+        private set
 
     /** Where an intent asked the app to open; taken by the first screen that sees it. */
     val route = MutableStateFlow<String?>(null)
@@ -80,8 +84,9 @@ class App : Application() {
         notices = NoticeStore(this)
         memories = Memories(this)
         news = NewsStore(this)
+        connections = Connections(File(filesDir, "connections.json"), MainScope())
         thread(name = "shared-prune") { Shared.prune(File(environment.home, "shared")) }
-        val tools = McpServer("pocket-omp", DeviceTools(this, environment).all + companionTools(this)) { kind ->
+        val tools = McpServer("pocket-omp", DeviceTools(this, environment).all + companionTools(this) + serviceTools(connections) { route.value = Quick.CONNECT }) { kind ->
             instructions(kind, settings.companionName.value ?: appearance.current.value.text("omp.name"))
         }.apply { start() }
         agyInstall = Agy(environment.files, File(cacheDir, "agy"))

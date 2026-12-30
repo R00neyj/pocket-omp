@@ -40,7 +40,9 @@ class Tool(
 ) {
     /** Its result can carry what another app shows. */
     private val showsScreen get() = name.startsWith("screen_") || name == "app_open"
-    internal fun offeredTo(kind: String) = (only == null || only == kind) && !(kind == McpServer.NO_SCREEN && showsScreen)
+    /** Its result can carry the user's mail and documents. */
+    private val showsService get() = name.startsWith("service_")
+    internal fun offeredTo(kind: String) = (only == null || only == kind) && !(kind == McpServer.NO_SCREEN && (showsScreen || showsService))
 }
 
 internal fun phoneTool(
@@ -204,7 +206,7 @@ class McpServer(private val name: String, tools: List<Tool>, /** What one kind o
     }
 
     companion object {
-        /** Conversations that must not see other apps. */
+        /** Conversations that must not see other apps or connected services. */
         const val NO_SCREEN = "noscreen"
         private const val MAX_BODY = 4 shl 20
         private const val MAX_HEADERS = 64

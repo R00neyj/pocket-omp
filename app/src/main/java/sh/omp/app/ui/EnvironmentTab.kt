@@ -215,7 +215,7 @@ private fun AgyAccount(app: App) {
     if (login.asking) QuestionSheet(t("agy.code_help"), t("ai.question_help"), { login.openAgain() }, login::answer, login::close)
 }
 
-private fun Context.browse(url: String) {
+internal fun Context.browse(url: String) {
     try {
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     } catch (_: ActivityNotFoundException) {

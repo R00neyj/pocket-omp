@@ -32,6 +32,13 @@
                 <action android:name="android.intent.action.ASSIST" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- The way back from the browser after signing in to a service. It only opens the app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:host="connected" android:scheme="pocket-omp" />
+            </intent-filter>
         </activity>
         <provider
             android:name="androidx.core.content.FileProvider"

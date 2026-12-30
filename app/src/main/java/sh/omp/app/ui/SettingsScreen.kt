@@ -48,7 +48,7 @@ import sh.omp.app.update.Updates
 import sh.omp.app.update.compareVersions
 import java.io.File
 
-internal enum class Sub { List, Ai, AddAi, Models, Instructions, Commands, Screen, Companion, Tools, Advanced, Appearance, About, Notice }
+internal enum class Sub { List, Ai, AddAi, Models, Instructions, Commands, Screen, Companion, Connections, Tools, Advanced, Appearance, About, Notice }
 
 /** A page the search finds and the rows on it, by title key. The first row is the page itself, listed [under] another. */
 internal class PageRows(val page: Sub, val rows: List<String>, val under: String = "settings.title")
@@ -69,6 +69,7 @@ internal val SETTINGS_INDEX: List<PageRows> by lazy {
                 "companion.planned", "companion.memories",
             ),
         ),
+        PageRows(Sub.Connections, listOf("settings.connections")),
         PageRows(
             Sub.Tools,
             listOf("settings.tools") + Environment.BUNDLES.filterNot { it.required }.map { it.title } +
@@ -91,23 +92,28 @@ class SettingsValues(
     val language: String,
     val version: String,
     val companion: String,
+    val connections: String?,
 )
 
-/** With [companion], opened from the assistant's chat: its page comes first, and leaving that page goes back there. */
+/** Pages a conversation opens; leaving one opened so goes back there. */
+internal val Sub.fromChat get() = this == Sub.Companion || this == Sub.Connections
+
+/** Starts at the page [first]. */
 @Composable
-fun SettingsScreen(app: App, ai: Boolean = false, companion: Boolean = false, onBack: () -> Unit) {
-    var sub by rememberSaveable { mutableStateOf(if (ai) Sub.Ai else if (companion) Sub.Companion else Sub.List) }
+internal fun SettingsScreen(app: App, first: Sub = Sub.List, onBack: () -> Unit) {
+    var sub by rememberSaveable { mutableStateOf(first) }
     val scroll = rememberScrollState()
     val notices = remember { Notices() }
     val models = remember { ModelSettings(app, notices) }
     LaunchedEffect(Unit) { models.load() }
     val toList = { sub = Sub.List }
-    val leaveCompanion = if (companion) onBack else toList
-    BackHandler(sub != Sub.List) { if (sub == Sub.Companion) leaveCompanion() else sub = if (sub == Sub.AddAi) Sub.Ai else Sub.List }
+    val leave = if (first.fromChat && sub == first) onBack else toList
+    BackHandler(sub != Sub.List) { if (sub == Sub.AddAi) sub = Sub.Ai else leave() }
 
     val choices = modelChoices(app)
     val approval by app.settings.approval.collectAsState()
     val name by app.settings.companionName.collectAsState()
+    val accounts by app.connections.accounts.collectAsState()
     val connected by ScreenService.connected.collectAsState()
     val control by ScreenService.control.collectAsState()
     val installed by app.environment.installed.collectAsState()
@@ -135,6 +141,7 @@ fun SettingsScreen(app: App, ai: Boolean = false, companion: Boolean = false, on
                     language = LocalLanguage.current.name,
                     version = newer?.let { t("update.new_version", "version" to it) } ?: version,
                     companion = name ?: t("omp.name"),
+                    connections = app.connections.services.filter { it.id in accounts }.joinToString { it.name }.ifEmpty { t("settings.ai.none") },
                 ),
                 scroll, query, { query = it }, searched.view(), onBack,
             ) { page, prefill ->
@@ -154,7 +161,8 @@ fun SettingsScreen(app: App, ai: Boolean = false, companion: Boolean = false, on
                 StandingRules(standing) { app.settings.setStanding(it, false) }
             }
             Sub.Screen -> SettingsPage(t("settings.screen"), toList) { ScreenSettings(app) }
-            Sub.Companion -> CompanionSettings(app, leaveCompanion)
+            Sub.Companion -> CompanionSettings(app, leave)
+            Sub.Connections -> ConnectionsPage(app, leave)
             Sub.Tools -> SettingsPage(t("settings.tools"), toList) { ToolsSettings(app) }
             Sub.Advanced -> AdvancedSettings(app, toList, advancedQuery)
             Sub.Appearance -> LanguageSettings(appearance, toList)
@@ -201,7 +209,10 @@ internal fun SettingsList(
                 NavRow(t("settings.commands"), values.commands, open(Sub.Commands))
                 NavRow(t("settings.screen"), values.screen, open(Sub.Screen))
             }
-            Card(Modifier.fillMaxWidth()) { NavRow(t("settings.companion", "name" to values.companion), t("settings.companion_detail"), open(Sub.Companion)) }
+            Card(Modifier.fillMaxWidth()) {
+                NavRow(t("settings.companion", "name" to values.companion), t("settings.companion_detail"), open(Sub.Companion))
+                NavRow(t("settings.connections"), values.connections, open(Sub.Connections))
+            }
             Card(Modifier.fillMaxWidth()) {
                 NavRow(t("settings.tools"), values.tools, open(Sub.Tools))
                 NavRow(t("settings.advanced"), t("settings.advanced_detail"), open(Sub.Advanced), valueLines = 3)

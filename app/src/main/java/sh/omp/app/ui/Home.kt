@@ -68,8 +68,11 @@ fun Home(app: App) {
     // Whose conversation the task page shows.
     var shownEngine by rememberSaveable { mutableStateOf(omp.engine.id) }
     var page by rememberSaveable { mutableStateOf(Page.Hub) }
-    var toAccounts by rememberSaveable { mutableStateOf(false) }
-    var toCompanion by rememberSaveable { mutableStateOf(false) }
+    var settingsFirst by rememberSaveable { mutableStateOf(Sub.List) }
+    fun openSettings(first: Sub) {
+        settingsFirst = first
+        page = Page.Settings
+    }
     // Survives rotation but not a new process: the launch animation belongs to a cold start.
     var launching by remember { mutableStateOf(!launched) }
     BackHandler(page != Page.Hub) { page = if (page == Page.Files) Page.Task else Page.Hub }
@@ -83,6 +86,9 @@ fun Home(app: App) {
             app.route.value = null
             shownEngine = open.removePrefix(Quick.TASK)
             page = Page.Task
+        } else if (open == Quick.CONNECT) {
+            app.route.value = null
+            openSettings(Sub.Connections)
         } else if (open != null && omp.status == AgentStatus.Ready) {
             app.route.value = null
             starting = open.takeIf { it == Quick.TYPE || it == Quick.SPEAK }
@@ -112,7 +118,7 @@ fun Home(app: App) {
     val show: @Composable (Page) -> Unit = { shown ->
         when (shown) {
             Page.Hub -> Hub(
-                hubState(app, if (agyVersion != null) listOf(omp, app.agy) else listOf(omp), ::openOn), onSettings = { toCompanion = false; page = Page.Settings },
+                hubState(app, if (agyVersion != null) listOf(omp, app.agy) else listOf(omp), ::openOn), onSettings = { openSettings(Sub.List) },
                 onRetry = { omp.restart() },
             ) {
                 val agent = controller(engine)
@@ -127,11 +133,7 @@ fun Home(app: App) {
                 var transcript by remember(agent) { mutableStateOf(fresh?.transcript ?: Transcript()) }
                 if (fresh != null) transcript = fresh.transcript
                 Column {
-                    if (!agent.engine.extras) EngineProblem(agent) {
-                        toAccounts = true
-                        toCompanion = false
-                        page = Page.Settings
-                    }
+                    if (!agent.engine.extras) EngineProblem(agent) { openSettings(Sub.Ai) }
                     Composer(
                         transcript, running = false, draft, if (agent.engine.extras) projects.hint() else "${agent.engine.id} · ${projects.hint()}", { draft = it },
                         onSend = { text, images ->
@@ -156,7 +158,7 @@ fun Home(app: App) {
                     upcoming(app, schedules), agent.working.map { (it.transcript.title ?: "") to { agent.show(it) } },
                     { item -> item.proposals.filterNot { it.done }.forEach { omp.hand(it.prompt) }; app.news.add(item.copy(proposals = item.proposals.map { it.copy(done = true) })) },
                     { item -> app.news.add(item.copy(handled = true)) },
-                    { toCompanion = true; page = Page.Settings }, starting, { starting = null },
+                    { openSettings(Sub.Companion) }, starting, { starting = null },
                 )
                 if (assistant != null) DisposableEffect(task) {
                     app.settings.setNewsSeen(System.currentTimeMillis())
@@ -179,11 +181,7 @@ fun Home(app: App) {
                     page = Page.Task
                 }
             }
-            Page.Settings -> SettingsScreen(app, ai = toAccounts, companion = toCompanion) {
-                toAccounts = false
-                page = if (toCompanion) Page.Task else Page.Hub
-                toCompanion = false
-            }
+            Page.Settings -> key(settingsFirst) { SettingsScreen(app, settingsFirst) { page = if (settingsFirst.fromChat) Page.Task else Page.Hub } }
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.pane)) {

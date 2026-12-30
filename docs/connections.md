@@ -13,6 +13,7 @@ omp ── MCP ──> 앱 (도구 허용, 승인, 기록)
 연결은 앱이 맡고 omp는 지금의 MCP 서버 하나만 본다.
 
 - omp는 ACP에서 MCP 로그인이 끊겨도 로그인 창을 띄우지 않는다.
+- `omp acp`는 디스크의 MCP 설정과 플러그인의 MCP 서버를 읽지 않는다. 앱이 넘긴 것만 쓴다. 그래서 플러그인을 설치하지 않고, 플러그인에 적힌 공식 MCP 주소를 앱이 직접 쓴다.
 - omp의 MCP 클라이언트는 서버가 되묻는 승인(elicitation)을 지원하지 않는다. [Google의 외부 전송](https://developers.google.com/workspace/guides/mcp-elicitation)에는 이것이 필요하다.
 - 승인과 토큰을 한 곳에서 다룰 수 있다.
 
@@ -29,6 +30,15 @@ omp ── MCP ──> 앱 (도구 허용, 승인, 기록)
 | 4 | 카카오 PlayMCP | 톡캘린더, 지도, 나에게 보내기 | [게이트웨이](https://playmcp.kakao.com/llms.txt) | 보통 |
 | 4 | 네이버 메일 | 메일 | IMAP, 앱 비밀번호 | 쉬움 |
 | 4 | 날씨, 길찾기 | "지금 나가야 해요" 같은 안내 | [기상청](https://www.data.go.kr/data/15084084/openapi.do), TMAP | 쉬움 |
+
+## 서비스 연결
+
+설정 > 서비스 연결. Notion, Gmail, Google Drive의 공식 MCP 서버를 앱이 대신 부른다(`connect/`). 새 서비스는 `SERVICES`에 한 줄 더한다. **폰에서 시험하지 않았다.**
+
+- 로그인은 브라우저에서 하고 `http://127.0.0.1:12798/callback`으로 돌아온다. Notion은 앱이 스스로 등록하고, Google은 사용자가 [개인용 설정](https://developers.google.com/workspace/guides/configure-mcp-servers)에서 웹 애플리케이션 클라이언트를 한 번 만든다.
+- 에이전트에게는 서비스마다 도구를 주지 않고 `service_tools`, `service_call`, `service_connect` 셋만 준다. 대화 중에 연결해도 바로 쓸 수 있고, 연결하지 않았을 때 드는 글이 적다.
+- 필요한 서비스가 연결되지 않았으면 에이전트가 연결할지 묻고, 그러자고 하면 화면을 연다. 필요하지 않을 때는 먼저 꺼내지 않는다(`mcp/Instructions.kt`).
+- 서비스가 읽기 전용이라고 표시한 도구만 준다. Notion은 "내용 고치기"를 켜면 나머지도 준다. Google은 읽기 권한만 받는다.
 
 ## 만든 것
 

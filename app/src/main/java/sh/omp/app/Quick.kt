@@ -19,6 +19,8 @@ object Quick {
     const val SPEAK = "speak"
     /** Followed by the engine whose current conversation is to be shown. */
     const val TASK = "task/"
+    /** The page where web services are connected. */
+    const val CONNECT = "connect"
 
     fun intent(context: Context, route: String): Intent =
         Intent(context, MainActivity::class.java).putExtra("open", route).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

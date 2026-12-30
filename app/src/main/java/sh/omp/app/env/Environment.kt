@@ -306,7 +306,7 @@ class Environment(context: Context) {
             if (approval == Settings.Approval.All) return@buildString
             val usual = if (approval == Settings.Approval.Auto) "allow" else "prompt"
             append("  approval:\n")
-            for (tool in listOf("bash", "eval", "task", "mcp__phone_package_install", "mcp__phone_url_open", "mcp__phone_calendar_add")) append("    $tool: $usual\n")
+            for (tool in listOf("bash", "eval", "task", "mcp__phone_package_install", "mcp__phone_url_open", "mcp__phone_calendar_add", "mcp__phone_service_call")) append("    $tool: $usual\n")
             if (approval == Settings.Approval.Auto) {
                 append("bash:\n  patterns:\n")
                 for (command in HARD_TO_UNDO) append("    - match: \"$command\"\n      approval: prompt\n")
