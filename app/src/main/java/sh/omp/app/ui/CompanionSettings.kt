@@ -56,6 +56,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import sh.omp.app.App
+import sh.omp.app.companion.CARE_LIMITS
+import sh.omp.app.companion.Care
+import sh.omp.app.companion.LookAfter
 import sh.omp.app.companion.NoticeListener
 import sh.omp.app.companion.Schedule
 import sh.omp.app.companion.morningNews
@@ -89,6 +92,7 @@ internal fun CompanionSettings(app: App, onBack: () -> Unit) {
             Named(app, chosen, name)
             Text(t("companion.sent_to_ai"), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.ink2)
             Morning(app)
+            LookingAfter(app)
             AccessRows(app) { picking = true }
             Reach()
             Planned(app)
@@ -136,6 +140,33 @@ internal fun Morning(app: App) {
         NavRow(t("companion.planned_what"), morning.what, { opened = Editing.Nothing }, valueLines = 3)
     }
     opened?.let { PlannedSheet(app, Schedule.MORNING, { opened = null }, it) }
+}
+
+@Composable
+private fun LookingAfter(app: App) {
+    val lookAfter = remember { LookAfter(app) }
+    val care by lookAfter.state.collectAsState()
+    var picking by remember { mutableStateOf(false) }
+    fun change(next: (Care) -> Care) {
+        lookAfter.update(next)
+        app.schedules.arm()
+    }
+    Card(Modifier.fillMaxWidth()) {
+        MarkRow(Mark.Switch, t("companion.care"), t("companion.care_detail"), care.on, { on -> change { it.copy(on = on) } })
+        if (care.on) NavRow(t("companion.care_limit"), t("companion.care_times", "count" to care.limit), { picking = true })
+    }
+    if (picking) {
+        val title = t("companion.care_limit")
+        val labels = CARE_LIMITS.map { it to t("companion.care_times", "count" to it) }
+        PickSheet(title, { picking = false }) {
+            items(labels) { (count, label) ->
+                Choose(label, null, null, count == care.limit) {
+                    picking = false
+                    change { it.copy(limit = count) }
+                }
+            }
+        }
+    }
 }
 
 /** What the phone lets omp see, and what leads to changing it. */

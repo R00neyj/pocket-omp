@@ -111,6 +111,7 @@ class App : Application() {
         MainScope().launch { watches.refresh() }
         Briefing.notices = { since -> briefLines(notices.recent(since)) }
         Briefing.skill = { skills.text("briefing") }
+        Briefing.careSkills = { listOfNotNull(skills.text("follow-up"), skills.text("watching")) }
         val serviceNews = ServiceNews(connections)
         Briefing.services = { since -> serviceNews.read(since).map { it.title to it.lines } }
         Briefing.tasks = {

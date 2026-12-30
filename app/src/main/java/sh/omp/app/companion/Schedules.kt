@@ -163,8 +163,20 @@ internal data class Plan(
         return copy(results = kept + (id to result))
     }
 
-    /** What the user sees, in an order that does not change when one is turned off. */
-    fun shown() = (planned.map { it.schedule }.filter { it.given == null } + off)
+    /** With the runs of the check at [slots] in [zone], keeping those planned so already; without slots it has none. */
+    fun lookingAfter(slots: List<LocalTime>, zone: ZoneId, now: Instant): Plan {
+        val wanted = slots.mapIndexed { i, time ->
+            Schedule("$CARE_RUN${i + 1}", "Look after things", "", time, DayOfWeek.entries.toSet(), null, zone, true)
+        }
+        val (mine, others) = planned.partition { it.schedule.id.startsWith(CARE_RUN) }
+        return copy(
+            planned = others + wanted.map { w -> mine.find { it.schedule == w } ?: Planned(w, nextFire(w, now)!!) },
+            pending = if (slots.isEmpty()) pending.filterNot { it.schedule.id.startsWith(CARE_RUN) } else pending,
+        )
+    }
+
+    /** What the user sees, in an order that does not change when one is turned off. The check has its own switch. */
+    fun shown() = (planned.map { it.schedule }.filter { it.given == null && !it.id.startsWith(CARE_RUN) } + off)
         .sortedWith(compareBy({ !it.builtIn }, { it.time }, { it.id }))
 
     /**
@@ -270,6 +282,10 @@ class Schedules(context: Context) {
             context, 0, Intent(context, AlarmReceiver::class.java).setAction(AlarmReceiver.ACTION_FIRE), PendingIntent.FLAG_IMMUTABLE,
         )
         val now = Instant.now()
+        val care = LookAfter(context).state.value
+        val morning = state.plan.planned.find { it.schedule.id == Schedule.MORNING }?.schedule?.time
+        val slots = if (care.on) careSlots(care.limit, morning) else emptyList()
+        save(state.plan.lookingAfter(slots, ZoneId.systemDefault(), now))
         val at = if (retry && state.plan.pending.isNotEmpty()) now else state.plan.planned.minOfOrNull { it.next }
         if (at == null) alarms.cancel(intent)
         else alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toEpochMilli(), intent)

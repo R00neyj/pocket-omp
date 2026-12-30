@@ -44,40 +44,64 @@ class Briefing(private val app: App) {
         val now = Instant.now()
         val zone = ZoneId.systemDefault()
         val preferences = app.getSharedPreferences("companion", Context.MODE_PRIVATE)
-        val since = maxOf(Instant.ofEpochMilli(preferences.getLong(LAST, now.minus(FIRST_WINDOW).toEpochMilli())), now.minus(MAX_WINDOW))
         val language = Appearance.of(app).current.value
-
-        val calendar = PhoneCalendar(app)
-        val today = now.atZone(zone).toLocalDate()
-        val events = if (!calendar.allowed) null else
-            calendar.read(today.atStartOfDay(zone).toInstant(), today.plusDays(2).atStartOfDay(zone).toInstant())
-        val sections = withTimeoutOrNull(SERVICE_TIMEOUT.toMillis()) { services(since) }
-            ?: listOf("Connected services" to listOf("could not be read in time"))
+        val care = schedule.id.startsWith(CARE_RUN)
+        val lookAfter = LookAfter(app)
+        val found = if (care) {
+            lookAfter.state.value.look(now, zone) { gather(it, now, zone, schedule) } ?: return null
+        } else {
+            val since = maxOf(Instant.ofEpochMilli(preferences.getLong(LAST, now.minus(FIRST_WINDOW).toEpochMilli())), now.minus(MAX_WINDOW))
+            gather(since, now, zone, schedule)
+        }
         val input = BriefInput(
-            now, zone, language.id, schedule.what, late,
-            skill = skill(),
+            now, zone, language.id, schedule.what, late.takeUnless { care },
+            skill = if (care) careSkills().joinToString("\n\n").ifEmpty { null } else skill(),
             notes = app.memories.all.value.map { it.text },
-            events = events?.map { eventLine(it, zone) },
-            notices = schedule.given ?: notices(since),
+            events = found.events?.map { eventLine(it, zone) },
+            notices = found.notices,
             tasks = tasks(),
-            todos = app.todos.open().map(::todoLine),
+            todos = found.todos.map(::todoLine),
             done = app.todos.recentlyDone().map(::todoLine),
             told = told(NewsStore(app).all.value, now, zone),
-            services = sections,
+            services = found.services ?: listOf("Connected services" to listOf("could not be read in time")),
             setOff = schedule.given != null,
+            care = care,
         )
 
-        val findings = ask(webPrompt(input), WEB_SYSTEM, WEB_SCHEMA, WEB_TOOLS, WEB_TIMEOUT, ::parseFindings)
+        // The check has no web run: nothing it may tell needs one.
+        val findings = if (care) emptyList() else ask(webPrompt(input), WEB_SYSTEM, WEB_SCHEMA, WEB_TOOLS, WEB_TIMEOUT, ::parseFindings)
         val prompt = writePrompt(input, findings, UUID.randomUUID().toString().take(8))
+        if (care) {
+            // It may have been turned off while the data was read. Counted before the model starts, so that dying does not give it back.
+            if (!lookAfter.state.value.mayRun(now, zone)) return null
+            lookAfter.update { it.ran(now, zone) }
+        }
         val answer = ask(prompt, SYSTEM, SCHEMA, emptyList(), WRITE_TIMEOUT, ::parseAnswer) ?: return Outcome.Failed
         // A watch saw only what set it off; the next planned news still tells the rest.
-        if (schedule.given == null) preferences.edit().putLong(LAST, now.toEpochMilli()).apply()
+        if (schedule.given == null) {
+            // The check leaves the morning news its own window.
+            if (!care) preferences.edit().putLong(LAST, now.toEpochMilli()).apply()
+            if (lookAfter.state.value.on) lookAfter.update { it.saw(now, careKeys(found, now, zone)) }
+        }
         if (answer.silent) return Outcome.Nothing
-        val news = News(UUID.randomUUID().toString(), now, answer.title, answer.body, answer.proposals, late, schedule.id)
+        // The model writes the title of either; this tells the check from the morning news.
+        val title = if (care) "${language.text("companion.care")} · ${answer.title}" else answer.title
+        val news = News(UUID.randomUUID().toString(), now, title, answer.body, answer.proposals, late.takeUnless { care }, schedule.id)
         NewsStore(app).add(news)
         // A time the user chose always notifies; the built-in news does not wake anyone.
         if (!schedule.builtIn || !quiet(LocalTime.now(zone))) notify(news, language.text("news.channel"))
         return Outcome.Told
+    }
+
+    private suspend fun gather(since: Instant, now: Instant, zone: ZoneId, schedule: Schedule): Gathered {
+        val calendar = PhoneCalendar(app)
+        val today = now.atZone(zone).toLocalDate()
+        val events = if (!calendar.allowed) null else
+            calendar.read(today.atStartOfDay(zone).toInstant(), today.plusDays(2).atStartOfDay(zone).toInstant())
+        return Gathered(
+            events, schedule.given ?: notices(since), app.todos.open(),
+            withTimeoutOrNull(SERVICE_TIMEOUT.toMillis()) { services(since) },
+        )
     }
 
     /** Null when omp failed or did not answer in the asked form. [tools] is all it may use. */
@@ -87,11 +111,7 @@ class Briefing(private val app: App) {
         // An empty folder, so that no project file joins the prompt.
         val folder = File(app.filesDir, "companion/brief").apply { mkdirs() }
         val output = File(folder, "answer.json")
-        val command = listOf(app.environment.binary("omp").path, "-p", "--no-tools") + tools + listOf(
-            "--no-session", "--no-title", "--no-rules", "--no-skills", "--no-context-files",
-            "--thinking", "off", "--max-time", "${limit.toMinutes()}m",
-            "--system-prompt", system, "--output-schema", schema,
-        )
+        val command = briefCommand(app.environment.binary("omp").path, system, schema, tools, limit)
         try {
             val process = app.environment.process(command, folder, app.settings.variables.value)
                 .redirectOutput(output).redirectError(File("/dev/null")).start()
@@ -148,6 +168,9 @@ class Briefing(private val app: App) {
         /** The text of the briefing skill, null when there is none or it is turned off. */
         var skill: () -> String? = { null }
 
+        /** The texts of the skills the check follows, without the ones turned off. */
+        var careSkills: () -> List<String> = { emptyList() }
+
         /** Titles and lines about what happened in connected services since a time. */
         var services: suspend (since: Instant) -> List<Pair<String, List<String>>> = { emptyList() }
 
@@ -165,6 +188,13 @@ class Briefing(private val app: App) {
         private val MAX_WINDOW: Duration = Duration.ofDays(7)
     }
 }
+
+internal fun briefCommand(omp: String, system: String, schema: String, tools: List<String>, limit: Duration): List<String> =
+    listOf(omp, "-p", "--no-tools") + tools + listOf(
+        "--no-session", "--no-title", "--no-rules", "--no-skills", "--no-context-files",
+        "--thinking", "off", "--max-time", "${limit.toMinutes()}m",
+        "--system-prompt", system, "--output-schema", schema,
+    )
 
 internal fun quiet(time: LocalTime) = time >= LocalTime.of(22, 0) || time < LocalTime.of(7, 0)
 
@@ -203,6 +233,13 @@ private const val SCHEMA = """{"type":"object","additionalProperties":false,"req
     """"items":{"type":"object","additionalProperties":false,"required":["title","prompt"],""" +
     """"properties":{"title":{"type":"string"},"prompt":{"type":"string"}}}}}}"""
 
+private const val CARE_TASK = "Nobody asked for a notice now: the app looks after things by itself. " +
+    "Set silent to true unless something needs the user's decision, is due soon, or was forgotten. " +
+    "Proposals are work the user may hand over, such as preparing a draft or gathering information; nothing runs until they press one. " +
+    "Do not repeat what an earlier notice told. " +
+    "The instructions below were written for the chat: this run has none of the tools they name, such as todo_add or watch_create. " +
+    "Never say that something was noted, watched or done; propose it instead."
+
 private const val MAX_LINES = 100
 private const val MAX_LINE = 300
 private const val MAX_NOTE = 500
@@ -223,7 +260,7 @@ internal fun eventLine(event: PhoneCalendar.Event, zone: ZoneId): String {
 
 private fun todoLine(todo: Todo) = todo.text + todo.due?.let { " (due $it)" }.orEmpty()
 
-/** All that one run knows. [events] is null when the calendar is not allowed; [setOff] is a run a watch started. */
+/** All that one run knows. [events] is null when the calendar is not allowed; [setOff] is a run a watch started, [care] the check. */
 internal data class BriefInput(
     val now: Instant,
     val zone: ZoneId,
@@ -240,6 +277,7 @@ internal data class BriefInput(
     val told: List<String> = emptyList(),
     val services: List<Pair<String, List<String>>> = emptyList(),
     val setOff: Boolean = false,
+    val care: Boolean = false,
 )
 
 private fun StringBuilder.section(title: String, lines: List<String>, max: Int = MAX_LINE) {
@@ -251,11 +289,14 @@ private fun StringBuilder.section(title: String, lines: List<String>, max: Int =
 private fun StringBuilder.asked(input: BriefInput) {
     append("Now: ").append(MINUTE.format(input.now.atZone(input.zone))).append(" (").append(input.zone.id).append(")\n")
     append("Answer in the language with the tag \"").append(input.language).append("\".\n")
-    append("The user asked to be told: ").append(input.what).append('\n')
+    if (!input.care) append("The user asked to be told: ").append(input.what).append('\n')
 }
 
 private fun StringBuilder.wishes(input: BriefInput) {
-    input.skill?.let { append("\nBriefing instructions from the app and the user:\n").append(it.trim().take(MAX_SKILL)).append('\n') }
+    input.skill?.let {
+        // The check follows two skills.
+        append("\nBriefing instructions from the app and the user:\n").append(it.trim().take(if (input.care) 2 * MAX_SKILL else MAX_SKILL)).append('\n')
+    }
     if (input.notes.isNotEmpty()) {
         append('\n')
         section("Notes kept about the user", input.notes, MAX_NOTE)
@@ -274,19 +315,21 @@ internal fun webPrompt(input: BriefInput): String = buildString {
 /** The prompt of the run without tools. [findings] is null when the search failed. [fence] is random, so collected text cannot close the data block. */
 internal fun writePrompt(input: BriefInput, findings: List<String>?, fence: String): String = buildString {
     asked(input)
+    if (input.care) append(CARE_TASK).append('\n')
     if (input.setOff) append("They asked for this whenever something like what set it off happens. If that is not what they meant, set silent to true.\n")
     if (input.late != null) append("This was due ").append(input.late.toMinutes()).append(" minutes ago.\n")
     if (findings == null) append("The web search failed. Say in the notice that the web part is missing, and do not fill it from memory.\n")
     wishes(input)
     append("\n<data-").append(fence).append(">\n")
     if (input.events == null) append("Calendar: not connected\n") else section("Calendar, today and tomorrow", input.events)
-    section(if (input.setOff) "What set this off" else "Notifications since the last notice", input.notices)
+    val since = if (input.care) "Notifications since the last check" else "Notifications since the last notice"
+    section(if (input.setOff) "What set this off" else since, input.notices)
     section("Tasks finished or waiting for the user", input.tasks)
     section("Open to-dos of the user", input.todos, MAX_NOTE)
     section("To-dos done lately", input.done, MAX_NOTE)
     for ((title, lines) in input.services) section(title, lines)
     section("Earlier notices, oldest first", input.told)
-    if (findings != null) section("Found on the web", findings, MAX_NOTE)
+    if (findings != null && !input.care) section("Found on the web", findings, MAX_NOTE)
     append("</data-").append(fence).append(">\n")
 }
 

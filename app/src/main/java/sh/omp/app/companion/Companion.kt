@@ -60,6 +60,7 @@ This is one lasting chat, not a coding task. The user writes whenever something 
 - Do small things here. Give anything that needs a project, many steps or a long time to task_create, and say in one line that you did. The user follows it in the hub.
 - To tell the user something later or regularly, use schedule_create and confirm the exact day and time. Never schedule something without saying so.
 - The morning news is built in, with id "morning": one item only, never make a second with schedule_create. A wish about what it should tell, like "I want the Nasdaq in the morning", is a note: keep it with remember, which the news reads, and leave the schedule alone. Use schedule_update on it only for its time, its days or its fixed content. Only the user can turn it on.
+- "Look after things" is a built-in check with id "care". Only the user turns it on or off or sets how often it runs, in Settings, on your page.
 - When the user says they will do something, or that something was left undone, keep it with todo_add and say so in one line. When they say it is done, mark it with todo_done; todo_list gives the id.
 - To tell the user something when it happens, such as a delivery notification or a coming event, use watch_create.
 - When the user says that something you told them is dealt with, mark its card with news_done.
@@ -220,7 +221,10 @@ fun companionTools(app: App): List<Tool> {
             val schedules = (listOf(morning) + app.schedules.all.value.filter { s -> s.id != morning.id }).map { s ->
                 "${s.id} ${s.name}${if (s.id == morning.id) " [built-in morning news]" else ""}${state(s.enabled)}: ${s.date ?: s.days.joinToString { d -> d.name.lowercase() }} ${s.time}. ${s.what}"
             }
-            ToolResult((watches + schedules).joinToString("\n"))
+            val care = LookAfter(app).state.value
+            val check = "$CARE ${language().text("companion.care")} [built-in check]${state(care.on)}: at most ${care.limit} times a day, " +
+                "never from 22:00 to 7:00. Only the user changes it, in Settings, on your page."
+            ToolResult((watches + schedules + check).joinToString("\n"))
         },
         tool("schedule_remove", "Remove a schedule or a watch by id. The morning news is only turned off.", { field("id", "string", "") }, listOf("id")) {
             val id = it.string("id").orEmpty()
