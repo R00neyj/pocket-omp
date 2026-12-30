@@ -247,6 +247,8 @@ class AgentController(
     fun task(session: String) = tasks[session]
     fun isRunning(session: String) = tasks[session]?.running == true
     fun isWaiting(session: String) = tasks[session]?.prompts?.isNotEmpty() == true
+    /** The limits of the connected accounts, as omp reports them. */
+    suspend fun usageReports(): JsonObject = request("_omp/usage") {}
 
     var status by mutableStateOf<AgentStatus>(AgentStatus.Stopped)
         private set

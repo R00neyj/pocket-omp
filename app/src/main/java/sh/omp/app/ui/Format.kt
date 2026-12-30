@@ -14,7 +14,9 @@ import java.util.Locale
 object Format {
     fun count(value: Int): String = String.format(Locale.US, "%,d", value)
 
-    fun tokens(value: Int): String = when {
+    fun tokens(value: Int): String = tokens(value.toLong())
+
+    fun tokens(value: Long): String = when {
         value < 1_000 -> "$value"
         // Rounded first, so 999,950 does not become "1000K".
         value < 999_500 -> "${(value + 500) / 1_000}K"

@@ -1,0 +1,141 @@
+package sh.omp.app.acp
+
+import java.io.File
+import java.time.Instant
+import java.time.format.DateTimeParseException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+
+/** Tokens and what they would cost at API prices. */
+data class Spent(val tokens: Long = 0, val cost: Double = 0.0) {
+    operator fun plus(other: Spent) = Spent(tokens + other.tokens, cost + other.cost)
+    val none get() = tokens == 0L && cost == 0.0
+}
+
+/** One conversation, with what its subagents spent, over the last 7 and 30 days. */
+data class SessionUsage(val id: String, val cwd: String, val title: String?, val lastAt: Long, val week: Spent, val month: Spent)
+
+private const val DAY = 24 * 60 * 60 * 1000L
+
+/**
+ * Sums omp's session files: `<folder>/<time>_<id>.jsonl`, and the files of its subagents under the folder of the same
+ * name. Read line by line, as they grow to tens of megabytes. [check] is called per line so a caller can cancel.
+ */
+internal fun readUsage(sessions: File, now: Long, check: () -> Unit = {}): List<SessionUsage> {
+    val weekFrom = now - 7 * DAY
+    val monthFrom = now - 30 * DAY
+    // A forked conversation starts as a copy of its parent's lines.
+    val seen = HashSet<String>()
+    return sessions.listFiles().orEmpty().filter { it.isDirectory }.sorted().flatMap { folder ->
+        folder.listFiles().orEmpty().groupBy { it.name.removeSuffix(".jsonl") }.toSortedMap().mapNotNull { (name, members) ->
+            val own = members.firstOrNull { it.isFile && it.name.endsWith(".jsonl") }
+            val children = members.filter { it.isDirectory }.flatMap { dir -> dir.walkTopDown().filter { it.isFile && it.name.endsWith(".jsonl") }.sorted().toList() }
+            // A file not written to since then holds nothing recent. The parent is still read, for its name and folder.
+            val recent = (listOfNotNull(own) + children).filter { it.lastModified() >= monthFrom }
+            if (recent.isEmpty()) return@mapNotNull null
+            val tally = SessionTally(weekFrom, monthFrom, seen)
+            for (file in listOfNotNull(own) + recent.filter { it != own }) tally.read(file, file == own, check)
+            if (tally.month.none) null
+            else SessionUsage(name.substringAfterLast('_'), tally.cwd ?: folder.name, tally.title, tally.lastAt, tally.week, tally.month)
+        }
+    }
+}
+
+internal class SessionTally(private val weekFrom: Long, private val monthFrom: Long, private val seen: HashSet<String>) {
+    var cwd: String? = null
+        private set
+    var title: String? = null
+        private set
+    private var headerTitle = false
+    var lastAt = 0L
+        private set
+    var week = Spent()
+        private set
+    var month = Spent()
+        private set
+
+    fun read(file: File, own: Boolean, check: () -> Unit) {
+        try {
+            file.bufferedReader().useLines { lines -> lines.forEach { check(); add(it, own) } }
+        } catch (_: java.io.IOException) {
+            // Deleted or unreadable while being counted: what was read stays.
+        }
+    }
+
+    /** [own] is false for a subagent's file, whose name and folder are not the conversation's. */
+    fun add(line: String, own: Boolean = true) {
+        // Parsing only the lines that can matter: tool results make the others large.
+        if ("\"usage\":" !in line && "\"type\":\"title" !in line && "\"type\":\"session\"" !in line) return
+        val entry = try {
+            Json.parseToJsonElement(line) as? JsonObject ?: return
+        } catch (_: kotlinx.serialization.SerializationException) {
+            return
+        }
+        when (entry.string("type")) {
+            "title", "title_change" -> if (own) entry.string("title")?.takeIf { it.isNotBlank() }?.let {
+                title = it
+                headerTitle = false
+            }
+            "session" -> {
+                if (own || cwd == null) entry.string("cwd")?.let { cwd = it }
+                if (own && title == null) entry.string("title")?.takeIf { it.isNotBlank() }?.let {
+                    title = it
+                    headerTitle = true
+                }
+            }
+            "model_usage" -> count(entry, entry.obj("usage"))
+            "message" -> entry.obj("message")?.takeIf { it.string("role") == "assistant" }?.let { count(entry, it.obj("usage")) }
+        }
+    }
+
+    private fun count(entry: JsonObject, usage: JsonObject?) {
+        if (usage == null) return
+        val stamp = entry.string("timestamp") ?: return
+        val at = try {
+            Instant.parse(stamp).toEpochMilli()
+        } catch (_: DateTimeParseException) {
+            return
+        }
+        if (at < monthFrom) return
+        val id = entry.string("id")
+        if (id != null && !seen.add("$id@$stamp")) return
+        fun number(name: String) = usage.double(name)?.toLong() ?: 0L
+        val tokens = usage.double("totalTokens")?.toLong()
+            ?: (number("input") + number("output") + number("cacheRead") + number("cacheWrite"))
+        val spent = Spent(tokens, usage.obj("cost")?.double("total") ?: 0.0)
+        month += spent
+        if (at >= weekFrom) week += spent
+        if (at > lastAt) lastAt = at
+    }
+}
+
+/** One limit of an account. [left] is the share still to use, 0 to 1; null when omp only gives an amount. */
+data class Limit(val label: String, val window: String?, val left: Double?, val remaining: Double?, val used: Double?, val unit: String, val resetsAt: Long?)
+
+data class AccountLimits(val provider: String, val account: String?, val limits: List<Limit>)
+
+/** The reply of omp's `_omp/usage`, a list of its `UsageReport`s. */
+internal fun parseLimits(reply: JsonObject): List<AccountLimits> = reply.objects("reports").mapNotNull { report ->
+    val provider = report.string("provider") ?: return@mapNotNull null
+    val metadata = report.obj("metadata")
+    val limits = report.objects("limits").mapNotNull limit@{ limit ->
+        val label = limit.string("label") ?: limit.string("id") ?: return@limit null
+        val amount = limit.obj("amount")
+        val unit = amount?.string("unit") ?: "unknown"
+        val used = amount?.double("used")
+        val remaining = amount?.double("remaining")
+        val whole = amount?.double("limit")?.takeIf { it > 0 }
+        val left = amount?.double("remainingFraction")
+            ?: amount?.double("usedFraction")?.let { 1 - it }
+            ?: whole?.let { total -> remaining?.let { it / total } ?: used?.let { 1 - it / total } }
+            ?: used?.takeIf { unit == "percent" }?.let { 1 - it / 100 }
+        val window = limit.obj("window")
+        Limit(
+            label, window?.string("label")?.takeIf { !label.contains(it, ignoreCase = true) },
+            left?.coerceIn(0.0, 1.0), remaining, used, unit, window?.double("resetsAt")?.toLong(),
+        )
+    }
+    val account = metadata?.string("email") ?: metadata?.string("accountId")
+        ?: report.objects("limits").firstNotNullOfOrNull { it.obj("scope")?.string("accountId") } ?: metadata?.string("projectId")
+    AccountLimits(provider, account?.takeIf { it.isNotBlank() }, limits)
+}
