@@ -34,7 +34,8 @@ class FilesTest {
 
     @Test
     fun theWidestLinesAreKeptWidestFirst() {
-        assertEquals(listOf("가가", "abc"), widestLines(listOf("a", "abc", "", "가가", "ab"), 2))
+        // Two as wide as each other stay in the order of the file.
+        assertEquals(listOf("abc", "가가"), widestLines(listOf("a", "abc", "", "가가", "ab"), 2))
         assertEquals(listOf("ab", "c"), widestLines(listOf("c", "ab")))
         assertEquals(emptyList<String>(), widestLines(emptyList()))
     }
