@@ -14,7 +14,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import sh.omp.app.acp.Entry
+import sh.omp.app.acp.Transcript
 import sh.omp.app.connect.Client
+import sh.omp.app.connect.actionKey
+import sh.omp.app.connect.productName
 import sh.omp.app.connect.Connections
 import sh.omp.app.connect.McpClient
 import sh.omp.app.connect.RemoteTool
@@ -72,7 +76,8 @@ class ConnectionsTest {
     private val service = Service("s", "S", remote.url, "https://example.com/authorize", tokenUrl, tokenUrl, canWrite = true)
     private val port = ServerSocket(0).use { it.localPort }
     private val scoped = Service(
-        "g", "G", remote.url, "https://example.com/authorize", tokenUrl, tokenUrl, scopes = "read", canWrite = true, writeScope = "write", withheld = setOf("share"),
+        "g", "G", remote.url, "https://example.com/authorize", tokenUrl, tokenUrl, scopes = "read", canWrite = true, writeScope = "write", writing = setOf("add"),
+        also = listOf(tokenUrl),
     )
     private fun connections() = Connections(file, CoroutineScope(Dispatchers.IO), listOf(service, scoped), port)
 
@@ -101,7 +106,7 @@ class ConnectionsTest {
         // The server refuses "stale", so it is renewed once and the new refresh token is kept.
         answers += 200 to """{"access_token":"${remote.token}","refresh_token":"r2","expires_in":3600}"""
         runBlocking {
-            assertEquals(emptyList<String>(), connections.tools(service).map { it.name })
+            assertEquals(emptyList<String>(), connections.tools(service).tools.map { it.name })
             val refused = assertThrows(IllegalArgumentException::class.java) { runBlocking { connections.call(service, "add", empty) } }
             assertTrue("reading only" in refused.message!!)
             connections.setWrites(service, true)
@@ -148,7 +153,11 @@ class ConnectionsTest {
         connections.setWrites(scoped, false)
         connections.setWrites(scoped, true)
         assertTrue(account().writes)
-        runBlocking { assertEquals(listOf("add"), connections.tools(scoped).map { it.name }) }
+        // Its second server is down, which must not take the first one with it.
+        repeat(2) { answers += 500 to "" }
+        val listing = runBlocking { connections.tools(scoped) }
+        assertEquals(listOf("add"), listing.tools.map { it.name })
+        assertTrue("500" in listing.missing!!)
         assertThrows(IllegalArgumentException::class.java) { runBlocking { connections.call(scoped, "share", empty) } }
     }
 
@@ -197,6 +206,24 @@ class ConnectionsTest {
     }
 
     @Test
+    fun aStepSaysWhichServiceDidWhat() {
+        val transcript = Transcript()
+        transcript.apply(
+            kotlinx.serialization.json.Json.parseToJsonElement(
+                """{"sessionUpdate":"tool_call","toolCallId":"1","title":"mcp__phone_service_call","rawInput":{"service":"drive","tool":"update_doc","arguments":{}}}""",
+            ) as JsonObject,
+        )
+        val step = transcript.entries.single() as Entry.Tool
+        assertEquals("Google Docs", productName(step.service!!, step.action))
+        assertEquals("service.update", actionKey("drive", step.action!!))
+        assertEquals("Google Drive", productName("drive", "search_files"))
+        assertEquals("service.search", actionKey("notion", "notion-search"))
+        assertEquals("service.draft", actionKey("gmail", "create_draft"))
+        assertEquals("service.read", actionKey("gmail", "list_drafts"))
+        assertNull(actionKey("x", "ponder"))
+    }
+
+    @Test
     fun longInstructionsComeOnlyForTheToolsAskedAbout() {
         val tools = listOf(RemoteTool("a", "Finds pages. " + "x".repeat(5000), empty, true), RemoteTool("b", "Reads one", empty, true))
         assertEquals("a: Finds pages\nb: Reads one", describe(tools, emptyList()))
@@ -207,7 +234,10 @@ class ConnectionsTest {
     @Test
     fun googleIsAskedForLittle() {
         for (google in SERVICES.filter { it.register == null }) assertTrue(google.scopes!!.endsWith(".readonly"))
-        assertFalse(SERVICES.first { it.id == "gmail" }.canWrite)
+        val mail = SERVICES.first { it.id == "gmail" }
+        assertEquals("https://www.googleapis.com/auth/gmail.drafts", mail.writeScope)
+        assertTrue(mail.writing!!.none { "send" in it || "reply" in it || "forward" in it })
+        assertFalse("share_file" in SERVICES.first { it.id == "drive" }.writing!!)
         assertEquals("https://www.googleapis.com/auth/drive.file", SERVICES.first { it.id == "drive" }.writeScope)
     }
 }

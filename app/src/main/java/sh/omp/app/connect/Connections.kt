@@ -45,6 +45,7 @@ class Service(
     /** The product's name, the same in every language. */
     val name: String,
     val url: String,
+    /** Empty when the server is open to everyone. */
     val authorize: String,
     val token: String,
     val revoke: String,
@@ -55,15 +56,24 @@ class Service(
     val canWrite: Boolean = false,
     /** Asked for only when they do, with another sign-in; null when the first one covers it. */
     val writeScope: String? = null,
-    /** Tools never offered. */
-    val withheld: Set<String> = emptySet(),
+    /** The only changing tools offered; null for all of them. A list of allowed ones, so that a new one stays out. */
+    val writing: Set<String>? = null,
+    /** Key of the sentence beside the switch that allows changes. */
+    val writeHelp: String = "connections.writes_detail",
+    /** More servers the same sign-in opens. */
+    val also: List<String> = emptyList(),
     val parameters: Map<String, String> = emptyMap(),
+    val clientAuth: String = "none",
+    /** Added by the user, who can remove it. */
+    val added: Boolean = false,
 )
 
-private fun google(id: String, name: String, host: String, scope: String, writeScope: String? = null, withheld: Set<String> = emptySet()) = Service(
+private fun google(
+    id: String, name: String, host: String, scope: String, writeScope: String, writing: Set<String>, writeHelp: String, also: List<String> = emptyList(),
+) = Service(
     id, name, "https://$host.googleapis.com/mcp/v1", "https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token",
     "https://oauth2.googleapis.com/revoke", scopes = "https://www.googleapis.com/auth/$scope",
-    canWrite = writeScope != null, writeScope = writeScope?.let { "https://www.googleapis.com/auth/$it" }, withheld = withheld,
+    canWrite = true, writeScope = "https://www.googleapis.com/auth/$writeScope", writing = writing, writeHelp = writeHelp, also = also,
     // Without these Google gives no refresh token the second time.
     parameters = mapOf("access_type" to "offline", "prompt" to "consent"),
 )
@@ -73,10 +83,37 @@ val SERVICES = listOf(
         "notion", "Notion", "https://mcp.notion.com/mcp", "https://mcp.notion.com/authorize", "https://mcp.notion.com/token", "https://mcp.notion.com/token",
         register = "https://mcp.notion.com/register", canWrite = true, parameters = mapOf("resource" to "https://mcp.notion.com/mcp"),
     ),
-    google("gmail", "Gmail", "gmailmcp", "gmail.readonly"),
-    // drive.file reaches only files this app made. Sharing could hand anything to anyone with a link.
-    google("drive", "Google Drive", "drivemcp", "drive.readonly", "drive.file", withheld = setOf("share_file")),
+    // Google itself refuses to send with this scope; the user sends the draft.
+    google("gmail", "Gmail", "gmailmcp", "gmail.readonly", "gmail.drafts", setOf("create_draft", "update_draft"), "connections.writes_draft"),
+    // drive.file reaches only files this app made. share_file is left out: it could hand anything to anyone with a link.
+    google(
+        "drive", "Google Drive, Docs", "drivemcp", "drive.readonly", "drive.file",
+        setOf("create_file", "copy_file", "update_file", "upload_file_revision", "trash_file", "add_comment_reply", "resolve_comment_thread", "update_doc"),
+        "connections.writes_own", also = listOf("https://docsmcp.googleapis.com/mcp/v1"),
+    ),
 )
+
+/** What to call a service on screen, by its id. Set once the user's own are read. */
+@Volatile
+internal var serviceName: (id: String) -> String? = { id -> SERVICES.firstOrNull { it.id == id }?.name }
+
+/** Name of the product a call went to: one sign-in to Google covers Drive and Docs. */
+internal fun productName(id: String, action: String?): String =
+    if (id == "drive") (if (action.orEmpty().endsWith("_doc")) "Google Docs" else "Google Drive") else serviceName(id)?.substringBefore(" (") ?: id
+
+/** Key of the sentence for what a service's tool does, judged by its name; null when that says nothing known. */
+internal fun actionKey(service: String, action: String): String? {
+    val words = action.lowercase().split('-', '_').filter { it.isNotEmpty() && it != service }
+    if ("draft" in words && words.none { it in setOf("get", "list") }) return "service.draft"
+    return when (words.firstOrNull()) {
+        "search", "query", "find" -> "service.search"
+        "get", "read", "fetch", "view", "download", "list" -> "service.read"
+        "create", "add", "upload", "copy" -> "service.create"
+        "update", "edit", "move", "rename", "resolve" -> "service.update"
+        "delete", "trash", "remove" -> "service.delete"
+        else -> null
+    }
+}
 
 /** An OAuth client, the app's identity towards a service. */
 data class Client(val id: String, val secret: String?)
@@ -94,7 +131,10 @@ data class Account(
     val ended: Boolean = false,
 )
 
-class RemoteTool(val name: String, val description: String, val schema: JsonObject?, val reads: Boolean)
+class RemoteTool(val name: String, val description: String, val schema: JsonObject?, val reads: Boolean, internal val url: String = "")
+
+/** [missing] says which part of the service did not answer. */
+class Listing(val tools: List<RemoteTool>, val missing: String?)
 
 /**
  * Sign-ins to web services and calls to their MCP servers. The tokens stay with the app, so a conversation sees only
@@ -103,10 +143,14 @@ class RemoteTool(val name: String, val description: String, val schema: JsonObje
 class Connections(
     private val file: File,
     private val scope: CoroutineScope,
-    val services: List<Service> = SERVICES,
+    private val builtIn: List<Service> = SERVICES,
     /** Fixed, because Google compares the whole address with the one the user registered. */
     private val port: Int = 12798,
+    private val discovery: Discovery = Discovery(),
 ) {
+    private val added: MutableStateFlow<List<Service>>
+    private val _services: MutableStateFlow<List<Service>>
+    val services: StateFlow<List<Service>> get() = _services
     private val state: MutableStateFlow<Map<String, Account>>
     val accounts: StateFlow<Map<String, Account>> get() = state
 
@@ -124,12 +168,39 @@ class Connections(
     private var login: Job? = null
     private val renewing = Mutex()
     private val sessions = ConcurrentHashMap<String, McpClient.Session>()
-    private val listed = ConcurrentHashMap<String, List<RemoteTool>>()
+    private val listed = ConcurrentHashMap<String, Listing>()
 
     init {
         val root = readObject(file)
         state = MutableStateFlow(root?.obj("accounts")?.mapNotNull { (id, value) -> (value as? JsonObject)?.let(::decode)?.let { id to it } }?.toMap().orEmpty())
         _googleClient = MutableStateFlow(root?.obj("google")?.let(::decodeClient))
+        added = MutableStateFlow(root?.objects("added")?.mapNotNull(::decodeService).orEmpty())
+        _services = MutableStateFlow(builtIn + added.value)
+    }
+
+    /** How to reach what the user found, without keeping it yet. */
+    suspend fun look(found: Found): Service = withContext(Dispatchers.IO) {
+        val taken = services.value
+        taken.firstOrNull { it.url.trimEnd('/') == found.url.trimEnd('/') }?.let { return@withContext it }
+        val name = site(found.host).substringBefore('.')
+        val id = generateSequence(1) { it + 1 }.map { if (it == 1) name else "$name$it" }.first { id -> taken.none { it.id == id } }
+        discovery.service(id, found.name, found.url)
+    }
+
+    fun add(service: Service) {
+        if (services.value.any { it.id == service.id }) return
+        added.value += service
+        _services.value = builtIn + added.value
+        save()
+    }
+
+    /** Forgets a service the user added, and its sign-in. */
+    fun remove(service: Service) {
+        if (_waiting.value == service.id) cancel()
+        disconnect(service)
+        added.value = added.value.filterNot { it.id == service.id }
+        _services.value = builtIn + added.value
+        save()
     }
 
     /** Opens the service's page with [openUrl] and waits for the browser to come back. With [writes], also asks to change things. */
@@ -167,7 +238,7 @@ class Connections(
         forget(service)
         put(service.id, null)
         // Google takes back everything the client was granted, and with it the user's other Google services.
-        if (state.value.values.any { it.client.id == account.client.id }) return
+        if (service.revoke.isEmpty() || state.value.values.any { it.client.id == account.client.id }) return
         scope.launch(Dispatchers.IO) {
             try {
                 postForm(service.revoke, identify(account.client) + ("token" to (account.refresh ?: account.access)))
@@ -184,18 +255,18 @@ class Connections(
     }
 
     /** What may be called now: without the user's switch, only what the service marks as reading. */
-    suspend fun tools(service: Service): List<RemoteTool> {
+    suspend fun tools(service: Service): Listing {
         val writes = account(service).writes
-        return all(service).filter { it.reads || writes }
+        return all(service).let { all -> Listing(all.tools.filter { it.reads || writes }, all.missing) }
     }
 
     suspend fun call(service: Service, tool: String, arguments: JsonObject): JsonObject {
-        val found = requireNotNull(all(service).firstOrNull { it.name == tool }) { "${service.name} has no tool $tool. See service_tools." }
+        val found = requireNotNull(all(service).tools.firstOrNull { it.name == tool }) { "${service.name} has no tool $tool. See service_tools." }
         require(found.reads || account(service).writes) {
             "$tool can change things, and ${service.name} is connected for reading only." +
                 if (service.canWrite) " The user can allow changes in Settings, Services." else " This app cannot change that."
         }
-        return request(service, "tools/call", buildJsonObject { put("name", tool); put("arguments", arguments) })
+        return request(service, found.url, "tools/call", buildJsonObject { put("name", tool); put("arguments", arguments) })
     }
 
     private fun account(service: Service): Account {
@@ -204,33 +275,47 @@ class Connections(
         return account
     }
 
-    private suspend fun all(service: Service): List<RemoteTool> {
+    private suspend fun all(service: Service): Listing {
         account(service)
         listed[service.id]?.let { return it }
-        var tools: List<RemoteTool> = emptyList()
+        val tools = ArrayList(list(service, service.url))
+        val missing = ArrayList<String>()
+        for (url in service.also) try {
+            tools += list(service, url)
+        } catch (e: IOException) {
+            // The rest still works, for example when only one of Google's servers is turned on in the user's project.
+            missing += "${hostOf(url)}: ${e.message}"
+        }
+        val listing = Listing(tools, missing.joinToString("\n").ifEmpty { null })
+        if (missing.isEmpty()) listed[service.id] = listing
+        return listing
+    }
+
+    private suspend fun list(service: Service, url: String): List<RemoteTool> {
+        val tools = ArrayList<RemoteTool>()
         var cursor: String? = null
         do {
-            val page = request(service, "tools/list", buildJsonObject { cursor?.let { put("cursor", it) } })
-            tools = tools + page.objects("tools").mapNotNull { tool ->
-                val name = tool.string("name")?.takeIf { it !in service.withheld } ?: return@mapNotNull null
-                RemoteTool(name, tool.string("description").orEmpty(), tool.obj("inputSchema"), tool.obj("annotations")?.bool("readOnlyHint") == true)
+            val page = request(service, url, "tools/list", buildJsonObject { cursor?.let { put("cursor", it) } })
+            for (tool in page.objects("tools")) {
+                val name = tool.string("name") ?: continue
+                val reads = tool.obj("annotations")?.bool("readOnlyHint") == true
+                if (reads || service.writing == null || name in service.writing) tools += RemoteTool(name, tool.string("description").orEmpty(), tool.obj("inputSchema"), reads, url)
             }
             cursor = page.string("nextCursor")
         } while (cursor != null)
-        listed[service.id] = tools
         return tools
     }
 
-    private suspend fun request(service: Service, method: String, params: JsonObject): JsonObject = withContext(Dispatchers.IO) {
+    private suspend fun request(service: Service, url: String, method: String, params: JsonObject): JsonObject = withContext(Dispatchers.IO) {
         var token = access(service)
         var renewed = false
         var reopened = false
         while (true) {
             try {
-                val session = sessions[service.id] ?: McpClient.open(service.url, token).also { sessions[service.id] = it }
-                return@withContext McpClient.request(service.url, token, session, method, params)
+                val session = sessions[url] ?: McpClient.open(url, token).also { sessions[url] = it }
+                return@withContext McpClient.request(url, token, session, method, params)
             } catch (e: HttpException) {
-                sessions.remove(service.id)
+                sessions.remove(url)
                 when {
                     e.code == 401 && !renewed -> {
                         renewed = true
@@ -268,10 +353,11 @@ class Connections(
     }
 
     private suspend fun signIn(service: Service, given: Client?, writes: Boolean, openUrl: (String) -> Unit): Account {
+        if (service.authorize.isEmpty()) return Account(Client("", null), "", null, Long.MAX_VALUE, writes)
         val client = given ?: withContext(Dispatchers.IO) { register(service) }
         val verifier = random()
         val state = random()
-        val address = service.authorize + "?" + form(
+        val address = service.authorize + (if ('?' in service.authorize) "&" else "?") + form(
             mapOf(
                 "response_type" to "code", "client_id" to client.id, "redirect_uri" to redirect, "state" to state,
                 "code_challenge" to challenge(verifier), "code_challenge_method" to "S256",
@@ -297,7 +383,7 @@ class Connections(
             putJsonArray("redirect_uris") { add(redirect) }
             putJsonArray("grant_types") { add("authorization_code"); add("refresh_token") }
             putJsonArray("response_types") { add("code") }
-            put("token_endpoint_auth_method", "none")
+            put("token_endpoint_auth_method", service.clientAuth)
         })
         return Client(answer.string("client_id") ?: throw IOException("no client_id"), answer.string("client_secret"))
     }
@@ -339,7 +425,7 @@ class Connections(
     private fun identify(client: Client) = mapOf("client_id" to client.id) + (client.secret?.let { mapOf("client_secret" to it) }.orEmpty())
 
     private fun forget(service: Service) {
-        sessions.remove(service.id)
+        (service.also + service.url).forEach(sessions::remove)
         listed.remove(service.id)
     }
 
@@ -358,7 +444,29 @@ class Connections(
     private fun save() = writeAtomic(file, buildJsonObject {
         put("accounts", JsonObject(state.value.mapValues { (_, account) -> encode(account) }))
         _googleClient.value?.let { put("google", encode(it)) }
+        putJsonArray("added") { added.value.forEach { add(encode(it)) } }
     }.toString())
+
+    private fun encode(service: Service) = buildJsonObject {
+        put("id", service.id)
+        put("name", service.name)
+        put("url", service.url)
+        put("authorize", service.authorize)
+        put("token", service.token)
+        put("revoke", service.revoke)
+        service.register?.let { put("register", it) }
+        service.scopes?.let { put("scopes", it) }
+        service.parameters["resource"]?.let { put("resource", it) }
+        put("clientAuth", service.clientAuth)
+    }
+
+    private fun decodeService(o: JsonObject): Service? {
+        return Service(
+            o.string("id") ?: return null, o.string("name") ?: return null, o.string("url") ?: return null, o.string("authorize").orEmpty(), o.string("token").orEmpty(),
+            o.string("revoke").orEmpty(), o.string("register"), o.string("scopes"), canWrite = true,
+            parameters = o.string("resource")?.let { mapOf("resource" to it) }.orEmpty(), clientAuth = o.string("clientAuth") ?: "none", added = true,
+        )
+    }
 
     private fun encode(client: Client) = buildJsonObject {
         put("id", client.id)

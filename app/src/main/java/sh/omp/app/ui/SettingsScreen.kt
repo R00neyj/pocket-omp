@@ -69,7 +69,7 @@ internal val SETTINGS_INDEX: List<PageRows> by lazy {
                 "companion.planned", "companion.memories",
             ),
         ),
-        PageRows(Sub.Connections, listOf("settings.connections")),
+        PageRows(Sub.Connections, listOf("settings.connections", "connections.add")),
         PageRows(
             Sub.Tools,
             listOf("settings.tools") + Environment.BUNDLES.filterNot { it.required }.map { it.title } +
@@ -98,9 +98,9 @@ class SettingsValues(
 /** Pages a conversation opens; leaving one opened so goes back there. */
 internal val Sub.fromChat get() = this == Sub.Companion || this == Sub.Connections
 
-/** Starts at the page [first]. */
+/** Starts at the page [first]. With [serviceSearch], the page of services starts at the search for one to add. */
 @Composable
-internal fun SettingsScreen(app: App, first: Sub = Sub.List, onBack: () -> Unit) {
+internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSearched: () -> Unit, onBack: () -> Unit) {
     var sub by rememberSaveable { mutableStateOf(first) }
     val scroll = rememberScrollState()
     val notices = remember { Notices() }
@@ -114,6 +114,7 @@ internal fun SettingsScreen(app: App, first: Sub = Sub.List, onBack: () -> Unit)
     val approval by app.settings.approval.collectAsState()
     val name by app.settings.companionName.collectAsState()
     val accounts by app.connections.accounts.collectAsState()
+    val services by app.connections.services.collectAsState()
     val connected by ScreenService.connected.collectAsState()
     val control by ScreenService.control.collectAsState()
     val installed by app.environment.installed.collectAsState()
@@ -141,7 +142,7 @@ internal fun SettingsScreen(app: App, first: Sub = Sub.List, onBack: () -> Unit)
                     language = LocalLanguage.current.name,
                     version = newer?.let { t("update.new_version", "version" to it) } ?: version,
                     companion = name ?: t("omp.name"),
-                    connections = app.connections.services.filter { it.id in accounts }.joinToString { it.name }.ifEmpty { t("settings.ai.none") },
+                    connections = services.filter { it.id in accounts }.joinToString { it.name }.ifEmpty { t("settings.ai.none") },
                 ),
                 scroll, query, { query = it }, searched.view(), onBack,
             ) { page, prefill ->
@@ -162,7 +163,7 @@ internal fun SettingsScreen(app: App, first: Sub = Sub.List, onBack: () -> Unit)
             }
             Sub.Screen -> SettingsPage(t("settings.screen"), toList) { ScreenSettings(app) }
             Sub.Companion -> CompanionSettings(app, leave)
-            Sub.Connections -> ConnectionsPage(app, leave)
+            Sub.Connections -> ConnectionsPage(app, serviceSearch, onSearched, leave)
             Sub.Tools -> SettingsPage(t("settings.tools"), toList) { ToolsSettings(app) }
             Sub.Advanced -> AdvancedSettings(app, toList, advancedQuery)
             Sub.Appearance -> LanguageSettings(appearance, toList)

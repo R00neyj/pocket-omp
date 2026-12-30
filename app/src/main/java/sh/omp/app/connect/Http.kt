@@ -28,12 +28,15 @@ internal object McpClient {
     private const val VERSION = "2025-06-18"
     private const val MAX_ANSWER = 8 shl 20
 
+    /** What every conversation with a server begins with. */
+    internal fun greeting() = message("initialize", buildJsonObject {
+        put("protocolVersion", VERSION)
+        putJsonObject("capabilities") {}
+        putJsonObject("clientInfo") { put("name", "pocket-omp"); put("version", "1") }
+    })
+
     fun open(url: String, token: String): Session {
-        val connection = send(url, token, null, message("initialize", buildJsonObject {
-            put("protocolVersion", VERSION)
-            putJsonObject("capabilities") {}
-            putJsonObject("clientInfo") { put("name", "pocket-omp"); put("version", "1") }
-        }))
+        val connection = send(url, token, null, greeting())
         val result = answer(connection)
         val session = Session(connection.getHeaderField("Mcp-Session-Id"), result.string("protocolVersion") ?: VERSION)
         send(url, token, session, buildJsonObject { put("jsonrpc", "2.0"); put("method", "notifications/initialized") }).disconnect()
@@ -53,7 +56,8 @@ internal object McpClient {
     private fun send(url: String, token: String, session: Session?, body: JsonObject): HttpURLConnection {
         val connection = connection(url, "application/json")
         connection.setRequestProperty("Accept", "application/json, text/event-stream")
-        connection.setRequestProperty("Authorization", "Bearer $token")
+        // Some servers are open to everyone.
+        if (token.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer $token")
         if (session != null) {
             connection.setRequestProperty("MCP-Protocol-Version", session.version)
             session.id?.let { connection.setRequestProperty("Mcp-Session-Id", it) }
@@ -71,7 +75,7 @@ internal object McpClient {
         reply.obj("result") ?: throw IOException("Empty answer")
     }
 
-    private fun read(reader: Reader): String {
+    internal fun read(reader: Reader): String {
         val text = StringBuilder()
         val buffer = CharArray(1 shl 14)
         while (true) {
@@ -102,6 +106,24 @@ internal object McpClient {
             }
         }
     }
+}
+
+/** Knocks without a token: the status, and how the server says to sign in. */
+internal fun probe(url: String): Pair<Int, String?> {
+    val connection = connection(url, "application/json")
+    connection.setRequestProperty("Accept", "application/json, text/event-stream")
+    connection.outputStream.use { it.write(McpClient.greeting().toString().toByteArray()) }
+    return (connection.responseCode to connection.getHeaderField("WWW-Authenticate")).also { connection.disconnect() }
+}
+
+internal fun getJson(url: String): JsonObject {
+    val connection = connection(url, "application/json")
+    connection.requestMethod = "GET"
+    connection.doOutput = false
+    connection.readTimeout = 20_000
+    connection.setRequestProperty("Accept", "application/json")
+    if (connection.responseCode != 200) throw HttpException(connection.responseCode, "").also { connection.disconnect() }
+    return parse(connection.inputStream.use { McpClient.read(it.bufferedReader()) })
 }
 
 internal fun postForm(url: String, fields: Map<String, String>): JsonObject = post(url, "application/x-www-form-urlencoded", form(fields))

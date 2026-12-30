@@ -69,6 +69,8 @@ fun Home(app: App) {
     var shownEngine by rememberSaveable { mutableStateOf(omp.engine.id) }
     var page by rememberSaveable { mutableStateOf(Page.Hub) }
     var settingsFirst by rememberSaveable { mutableStateOf(Sub.List) }
+    // What the agent offered to connect, searched for as the page opens.
+    var serviceSearch by rememberSaveable { mutableStateOf<String?>(null) }
     fun openSettings(first: Sub) {
         settingsFirst = first
         page = Page.Settings
@@ -86,8 +88,9 @@ fun Home(app: App) {
             app.route.value = null
             shownEngine = open.removePrefix(Quick.TASK)
             page = Page.Task
-        } else if (open == Quick.CONNECT) {
+        } else if (open != null && open.startsWith(Quick.CONNECT)) {
             app.route.value = null
+            serviceSearch = open.removePrefix(Quick.CONNECT).ifEmpty { null }
             openSettings(Sub.Connections)
         } else if (open != null && omp.status == AgentStatus.Ready) {
             app.route.value = null
@@ -181,7 +184,7 @@ fun Home(app: App) {
                     page = Page.Task
                 }
             }
-            Page.Settings -> key(settingsFirst) { SettingsScreen(app, settingsFirst) { page = if (settingsFirst.fromChat) Page.Task else Page.Hub } }
+            Page.Settings -> key(settingsFirst) { SettingsScreen(app, settingsFirst, serviceSearch, { serviceSearch = null }) { serviceSearch = null; page = if (settingsFirst.fromChat) Page.Task else Page.Hub } }
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.pane)) {

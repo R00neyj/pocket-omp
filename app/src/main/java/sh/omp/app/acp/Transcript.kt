@@ -32,6 +32,9 @@ sealed interface Entry {
         /** Unknown for steps replayed from history. */
         val startedAt: Long? = null,
         val endedAt: Long? = null,
+        /** For a call to a connected service: its id, and which of its tools. */
+        val service: String? = null,
+        val action: String? = null,
     ) : Entry {
         val running get() = status == "pending" || status == "in_progress"
     }
@@ -175,8 +178,11 @@ class Transcript {
             .distinct().joinToString("\n")
         val diffs = content.filter { it.string("type") == "diff" }
             .map { Diff(it.string("path").orEmpty(), it.string("oldText"), it.string("newText").orEmpty()) }
+        val input = update.obj("rawInput")?.takeIf { "service_" in title }
         val next = old.copy(
             title = title,
+            service = input?.string("service") ?: old.service,
+            action = input?.string("tool") ?: old.action,
             kind = update.string("kind") ?: old.kind,
             status = update.string("status") ?: old.status,
             output = output.takeLast(MAX_OUTPUT).ifEmpty { old.output },

@@ -17,6 +17,7 @@ import sh.omp.app.companion.Schedules
 import sh.omp.app.companion.Watches
 import sh.omp.app.companion.companionTools
 import sh.omp.app.connect.Connections
+import sh.omp.app.connect.serviceName
 import sh.omp.app.connect.serviceTools
 import sh.omp.app.env.Environment
 import sh.omp.app.i18n.Appearance
@@ -85,8 +86,9 @@ class App : Application() {
         memories = Memories(this)
         news = NewsStore(this)
         connections = Connections(File(filesDir, "connections.json"), MainScope())
+        serviceName = { id -> connections.services.value.firstOrNull { it.id == id }?.name }
         thread(name = "shared-prune") { Shared.prune(File(environment.home, "shared")) }
-        val tools = McpServer("pocket-omp", DeviceTools(this, environment).all + companionTools(this) + serviceTools(connections) { route.value = Quick.CONNECT }) { kind ->
+        val tools = McpServer("pocket-omp", DeviceTools(this, environment).all + companionTools(this) + serviceTools(connections) { route.value = Quick.CONNECT + it.orEmpty() }) { kind ->
             instructions(kind, settings.companionName.value ?: appearance.current.value.text("omp.name"))
         }.apply { start() }
         agyInstall = Agy(environment.files, File(cacheDir, "agy"))

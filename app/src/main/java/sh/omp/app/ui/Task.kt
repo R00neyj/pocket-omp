@@ -125,6 +125,8 @@ import sh.omp.app.acp.Command
 import sh.omp.app.acp.ConfigOption
 import sh.omp.app.acp.Diff
 import sh.omp.app.acp.Entry
+import sh.omp.app.connect.actionKey
+import sh.omp.app.connect.productName
 import sh.omp.app.acp.FormPrompt
 import sh.omp.app.acp.PermissionPrompt
 import sh.omp.app.acp.Prompt
@@ -831,10 +833,16 @@ private const val PHONE_TOOL = "mcp__phone_"
 
 /** What a step does, in the user's words: the agent's own, else ours for this phone's tools, else the tool's title. */
 internal fun Language.toolName(tool: Entry.Tool): String = tool.intent?.ifBlank { null }
+    ?: tool.service?.let { service -> productName(service, tool.action) + " · " + serviceAction(service, tool) }
     ?: PHONE_TOOLS[tool.title.removePrefix(PHONE_TOOL)]?.let { text(it) }
     ?: OMP_TOOLS[tool.title.trim()]?.let { text(it) }
     ?: text("tool.eval").takeIf { tool.title.trim() == "[py]" || tool.title.trim() == "[js]" }
     ?: tool.title.lineSequence().first().ifBlank { tool.kind }
+
+private fun Language.serviceAction(service: String, tool: Entry.Tool): String {
+    val action = tool.action ?: return text(if (tool.title.endsWith("connect")) "service.connect" else "service.about")
+    return actionKey(service, action)?.let { text(it) } ?: action.removePrefix("$service-").replace('_', ' ').replace('-', ' ')
+}
 
 private val OMP_TOOLS = listOf("todo", "task", "wait").associateWith { "tool.$it" }
 
