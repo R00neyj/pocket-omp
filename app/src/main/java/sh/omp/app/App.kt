@@ -15,6 +15,7 @@ import sh.omp.app.companion.NoticeStore
 import sh.omp.app.companion.PhoneCalendar
 import sh.omp.app.companion.Schedules
 import sh.omp.app.companion.Watches
+import sh.omp.app.companion.briefLines
 import sh.omp.app.companion.companionTools
 import sh.omp.app.connect.Connections
 import sh.omp.app.connect.serviceName
@@ -98,7 +99,7 @@ class App : Application() {
         agy = AgentController(this, environment, settings, tools, memories, news, AgyEngine(environment, agyInstall), project, fleet)
         schedules.arm(retry = true)
         MainScope().launch { watches.refresh() }
-        Briefing.notices = { since -> notices.recent(since).map { "${it.appName} · ${it.title}: ${it.text}" } }
+        Briefing.notices = { since -> briefLines(notices.recent(since)) }
         Briefing.tasks = {
             agent.waiting.map { "Waiting for the user's answer: ${it.transcript.title}" } + agent.working.map { "Running: ${it.transcript.title}" } +
                 agent.sessions.filter { it.cwd != agent.companionHome.path }.take(10).map { "Finished or stopped, last active ${it.updatedAt}: ${it.title}" }

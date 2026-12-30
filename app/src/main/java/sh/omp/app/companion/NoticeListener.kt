@@ -2,6 +2,7 @@ package sh.omp.app.companion
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.Person
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
@@ -19,13 +20,20 @@ class NoticeListener : NotificationListenerService() {
         store.add(posted(sbn))?.let((application as App).watches::onNotice)
     }
 
+    override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
+        (application as App).notices.removed(sbn.key, reason)
+    }
+
     private fun posted(sbn: StatusBarNotification): Posted {
         val notification = sbn.notification
         val extras = notification.extras
         fun text(key: String) = extras.getCharSequence(key)?.toString().orEmpty()
         @Suppress("DEPRECATION")
         val bundles = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
-        val messages = bundles?.let { Notification.MessagingStyle.Message.getMessagesFromBundleArray(it) }.orEmpty()
+        val conversation = bundles?.let { Notification.MessagingStyle.Message.getMessagesFromBundleArray(it) }.orEmpty()
+        @Suppress("DEPRECATION")
+        val user = extras.getParcelable<Person>(Notification.EXTRA_MESSAGING_PERSON)
+        val messages = conversation
             .mapNotNull { message ->
                 val body = message.text?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 val sender = message.senderPerson?.name
@@ -40,6 +48,7 @@ class NoticeListener : NotificationListenerService() {
             text = text(Notification.EXTRA_TEXT),
             bigText = text(Notification.EXTRA_BIG_TEXT).ifBlank { lines },
             messages = messages,
+            answered = conversation.lastOrNull()?.let { isUser(it.senderPerson, user) } == true,
             ongoing = sbn.isOngoing,
             groupSummary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
             progress = notification.category == Notification.CATEGORY_PROGRESS ||
@@ -48,6 +57,14 @@ class NoticeListener : NotificationListenerService() {
             secret = notification.visibility == Notification.VISIBILITY_SECRET,
             at = Instant.ofEpochMilli(sbn.postTime),
         )
+    }
+
+    /** MessagingStyle leaves the sender out for the user's own messages; some apps name the user instead. */
+    private fun isUser(sender: Person?, user: Person?): Boolean = when {
+        sender == null -> true
+        user == null -> false
+        sender.key != null && user.key != null -> sender.key == user.key
+        else -> !sender.name.isNullOrEmpty() && sender.name.toString() == user.name?.toString()
     }
 
     companion object {

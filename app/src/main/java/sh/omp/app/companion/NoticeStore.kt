@@ -1,6 +1,7 @@
 package sh.omp.app.companion
 
 import android.content.Context
+import android.service.notification.NotificationListenerService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.SerializationException
@@ -20,7 +21,21 @@ import java.time.Instant
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
-data class Notice(val app: String, val appName: String, val title: String, val text: String, val at: Instant)
+/** What became of a notice. [Read] does not tell whether it was answered. */
+enum class Seen { Unread, Read, Answered }
+
+data class Notice(val app: String, val appName: String, val title: String, val text: String, val at: Instant, val seen: Seen = Seen.Unread)
+
+/** How a notice's state is written for the agent. */
+internal val Seen.word get() = name.lowercase()
+
+/** What the briefing is told: answered conversations are done with. */
+internal fun briefLines(notices: List<Notice>): List<String> =
+    notices.filter { it.seen != Seen.Answered }.map { "${it.appName} [${it.seen.word}] · ${it.title}: ${it.text}" }
+
+/** Opened, or taken back by its own app. Swiping it away says nothing about having read it. */
+private fun meansRead(reason: Int) = reason == NotificationListenerService.REASON_CLICK ||
+    reason == NotificationListenerService.REASON_APP_CANCEL || reason == NotificationListenerService.REASON_APP_CANCEL_ALL
 
 /** What a status bar notification carries, as far as deciding about it and storing it needs. */
 data class Posted(
@@ -37,6 +52,8 @@ data class Posted(
     val progress: Boolean = false,
     /** The app keeps it off the lock screen altogether. */
     val secret: Boolean = false,
+    /** The last of [messages] is the user's own. */
+    val answered: Boolean = false,
     val at: Instant,
 ) {
     val body: String get() = if (messages.isNotEmpty()) messages.joinToString("\n") else bigText.ifBlank { text }
@@ -156,6 +173,7 @@ class NoticeStore internal constructor(
                     o["app"].string() ?: return@mapNotNull null, o["name"].string().orEmpty(),
                     // Stored by an earlier version, which hid nothing.
                     hideSecrets(o["title"].string().orEmpty()), hideSecrets(o["text"].string().orEmpty()), at,
+                    Seen.entries.firstOrNull { it.word == o["state"].string() } ?: Seen.Unread,
                 ),
             )
         }
@@ -164,20 +182,41 @@ class NoticeStore internal constructor(
         if (entries.size != stored.size || loaded.zip(stored).any { (e, o) -> e.notice.title != o["title"].string().orEmpty() || e.notice.text != o["text"].string().orEmpty() }) save()
     }
 
-    /** Returns what is new in it, or null when it is not kept or only shown again. */
+    /** Returns what is new in it, or null when it is not kept, only shown again or answered by the user. */
     @Synchronized
     fun add(posted: Posted): Notice? {
         // Hidden before anything is cut, which could leave half a key that no pattern knows.
         val title = hideSecrets(posted.title).take(MAX_TITLE)
+        // Also when the reply itself is not kept, the conversation up to it is answered.
+        if (posted.answered) mark({ it.key == posted.key && it.notice.title == title }, Seen.Answered)
         if (!keeps(posted, chosen.value, self)) return null
         // The newest lines of a long conversation are the ones worth keeping.
-        val notice = Notice(posted.app, posted.appName, title, hideSecrets(posted.body).takeLast(MAX_TEXT), posted.at)
+        val notice = Notice(
+            posted.app, posted.appName, title, hideSecrets(posted.body).takeLast(MAX_TEXT), posted.at,
+            if (posted.answered) Seen.Answered else Seen.Unread,
+        )
         val before = entries.lastOrNull { it.key == posted.key && it.notice.title == notice.title }?.notice?.text
         entries = merged(entries, Stored(posted.key, notice), now())
         save()
         // A conversation is posted again whole with each message.
         val fresh = if (before == null) notice.text else added(before, notice.text)
-        return if (fresh.isBlank()) null else notice.copy(text = fresh)
+        return if (fresh.isBlank() || posted.answered) null else notice.copy(text = fresh)
+    }
+
+    /** The notification [key] went away for [reason], one of [NotificationListenerService]'s. */
+    @Synchronized
+    fun removed(key: String, reason: Int) {
+        if (meansRead(reason)) mark({ it.key == key && it.notice.seen == Seen.Unread }, Seen.Read)
+    }
+
+    private fun mark(which: (Stored) -> Boolean, seen: Seen) {
+        var changed = false
+        entries = entries.map {
+            if (it.notice.seen == seen || !which(it)) return@map it
+            changed = true
+            Stored(it.key, it.notice.copy(seen = seen))
+        }
+        if (changed) save()
     }
 
     /** Oldest first. */
@@ -220,14 +259,15 @@ class NoticeStore internal constructor(
                     "notices" to JsonArray(
                         list.map {
                             JsonObject(
-                                mapOf(
+                                listOfNotNull(
                                     "key" to JsonPrimitive(it.key),
                                     "app" to JsonPrimitive(it.notice.app),
                                     "name" to JsonPrimitive(it.notice.appName),
                                     "title" to JsonPrimitive(it.notice.title),
                                     "text" to JsonPrimitive(it.notice.text),
                                     "at" to JsonPrimitive(it.notice.at.toString()),
-                                ),
+                                    ("state" to JsonPrimitive(it.notice.seen.word)).takeIf { _ -> it.notice.seen != Seen.Unread },
+                                ).toMap(),
                             )
                         },
                     ),

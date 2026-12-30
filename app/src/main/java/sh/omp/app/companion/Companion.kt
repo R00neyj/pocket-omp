@@ -241,10 +241,13 @@ fun companionTools(app: App): List<Tool> {
             app.news.add(card.copy(handled = true))
             ToolResult("Marked")
         },
-        tool("notifications_read", "Notifications of the apps the user chose to share, newest last.", { field("hours", "integer", "How far back, 24 when omitted") }) {
+        tool(
+            "notifications_read",
+            "Notifications of the apps the user chose to share, newest last, each marked unread, read or answered. " +
+                "Read does not mean answered: a reply written in the app usually leaves no trace, so say that it is not clear.", { field("hours", "integer", "How far back, 24 when omitted") }) {
             val hours = (it.string("hours")?.toLongOrNull() ?: 24).coerceIn(1, 7 * 24)
             ToolResult(app.notices.recent(Instant.now().minusSeconds(hours * 3600)).takeLast(100).joinToString("\n") { n ->
-                "${n.at.atZone(zone()).toLocalDateTime()} ${n.appName}: ${n.title} — ${n.text}"
+                "${n.at.atZone(zone()).toLocalDateTime()} ${n.appName} [${n.seen.word}]: ${n.title} — ${n.text}"
             }.ifEmpty { "None. Which apps are shared is chosen in Settings, on your page." })
         },
         tool("task_create", "Hand a bigger job to a new session that works on its own in the hub. The prompt must stand alone.", {

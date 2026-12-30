@@ -1,5 +1,6 @@
 package sh.omp.app
 
+import android.service.notification.NotificationListenerService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -10,6 +11,8 @@ import org.junit.rules.TemporaryFolder
 import sh.omp.app.companion.Memories
 import sh.omp.app.companion.NoticeStore
 import sh.omp.app.companion.Posted
+import sh.omp.app.companion.Seen
+import sh.omp.app.companion.briefLines
 import sh.omp.app.screen.BlockedApps
 import sh.omp.app.companion.Shared
 import sh.omp.app.companion.looksLikeOneTimeCode
@@ -36,7 +39,8 @@ class NoticeTest {
         messages: List<String> = emptyList(),
         ongoing: Boolean = false,
         at: Instant = now,
-    ) = Posted(key, app, app, title, text, messages = messages, ongoing = ongoing, at = at)
+        answered: Boolean = false,
+    ) = Posted(key, app, app, title, text, messages = messages, ongoing = ongoing, answered = answered, at = at)
 
     private fun NoticeStore.texts() = recent(Instant.EPOCH).map { it.text }
 
@@ -98,11 +102,52 @@ class NoticeTest {
         assertEquals(2, store.texts().size)
     }
 
+    private fun NoticeStore.states() = recent(Instant.EPOCH).map { it.seen }
+
     @Test
-    fun secretsAlreadyStoredAreHiddenOnLoad() {
+    fun openedOrWithdrawnNoticesAreReadAndSwipedOnesAreNot() {
+        val store = store()
+        store.setChosen(chat, true)
+        store.add(posted("눌러서 염", key = "1"))
+        store.add(posted("앱이 지움", key = "2"))
+        store.add(posted("밀어서 지움", key = "3"))
+        store.removed("1", NotificationListenerService.REASON_CLICK)
+        store.removed("2", NotificationListenerService.REASON_APP_CANCEL)
+        store.removed("3", NotificationListenerService.REASON_CANCEL)
+        assertEquals(listOf(Seen.Read, Seen.Read, Seen.Unread), store().states())
+        assertEquals("com.kakao.talk [read] · 엄마: 눌러서 염", briefLines(store.recent(Instant.EPOCH)).first())
+    }
+
+    @Test
+    fun anAnsweredConversationIsLeftOutUntilTheNextMessage() {
+        val store = store()
+        store.setChosen(chat, true)
+        store.add(posted("", messages = listOf("엄마: 어디야")))
+        assertEquals(null, store.add(posted("", messages = listOf("엄마: 어디야", "가는 중"), answered = true)))
+        assertEquals(listOf(Seen.Answered), store().states())
+        assertEquals(emptyList<String>(), briefLines(store.recent(Instant.EPOCH)))
+        store.removed("1", NotificationListenerService.REASON_APP_CANCEL)
+        assertEquals(listOf(Seen.Answered), store.states())
+        store.add(posted("", messages = listOf("가는 중", "엄마: 조심해")))
+        assertEquals(listOf(Seen.Unread), store.states())
+    }
+
+    @Test
+    fun aReplyThatIsNotStoredStillAnswers() {
+        val store = store()
+        store.setChosen(chat, true)
+        store.add(posted("계좌 알려 줘"))
+        store.add(posted("", messages = listOf("인증번호 123456"), answered = true))
+        assertEquals(listOf(Seen.Answered), store.states())
+    }
+
+    @Test
+    fun oldFilesLoadAsUnreadWithSecretsHidden() {
         val file = File(folder.root, "notices.json")
         file.writeText("""{"apps":["$chat"],"notices":[{"key":"1","app":"$chat","name":"톡","title":"t","text":"password: hunter2","at":"$start"}]}""")
-        assertEquals(listOf("password: [hidden password]"), store().texts())
+        val store = store()
+        assertEquals(listOf("password: [hidden password]"), store.texts())
+        assertEquals(listOf(Seen.Unread), store.states())
         assertFalse("hunter2" in file.readText())
     }
 
