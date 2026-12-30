@@ -1,6 +1,5 @@
 package sh.omp.app.ui
 
-import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -193,11 +192,11 @@ private fun Ask(item: HubState.Waiting, modifier: Modifier) = Card(modifier.fill
     val approve = item.approve
     if (whole && approve != null) {
         val view = LocalView.current
-        val open = withHaptic(item.open)
-        CompositionLocalProvider(LocalTapHaptic provides null) {
+        val open = withHaptic(onClick = item.open)
+        CompositionLocalProvider(LocalTap provides Tap.None) {
             Pair(t("approval.view"), open, t("approval.allow_once"), {
                 if (armed) {
-                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    view.feel(Tap.Allow)
                     approve()
                 }
             })
@@ -208,7 +207,7 @@ private fun Ask(item: HubState.Waiting, modifier: Modifier) = Card(modifier.fill
 /** The one row with an outline: it is the agent that hands out the work, not one more conversation. */
 @Composable
 private fun AssistantRow(item: HubState.Assistant, modifier: Modifier) = Row(
-    modifier.fillMaxWidth().pressable(item.open, shape = RoundedCornerShape(16.dp), role = Role.Button).background(colors.card, RoundedCornerShape(16.dp))
+    modifier.fillMaxWidth().pressable(item.open, shape = RoundedCornerShape(16.dp), role = Role.Button, tap = Tap.Agent).background(colors.card, RoundedCornerShape(16.dp))
         .border(2.dp, Brush.linearGradient(listOf(colors.ompfill, colors.run)), RoundedCornerShape(16.dp))
         .heightIn(min = 64.dp).padding(horizontal = space12, vertical = space8).semantics(mergeDescendants = true) {},
     Arrangement.spacedBy(space12), Alignment.CenterVertically,

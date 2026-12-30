@@ -35,15 +35,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.merge
 import sh.omp.app.App
 import sh.omp.app.Quick
 import sh.omp.app.acp.AgentController
+import sh.omp.app.acp.Moment
 import sh.omp.app.acp.AgentStatus
 import sh.omp.app.acp.AgentTask
 import sh.omp.app.acp.Entry
@@ -110,6 +113,12 @@ fun Home(app: App) {
     if (!setupDone || !remember(installed) { app.environment.ready }) {
         Surface(Modifier.fillMaxSize(), color = Palette.background) { Readable { SetupScreen(app) } }
         return
+    }
+    val view = LocalView.current
+    LaunchedEffect(view) {
+        merge(omp.moments, app.agy.moments).collect {
+            view.feel(when (it) { Moment.Reply -> Tap.Reply; Moment.AgentReply -> Tap.Agent; Moment.Ask -> Tap.Ask; Moment.Fail -> Tap.Fail })
+        }
     }
     fun openOn(agent: AgentController) {
         shownEngine = agent.engine.id

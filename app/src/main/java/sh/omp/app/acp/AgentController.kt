@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -136,6 +137,9 @@ internal fun plainInput(input: JsonObject?): JsonObject? = when {
 
 class FormPrompt(val message: String, val schema: JsonObject) : Prompt<JsonObject?>(null)
 
+/** What the user should feel while the app is open. */
+enum class Moment { Reply, AgentReply, Ask, Fail }
+
 /** One conversation. Several can work at the same time in one agent process. */
 class AgentTask(val id: String, val cwd: String, /** The one lasting chat with the assistant. */ val companion: Boolean = false) {
     val transcript = Transcript()
@@ -207,11 +211,19 @@ class AgentController(
     /** The engine said no account is signed in. */
     var signedOut by mutableStateOf(false)
         private set
+
+    val moments = MutableSharedFlow<Moment>(extraBufferCapacity = 8)
+
     var visible = false
         set(value) {
             field = value
             if (value) KeepAliveService.clearAlert(context)
         }
+
+    private fun fail(transcript: Transcript, message: String) {
+        transcript.entries += Entry.Notice(message, error = true)
+        if (visible) moments.tryEmit(Moment.Fail)
+    }
 
     private class Connection(val process: Process, val stderr: ArrayDeque<String>, val toolKind: String?) {
         lateinit var peer: JsonRpcPeer
@@ -640,9 +652,9 @@ class AgentController(
             val result = request("session/prompt") { message(target.id, text, images) }
             // An earlier prompt's answer says nothing while a later one is still being worked on.
             if (target.turns == 1) when (val reason = result.string("stopReason")) {
-                "end_turn" -> if (!visible && !returnFromScreen(target)) KeepAliveService.alert(context, say("notification.done"), target.transcript.title ?: AppContext.split(text).text.take(80))
+                "end_turn" -> if (visible) moments.tryEmit(if (target.companion) Moment.AgentReply else Moment.Reply) else if (!returnFromScreen(target)) KeepAliveService.alert(context, say("notification.done"), target.transcript.title ?: AppContext.split(text).text.take(80))
                 "cancelled" -> target.transcript.entries += Entry.Notice(say("conversation.stopped"))
-                else -> target.transcript.entries += Entry.Notice(say("conversation.ended", "reason" to reason.orEmpty()), error = true)
+                else -> fail(target.transcript, say("conversation.ended", "reason" to reason.orEmpty()))
             }
         } finally {
             if (--target.turns == 0 && tasks[target.id] === target) {
@@ -722,9 +734,9 @@ class AgentController(
             try {
                 block()
             } catch (e: RpcException) {
-                (about?.transcript ?: transcript).entries += Entry.Notice(e.message.orEmpty(), error = true)
+                fail(about?.transcript ?: transcript, e.message.orEmpty())
             } catch (e: IOException) {
-                (about?.transcript ?: transcript).entries += Entry.Notice(e.message.orEmpty(), error = true)
+                fail(about?.transcript ?: transcript, e.message.orEmpty())
             }
         }
     }
@@ -785,7 +797,7 @@ class AgentController(
     private suspend fun <T> ask(asking: AgentTask, prompt: Prompt<T>, summary: String): T = withContext(Dispatchers.Main) {
         if (asking.prompts.isEmpty()) asking.waitingSince = System.currentTimeMillis()
         asking.prompts += prompt
-        if (!visible) KeepAliveService.alert(context, say("screen_control.waiting"), summary.take(120))
+        if (visible) moments.tryEmit(Moment.Ask) else KeepAliveService.alert(context, say("screen_control.waiting"), summary.take(120))
         if (!visible && asking.usesScreen) {
             if (prompt is PermissionPrompt) ScreenService.approve(prompt) else ScreenService.askToReturn()
         }

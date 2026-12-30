@@ -80,6 +80,7 @@ fun Field(
     onDone: (() -> Unit)? = null,
 ) {
     val c = colors
+    FeelWrong(error != null)
     val context = LocalContext.current
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }

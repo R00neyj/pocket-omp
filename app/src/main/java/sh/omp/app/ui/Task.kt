@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
-import android.view.HapticFeedbackConstants
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -81,9 +80,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -99,8 +98,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -119,8 +118,8 @@ import androidx.compose.ui.unit.dp
 import java.io.ByteArrayOutputStream
 import kotlin.math.ceil
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import sh.omp.app.acp.Attachment
@@ -570,15 +569,17 @@ internal fun Composer(
                 transcript.usage?.cost?.takeIf { it > 0 }?.let { Text(Format.cost(it), Modifier.padding(horizontal = space4), style = Type.captionNumber, color = colors.ink2, softWrap = false) }
                 val ready = draft.isNotBlank() || images.isNotEmpty()
                 if (!ready && !running && listen != null) OmpIconButton(Icons.Outlined.Mic, t("composer.speak"), listen)
-                if (running && !ready) CompositionLocalProvider(LocalTapHaptic provides HapticFeedbackConstants.CONFIRM) {
-                    OmpIconButton(Icons.Filled.Stop, t("common.stop"), onStop, solid = true)
-                } else OmpIconButton(Icons.Outlined.ArrowUpward, t("common.send"), {
-                    // The draft is cleared first: a refused message puts itself back.
-                    val sent = images
-                    onDraft("")
-                    images = emptyList()
-                    onSend(draft.trim(), sent)
-                }, solid = ready, enabled = ready)
+                val stops = running && !ready
+                CompositionLocalProvider(LocalTap provides if (stops) Tap.Stop else Tap.Send) {
+                    if (stops) OmpIconButton(Icons.Filled.Stop, t("common.stop"), onStop, solid = true)
+                    else OmpIconButton(Icons.Outlined.ArrowUpward, t("common.send"), {
+                        // The draft is cleared first: a refused message puts itself back.
+                        val sent = images
+                        onDraft("")
+                        images = emptyList()
+                        onSend(draft.trim(), sent)
+                    }, solid = ready, enabled = ready)
+                }
             }
         }
     }
@@ -667,7 +668,7 @@ private fun Gauge(usage: Usage?, compaction: Compaction?, compactions: Int, onOp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun UsageSheet(usage: Usage, compaction: Compaction?, compactions: Int, onCompact: (() -> Unit)?, onDismiss: () -> Unit) = ModalBottomSheet(
-    onDismiss, containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    onDismiss, sheetState = feltSheetState(skipPartiallyExpanded = false), containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
 ) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = space16), Arrangement.spacedBy(space12)) {
         Text(t("conversation.usage_title"), Modifier.semantics { heading() }, style = Type.heading, color = colors.ink)
@@ -730,7 +731,7 @@ private fun optionName(option: ConfigOption): String = "option.${option.category
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PickSheet(title: String, onDismiss: () -> Unit, rows: LazyListScope.() -> Unit) = ModalBottomSheet(
-    onDismiss, containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    onDismiss, sheetState = feltSheetState(skipPartiallyExpanded = false), containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
 ) {
     Text(title, Modifier.padding(horizontal = 20.dp).semantics { heading() }, style = Type.heading, color = colors.ink)
     LazyColumn(Modifier.padding(horizontal = space8, vertical = space8), content = rows)
@@ -808,7 +809,7 @@ private fun ColumnScope.Permission(prompt: PermissionPrompt, waiting: Int, onRed
     fun option(kind: String) = prompt.options.firstOrNull { it.kind == kind }
     fun choose(option: PermissionPrompt.Option?) {
         if (!armed) return
-        haptic.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        haptic.feel(if (option?.kind?.startsWith("allow") == true) Tap.Allow else Tap.Stop)
         prompt.reply(option?.id)
     }
 
@@ -824,14 +825,14 @@ private fun ColumnScope.Permission(prompt: PermissionPrompt, waiting: Int, onRed
     SelectionContainer(Modifier.weight(1f, fill = false)) { Code(prompt.detail, Modifier.heightIn(max = 320.dp).verticalScroll(scroll), wrap = true) }
     val below = if (scroll.maxValue == Int.MAX_VALUE) 0 else ceil((scroll.maxValue - scroll.value) / line).toInt()
     if (below > 0) Text(t("approval.more_below", "count" to below), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.omp)
-    CompositionLocalProvider(LocalTapHaptic provides null) {
+    CompositionLocalProvider(LocalTap provides Tap.None) {
         option("allow_once")?.let { OmpButton(t("approval.allow_once"), { choose(it) }, enabled = read) }
         val always = option("allow_always")
         if (always != null) Pair(t("approval.deny"), { choose(option("reject_once")) }, t("approval.allow_task"), { if (read) choose(always) }, endKind = ButtonKind.Quiet)
         else OmpButton(t("approval.deny"), { choose(option("reject_once")) }, kind = ButtonKind.Quiet)
         if (prompt.remember != null) OmpButton(t("approval.allow_project"), {
             if (armed) {
-                haptic.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                haptic.feel(Tap.Allow)
                 prompt.allowAlways()
             }
         }, enabled = read, kind = ButtonKind.Quiet)

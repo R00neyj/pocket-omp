@@ -14,7 +14,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -163,7 +162,7 @@ fun LanguagePage(view: LanguageView, onBack: () -> Unit) = SettingsPage(t("setti
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Confirm(view: LanguageView, pack: Language) = ModalBottomSheet(
-    view.cancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    view.cancel, sheetState = feltSheetState(),
     containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
 ) {
     Column(

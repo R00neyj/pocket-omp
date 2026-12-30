@@ -23,7 +23,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +36,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -76,7 +76,7 @@ internal fun ModelPicker(
     val providers = remember(sorted) { sorted.map { it.value.substringBefore('/', "") }.distinct().size }
     val scored = remember(choices, catalog) { choices.mapNotNull { catalog[it.value] }.filter { it.score != null && it.price != null } }
     ModalBottomSheet(
-        onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismiss, sheetState = feltSheetState(),
         containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
         Text(title, Modifier.padding(horizontal = 20.dp).semantics { heading() }, style = Type.heading, color = colors.ink)
@@ -131,6 +131,7 @@ private fun FrontierChart(models: List<ModelInfo>, current: String?) {
     var touched by remember(models) { mutableStateOf<ModelInfo?>(null) }
     val named = touched ?: models.firstOrNull { it.id == current } ?: frontier(models).last()
     val palette = colors
+    val view = LocalView.current
     val tints = mapOf<String?, Color>("Claude" to palette.add, "GPT" to palette.omp, "Gemini" to palette.run, null to palette.ink3)
     val measurer = rememberTextMeasurer()
     val small = Type.captionNumber.copy(color = palette.ink3)
@@ -146,6 +147,7 @@ private fun FrontierChart(models: List<ModelInfo>, current: String?) {
         Canvas(
             Modifier.fillMaxWidth().height(180.dp).clearAndSetSemantics { contentDescription = described }.pointerInput(models) {
                 detectTapGestures { tap ->
+                    view.feel(Tap.Press)
                     touched = models.minByOrNull {
                         val dx = place(log10(it.price!!), lowX, highX, LEFT.toPx(), size.width - 8.dp.toPx()) - tap.x
                         val dy = place(it.score!!, lowY, highY, size.height - BOTTOM.toPx(), 8.dp.toPx()) - tap.y

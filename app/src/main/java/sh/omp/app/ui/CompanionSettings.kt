@@ -39,7 +39,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -105,7 +104,7 @@ private fun Named(app: App, chosen: String?, name: String) {
     var editing by remember { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth()) { NavRow(t("companion.name"), name, { editing = true }) }
     if (editing) ModalBottomSheet(
-        { editing = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        { editing = false }, sheetState = feltSheetState(),
         containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
         var text by rememberSaveable { mutableStateOf(name) }
@@ -151,7 +150,7 @@ internal fun Morning(app: App) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TimeSheet(current: LocalTime, onDismiss: () -> Unit, onPick: (LocalTime) -> Unit) = ModalBottomSheet(
-    onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    onDismiss, sheetState = feltSheetState(),
     containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
 ) {
     val state = rememberTimePickerState(current.hour, current.minute, DateFormat.is24HourFormat(LocalContext.current))

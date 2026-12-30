@@ -21,7 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -236,7 +235,7 @@ private fun SettingRow(view: AdvancedView, setting: OmpSetting, onOpen: (String)
     val label = text?.label
     Row(
         Modifier.fillMaxWidth()
-            .pressable(click, enabled = enabled, shape = RowShape, role = if (toggle) Role.Switch else Role.Button)
+            .pressable(click, enabled = enabled, shape = RowShape, role = if (toggle) Role.Switch else Role.Button, tap = if (!toggle) Tap.Press else if (on) Tap.Off else Tap.On)
             .then(if (toggle) Modifier.semantics { toggleableState = ToggleableState(on) } else Modifier)
             .heightIn(min = 48.dp).padding(vertical = space8),
         Arrangement.spacedBy(space12), Alignment.CenterVertically,
@@ -338,7 +337,7 @@ private fun ValueSheet(view: AdvancedView, setting: OmpSetting, onDismiss: () ->
         onDismiss()
     }
     ModalBottomSheet(
-        onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismiss, sheetState = feltSheetState(),
         containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
         Column(

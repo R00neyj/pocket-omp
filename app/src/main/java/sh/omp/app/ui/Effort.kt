@@ -1,7 +1,6 @@
 package sh.omp.app.ui
 
 import android.animation.ValueAnimator
-import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -121,15 +120,17 @@ private const val TONGUES = 7
 internal fun EffortButton(option: String, offered: List<String>, onPick: (String) -> Unit, onOpen: () -> Unit) {
     // Quick taps must not wait for omp's answer to each one.
     var shown by remember(option) { mutableStateOf(option) }
+    val view = LocalView.current
     val name = effort(shown, shown)
     val label = t("option.thought_level")
     Row(
         Modifier.pressable({
             nextEffort(shown, offered)?.let {
+                view.feelEffort(it)
                 shown = it
                 onPick(it)
             }
-        }, onLongClick = onOpen, enabled = offered.isNotEmpty(), shape = RoundedCornerShape(8.dp), role = Role.Button)
+        }, onLongClick = onOpen, enabled = offered.isNotEmpty(), shape = RoundedCornerShape(8.dp), role = Role.Button, tap = Tap.None)
             .semantics(mergeDescendants = true) { contentDescription = label }
             .heightIn(min = 48.dp).padding(horizontal = space8),
         Arrangement.spacedBy(space8), Alignment.CenterVertically,
@@ -160,7 +161,7 @@ internal fun EffortSlider(current: String?, offered: List<String>, onPick: (Stri
     fun move(to: Int) {
         if (to == at) return
         at = to
-        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        view.feelEffort(steps[to])
     }
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(space8)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(space8), Alignment.CenterVertically) {

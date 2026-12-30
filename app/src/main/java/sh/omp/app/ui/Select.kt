@@ -62,8 +62,9 @@ fun MarkIcon(mark: Mark, on: Boolean, enabled: Boolean) {
 @Composable
 fun MarkRow(mark: Mark, title: String, detail: String?, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val role = when (mark) { Mark.Switch -> Role.Switch; Mark.Check -> Role.Checkbox; Mark.Radio -> Role.RadioButton }
+    val tap = if (mark == Mark.Radio) Tap.Press else if (on) Tap.Off else Tap.On
     Row(
-        modifier.fillMaxWidth().pressable({ onChange(!on) }, enabled = enabled, shape = RowShape, role = role)
+        modifier.fillMaxWidth().pressable({ onChange(!on) }, enabled = enabled, shape = RowShape, role = role, tap = tap)
             .semantics { toggleableState = ToggleableState(on) }.heightIn(min = 48.dp).padding(vertical = space8),
         Arrangement.spacedBy(space12), Alignment.CenterVertically,
     ) {

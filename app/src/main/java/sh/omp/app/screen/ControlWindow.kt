@@ -14,7 +14,6 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.text.TextUtils
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.RoundedCorner
 import android.view.View
@@ -27,6 +26,8 @@ import android.widget.TextView
 import sh.omp.app.R
 import sh.omp.app.ui.Planet
 import sh.omp.app.ui.PlanetState
+import sh.omp.app.ui.Tap
+import sh.omp.app.ui.feel
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -89,6 +90,9 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
         frame = null
         unmark()
     }
+
+    /** While another app is in front, the card is the only view to vibrate through. */
+    fun vibrate(tap: Tap) { card?.feel(tap) }
 
     /** For screenshots: what the agent sees is the app, not this card. */
     fun setVisible(visible: Boolean) {
@@ -253,10 +257,10 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
 
         private fun press(action: Action) {
             if (action.allows && scroller.visibility == VISIBLE && scroller.canScrollVertically(1)) {
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                feel(Tap.Press)
                 scroller.smoothScrollBy(0, scroller.height * 3 / 4)
             } else {
-                performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                feel(if (action.allows) Tap.Allow else Tap.Stop)
                 action.run.invoke()
             }
         }

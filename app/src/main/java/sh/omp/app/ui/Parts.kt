@@ -1,6 +1,5 @@
 package sh.omp.app.ui
 
-import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -36,7 +35,6 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -57,7 +55,6 @@ import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -72,20 +69,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** The [HapticFeedbackConstants] a tap gives. Null where a tap may be ignored, so the caller vibrates once it counts. */
-val LocalTapHaptic = staticCompositionLocalOf<Int?> { HapticFeedbackConstants.CLOCK_TICK }
-
-/** [onClick] with the tap's vibration. The phone's own touch vibration setting applies. */
-@Composable
-fun withHaptic(onClick: () -> Unit): () -> Unit {
-    val haptic = LocalTapHaptic.current ?: return onClick
-    val view = LocalView.current
-    return {
-        view.performHapticFeedback(haptic)
-        onClick()
-    }
-}
-
 /**
  * The one press, hover and focus look of docs/design/components/states.md, coloured by the content colour
  * in effect where the modifier is applied. The focus ring lies outside [shape], so do not clip before this.
@@ -97,14 +80,15 @@ fun Modifier.pressable(
     enabled: Boolean = true,
     shape: Shape,
     role: Role? = null,
+    tap: Tap = LocalTap.current,
 ): Modifier = combinedClickable(
     interactionSource = null,
     indication = PressIndication(shape),
     enabled = enabled,
     role = role,
     onLongClick = onLongClick,
-    onClick = withHaptic(onClick),
-)
+    onClick = withHaptic(tap, onClick),
+).then(if (enabled) Modifier else Modifier.refusing())
 
 private data class PressIndication(val shape: Shape) : IndicationNodeFactory {
     override fun create(interactionSource: InteractionSource): DelegatableNode = PressNode(interactionSource, shape)

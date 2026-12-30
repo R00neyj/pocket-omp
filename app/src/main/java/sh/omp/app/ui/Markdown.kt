@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -264,9 +265,11 @@ fun Markdown(source: String, modifier: Modifier = Modifier, fresh: Int = 0) = As
 private fun AskBeforeOpening(content: @Composable () -> Unit) {
     val browser = LocalUriHandler.current
     var asked by remember { mutableStateOf<String?>(null) }
-    val asking = remember(browser) {
+    val view = LocalView.current
+    val asking = remember(browser, view) {
         object : UriHandler {
             override fun openUri(uri: String) {
+                view.feel(Tap.Press)
                 if (uri.startsWith(HIDDEN)) asked = uri.removePrefix(HIDDEN) else runCatching { browser.openUri(uri) }
             }
         }

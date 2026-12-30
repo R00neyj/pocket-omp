@@ -32,6 +32,7 @@ import sh.omp.app.App
 import sh.omp.app.MainActivity
 import sh.omp.app.acp.PermissionPrompt
 import sh.omp.app.ui.PlanetState
+import sh.omp.app.ui.Tap
 import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
@@ -94,7 +95,10 @@ class ScreenService : AccessibilityService() {
     private val goOnAlone = Runnable {
         val same = target != null && rootInActiveWindow?.packageName?.toString() == target
         // Somewhere else the user is busy with something of their own; the card's button goes on.
-        if (paused.value && approvals.value.isEmpty() && same && !locked) goOn()
+        if (paused.value && approvals.value.isEmpty() && same && !locked) {
+            goOn()
+            window.vibrate(Tap.On)
+        }
     }
     private val locked get() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
     /** Touches before this moment are the agent's own gestures. */
@@ -113,7 +117,10 @@ class ScreenService : AccessibilityService() {
             approvals.value.isNotEmpty() -> touched = true
             waiting -> Unit
             paused.value -> waitForQuiet()
-            else -> pause(text("paused"), text("paused_why"), goesOn = true)
+            else -> {
+                pause(text("paused"), text("paused_why"), goesOn = true)
+                window.vibrate(Tap.Stop)
+            }
         }
     }
 

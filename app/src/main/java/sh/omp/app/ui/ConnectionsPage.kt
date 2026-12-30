@@ -16,7 +16,6 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -147,7 +146,7 @@ private fun AddService(app: App, search: String, onBack: () -> Unit) = Framed(t(
     }
     chosen?.let { found ->
         ModalBottomSheet(
-            { chosen = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            { chosen = null }, sheetState = feltSheetState(),
             containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         ) { Confirm(app, found) { chosen = null; onBack() } }
     }
