@@ -16,7 +16,7 @@ omp 옆의 두 번째 엔진. `agy acp`가 ACP v1을 말하고, Google이 Androi
 
 ## omp와 다른 점
 
-- 비서 대화, 모델 그래프와 모델별 설정, 확장(`assets/omp/mobile.ts`)은 omp에만 있다.
+- 에이전트 대화, 모델 그래프와 모델별 설정, 확장(`assets/omp/mobile.ts`)은 omp에만 있다.
 - 알림, 캘린더, 기억 도구를 주지 않는다. 화면 도구와 `app_open`은 "매번 묻기"에서만 준다.
 - 승인은 시작할 때마다 `~/.gemini/antigravity-cli/settings.json`을 새로 써서 정한다([권한 문서](https://antigravity.google/docs/permissions)). 우선순위는 deny, ask, allow다.
 

@@ -26,7 +26,7 @@
 | 할 일 칸, 도구 한 줄, 지금 하는 일 | [components/progress.md](components/progress.md) |
 | 앱을 켤 때 (로고가 행성이 되는 움직임) | [screens/launch.md](screens/launch.md) |
 | 에이전트 허브 | [screens/hub.md](screens/hub.md) |
-| 비서와 대화 (먼저 알려 주는 비서) | [screens/omp.md](screens/omp.md) |
+| 에이전트와 대화 (먼저 알려 주는 에이전트) | [screens/omp.md](screens/omp.md) |
 | 작업 대화와 승인 | [screens/conversation.md](screens/conversation.md) |
 | 화면 조작 | [screens/screen-control.md](screens/screen-control.md) |
 | 첫 설치, AI 연결 | [screens/setup.md](screens/setup.md) |
@@ -57,7 +57,7 @@
 4. 누르는 영역은 48dp 이상이다.
 5. 색은 상태를 알릴 때만 쓴다. 회색은 끝남이나 쉼, 청록색은 작업 중, 자홍색은 확인 필요, 빨간색은 실패나 멈춤이다.
 6. 색만으로 뜻을 전하지 않는다. 옆에 항상 글을 둔다.
-7. 테두리 대신 면의 밝기로 나눈다. 허브의 비서 줄과 화면 조작 중인 폰의 가장자리만 예외다.
+7. 테두리 대신 면의 밝기로 나눈다. 허브의 에이전트 줄과 화면 조작 중인 폰의 가장자리만 예외다.
 8. 실행할 명령은 줄이거나 숨기지 않는다.
 9. 한국어는 "-해요"체로 쓴다. 문장은 코드에 직접 쓰지 않고 한국어와 영어 파일에 함께 넣는다.
 10. 새 크기, 색, 부품이 필요하면 코드보다 문서를 먼저 고친다.

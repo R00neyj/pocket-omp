@@ -1,5 +1,5 @@
 <resources>
     <string name="app_name">포켓 omp</string>
-    <string name="quick_name">비서에게 말하기</string>
+    <string name="quick_name">에이전트에게 말하기</string>
     <string name="screen_service_description">omp에 일을 맡기면 다른 앱의 화면을 보고 누르고 넘기고 글자를 쓸 수 있어요. omp 앱에서 화면 조작을 켠 동안에만 동작해요. 본 화면은 연결한 AI로 전송돼요.</string>
 </resources>

@@ -113,7 +113,7 @@ figcaption { padding-bottom: 12px; font-weight: 600; }
 #omp .talk { align-content: safe end; }
 #home .scroll { mask-image: linear-gradient(#000 calc(100% - 12px), transparent); }
 .me { justify-self: end; max-width: 85%; padding: 8px 12px; border-radius: 16px 16px 4px 16px; background: var(--raised); }
-/* 비서와 대화: 서로 아무 때나 말하므로 양쪽 모두 말풍선을 쓴다 */
+/* 에이전트와 대화: 서로 아무 때나 말하므로 양쪽 모두 말풍선을 쓴다 */
 .them { justify-self: start; max-width: 85%; padding: 8px 12px; border-radius: 16px 16px 16px 4px; background: var(--card); }
 .when { text-align: center; }
 .who { display: flex; align-items: center; gap: 8px; }

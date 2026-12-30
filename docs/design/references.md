@@ -11,13 +11,13 @@
 | Gemini 앱 | 테두리 대신 면의 밝기로 나누기, 한 줄짜리 둥근 입력창, 제목 아래 모델 이름 |
 | Claude 앱의 Code | 목록 카드에서 바로 승인하기, 큰 제목과 넉넉한 간격 |
 
-## 먼저 챙겨 주는 비서
+## 먼저 챙겨 주는 에이전트
 
 [Gemini agent](https://blog.google/innovation-and-ai/products/gemini-app/new-gemini-agent), [Claude Duet](https://claude.com/product/claude-duet), [ChatGPT dots](https://openai.com/index/introducing-dots/), [Muse](https://muse.ai/blog/how-we-designed-muse), [Hermes Agent](https://hermes-agent.nousresearch.com/docs/user-guide/features/overview)의 공개 문서를 보고 정했다. 화면을 직접 써 보지는 않았다.
 
 | 공통점 | 앱에서 쓰는 방식 |
 |---|---|
-| 하나로 이어지는 대화 | 비서와 대화 |
+| 하나로 이어지는 대화 | 에이전트와 대화 |
 | 상태를 보여 주는 아바타, 누르면 하는 일과 예정 (Gemini) | 행성과 활동 창 |
 | 아침 요약, 꼭 필요할 때만 알림 | 아침 소식과 먼저 말하는 규칙 |
 | 말로 만드는 예약 (Hermes) | 예정 카드 |
