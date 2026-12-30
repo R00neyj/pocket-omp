@@ -40,13 +40,12 @@ final class VirtualScreen {
     private static final int FLAG_SUPPORTS_TOUCH = 1 << 6;
     private static final int FLAG_ROTATES_WITH_CONTENT = 1 << 7;
     private static final int FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
-    private static final int FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS = 1 << 9;
     private static final int FLAG_TRUSTED = 1 << 10;
     private static final int FLAG_OWN_DISPLAY_GROUP = 1 << 11;
     private static final int FLAG_ALWAYS_UNLOCKED = 1 << 12;
     private static final int FLAG_TOUCH_FEEDBACK_DISABLED = 1 << 13;
     private static final int FLAG_OWN_FOCUS = 1 << 14;
-    private static final int FLAG_DEVICE_DISPLAY_GROUP = 1 << 15;
+    private static final int FLAG_STEAL_TOP_FOCUS_DISABLED = 1 << 16;
 
     private static final int DISPLAY_IME_POLICY_HIDE = 2;
 
@@ -116,12 +115,12 @@ final class VirtualScreen {
                 | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
                 | FLAG_SUPPORTS_TOUCH
                 | FLAG_ROTATES_WITH_CONTENT
-                | FLAG_DESTROY_CONTENT_ON_REMOVAL
-                | FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS;
+                | FLAG_DESTROY_CONTENT_ON_REMOVAL;
         if (Build.VERSION.SDK_INT >= 33) {
             flags |= FLAG_TRUSTED | FLAG_OWN_DISPLAY_GROUP | FLAG_ALWAYS_UNLOCKED | FLAG_TOUCH_FEEDBACK_DISABLED;
             if (Build.VERSION.SDK_INT >= 34) {
-                flags |= FLAG_OWN_FOCUS | FLAG_DEVICE_DISPLAY_GROUP;
+                // Not DEVICE_DISPLAY_GROUP: it would sleep together with the phone.
+                flags |= FLAG_OWN_FOCUS | FLAG_STEAL_TOP_FOCUS_DISABLED;
             }
         }
         return flags;

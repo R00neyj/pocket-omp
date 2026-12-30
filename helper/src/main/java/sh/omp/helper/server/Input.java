@@ -31,6 +31,7 @@ final class Input {
 
     private static void motion(int displayId, long down, int action, float x, float y) throws Exception {
         MotionEvent.PointerProperties properties = new MotionEvent.PointerProperties();
+        properties.id = 0;
         properties.toolType = MotionEvent.TOOL_TYPE_FINGER;
         MotionEvent.PointerCoords coords = new MotionEvent.PointerCoords();
         coords.x = x;
