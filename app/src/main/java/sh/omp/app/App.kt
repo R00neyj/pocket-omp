@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import sh.omp.app.companion.Briefing
 import sh.omp.app.companion.Memories
 import sh.omp.app.companion.Shared
+import sh.omp.app.companion.ServiceNews
 import sh.omp.app.companion.Skills
 import sh.omp.app.companion.NewsStore
 import sh.omp.app.companion.NoticeStore
@@ -109,6 +110,9 @@ class App : Application() {
         schedules.arm(retry = true)
         MainScope().launch { watches.refresh() }
         Briefing.notices = { since -> briefLines(notices.recent(since)) }
+        Briefing.skill = { skills.text("briefing") }
+        val serviceNews = ServiceNews(connections)
+        Briefing.services = { since -> serviceNews.read(since).map { it.title to it.lines } }
         Briefing.tasks = {
             agent.waiting.map { "Waiting for the user's answer: ${it.transcript.title}" } + agent.working.map { "Running: ${it.transcript.title}" } +
                 agent.sessions.filter { it.cwd != agent.companionHome.path }.take(10).map { "Finished or stopped, last active ${it.updatedAt}: ${it.title}" }
