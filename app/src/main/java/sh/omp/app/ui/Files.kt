@@ -139,8 +139,11 @@ private fun Listing(directory: File, onOpen: (File) -> Unit) {
 
 internal sealed interface Content {
     /** [cp949] when the file was not UTF-8. */
-    class Source(val text: String, val cp949: Boolean) : Content
-    class Lines(val lines: List<String>, val cp949: Boolean) : Content
+    class Source(val blocks: List<Block>, val cp949: Boolean) : Content
+    class Lines(val lines: List<String>, val cp949: Boolean) : Content {
+        /** The candidates for the longest line, the only ones that need measuring. */
+        val widest = widestLines(lines)
+    }
     class Picture(val image: ImageBitmap) : Content
     data object Binary : Content
     data object TooLarge : Content
@@ -148,7 +151,7 @@ internal sealed interface Content {
 }
 
 private const val MAX_TEXT = 2 shl 20
-/** Markdown is composed whole, so a longer one is read as plain lines. */
+/** Markdown is parsed whole, so a longer one is read as plain lines. */
 private const val MAX_MARKDOWN = 100_000
 /** A longer line is shown in pieces: one text of a whole minified file stalls the screen. */
 private const val MAX_LINE = 500
@@ -178,7 +181,7 @@ private fun decode(bytes: ByteArray, markdown: Boolean): Content {
     }
     val utf8 = strict(Charsets.UTF_8)
     val text = (utf8 ?: strict(Charset.forName("x-windows-949")) ?: return Content.Binary).removePrefix("\uFEFF")
-    return if (markdown && text.length <= MAX_MARKDOWN) Content.Source(text, utf8 == null)
+    return if (markdown && text.length <= MAX_MARKDOWN) Content.Source(parseMarkdown(text), utf8 == null)
     else Content.Lines(splitLines(text), utf8 == null)
 }
 
@@ -195,6 +198,28 @@ internal fun splitLines(text: String, max: Int = MAX_LINE): List<String> {
         } while (at < line.length)
     }
     return lines
+}
+
+/** The [count] lines likely to be the widest on screen. */
+internal fun widestLines(lines: List<String>, count: Int = 5): List<String> {
+    // Widest first.
+    val kept = ArrayList<String>(count + 1)
+    val widths = IntArray(count)
+    for (line in lines) {
+        var width = 0
+        // Hangul and the like are about half again as wide as a code character.
+        for (c in line) width += if (c < '\u1100') 2 else 3
+        if (kept.size == count && width <= widths[count - 1]) continue
+        var at = minOf(kept.size, count - 1)
+        while (at > 0 && widths[at - 1] < width) {
+            widths[at] = widths[at - 1]
+            at--
+        }
+        widths[at] = width
+        kept.add(at, line)
+        if (kept.size > count) kept.removeAt(count)
+    }
+    return kept
 }
 
 /** The first frame, no wider than [width] pixels. */
@@ -229,28 +254,24 @@ private fun FileView(file: File) = BoxWithConstraints(Modifier.fillMaxSize()) {
             contentScale = ContentScale.Inside,
         )
         is Content.Source -> SelectionContainer {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(space16)) {
-                if (shown.cp949) Muted(t("files.cp949"))
-                Markdown(shown.text)
-            }
+            val note: (@Composable () -> Unit)? = if (shown.cp949) ({ Muted(t("files.cp949")) }) else null
+            LazyMarkdown(shown.blocks, Modifier.fillMaxSize(), note)
         }
         is Content.Lines -> Column {
             if (shown.cp949) Muted(t("files.cp949"), Modifier.padding(horizontal = space16))
-            Lines(shown.lines)
+            Lines(shown.lines, shown.widest)
         }
     }
 }
 
 /** Only the lines on screen are laid out. They scroll sideways together, as wide as the longest one. */
 @Composable
-private fun Lines(lines: List<String>) = BoxWithConstraints(Modifier.fillMaxSize()) {
+private fun Lines(lines: List<String>, widest: List<String>) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val style = Type.code.copy(color = colors.ink)
     val view = maxWidth
     val width = remember(lines, density, view) {
-        // Hangul and the like are about half again as wide as a code character.
-        val widest = lines.sortedByDescending { line -> line.sumOf { if (it < '\u1100') 2 else 3 } }.take(5)
         val longest = widest.maxOfOrNull { measurer.measure(it, style, softWrap = false).size.width } ?: 0
         maxOf(view, with(density) { longest.toDp() } + space32)
     }

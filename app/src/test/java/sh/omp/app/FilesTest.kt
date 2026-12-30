@@ -10,6 +10,7 @@ import sh.omp.app.ui.FileEntry
 import sh.omp.app.ui.readContent
 import sh.omp.app.ui.sortEntries
 import sh.omp.app.ui.splitLines
+import sh.omp.app.ui.widestLines
 import java.util.Locale
 
 class FilesTest {
@@ -29,6 +30,13 @@ class FilesTest {
     fun longLinesAreCutWithoutBreakingAPair() {
         assertEquals(listOf("ab", "😀c", "", "d"), splitLines("ab😀c\r\n\nd\n", 3))
         assertEquals(emptyList<String>(), splitLines("").filter { it.isNotEmpty() })
+    }
+
+    @Test
+    fun theWidestLinesAreKeptWidestFirst() {
+        assertEquals(listOf("가가", "abc"), widestLines(listOf("a", "abc", "", "가가", "ab"), 2))
+        assertEquals(listOf("ab", "c"), widestLines(listOf("c", "ab")))
+        assertEquals(emptyList<String>(), widestLines(emptyList()))
     }
 
     @Test
