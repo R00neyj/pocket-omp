@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">Pocket omp</string>
+    <string name="quick_name">Ask the assistant</string>
     <string name="screen_service_description">When you give omp a task, it can see other apps\' screens and tap, scroll and type in them. It works only while screen control is on in the omp app. What it sees is sent to the AI you connected.</string>
 </resources>

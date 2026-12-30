@@ -8,9 +8,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import sh.omp.app.acp.Standing
 
 /** Raise it when the notice changes, to show it again. */
-private const val NOTICE_VERSION = 1
+private const val NOTICE_VERSION = 2
 
 class Settings(context: Context) {
     private val store = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -57,6 +58,17 @@ class Settings(context: Context) {
     fun setAllowed(app: String, allowed: Boolean) {
         _allowedApps.value = if (allowed) _allowedApps.value + app else _allowedApps.value - app
         store.edit().putStringSet("allowed_apps", _allowedApps.value).apply()
+    }
+
+    /** Commands allowed for good, each in its project. They count only while [Approval.Auto] is chosen. */
+    private val _standing = MutableStateFlow(
+        store.getStringSet("standing", null).orEmpty().filter { '\n' in it }.map { Standing(it.substringBefore('\n'), it.substringAfter('\n')) }.toSet(),
+    )
+    val standing: StateFlow<Set<Standing>> = _standing
+
+    fun setStanding(rule: Standing, allowed: Boolean) {
+        _standing.value = if (allowed) _standing.value + rule else _standing.value - rule
+        store.edit().putStringSet("standing", _standing.value.mapTo(HashSet()) { "${it.project}\n${it.command}" }).apply()
     }
 
     /** The empty conversation each engine keeps ready for the hub, by session id. */

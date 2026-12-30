@@ -14,6 +14,9 @@ private val THANKS = listOf(
     "termux.dev" to "https://termux.dev",
 )
 
+/** What agreeing lets omp do. When one of these grows, raise the notice's version in Settings. */
+private val CAN = listOf("notice.can.commands", "notice.can.read", "notice.can.screen", "notice.can.search", "notice.can.ask")
+
 private val KNOW = listOf("notice.sent", "notice.wrong", "notice.terms", "notice.warranty")
 
 /** The first start, before setup and the hub. docs/design/screens/setup.md has the rules. */
@@ -27,17 +30,27 @@ fun WelcomeScreen(onAgree: () -> Unit, onClose: () -> Unit) = Surface(color = Pa
             OmpButton(t("notice.agree"), onAgree)
             OmpButton(t("notice.close"), onClose, kind = ButtonKind.Text)
         },
-    ) { Thanks() }
+    ) {
+        Points("notice.can_title", CAN)
+        Thanks()
+    }
 }
 
 /** The same notice, to read again. */
 @Composable
 fun NoticePage(onBack: () -> Unit) = SettingsPage(t("notice.title"), onBack) {
     Text(t("notice.unofficial"), style = Type.body, color = colors.ink2)
+    Points("notice.can_title", CAN)
     Thanks()
 }
 
-/** Everything under the sentence that says whose app this is not. */
+@Composable
+private fun Points(title: String, points: List<String>) = Card(Modifier.fillMaxWidth()) {
+    Heading(t(title))
+    points.forEach { Text("• " + t(it), style = Type.body, color = colors.ink2) }
+}
+
+/** Whose work this stands on, and what else to know. */
 @Composable
 private fun Thanks() {
     val uri = LocalUriHandler.current
@@ -46,8 +59,5 @@ private fun Thanks() {
         Text(t("notice.thanks"), style = Type.body, color = colors.ink2)
         THANKS.forEach { (name, url) -> OmpButton("$name ↗", { uri.openUri(url) }, kind = ButtonKind.Text) }
     }
-    Card(Modifier.fillMaxWidth()) {
-        Heading(t("notice.know_title"))
-        KNOW.forEach { Text("• " + t(it), style = Type.body, color = colors.ink2) }
-    }
+    Points("notice.know_title", KNOW)
 }

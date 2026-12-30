@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,9 +33,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import sh.omp.app.App
 import sh.omp.app.acp.Entry
 import sh.omp.app.companion.News
 import sh.omp.app.companion.Schedule
+import sh.omp.app.companion.Watch
 import sh.omp.app.i18n.Language
 import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
@@ -44,15 +47,34 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.TextStyle
 
+/** Something the assistant will tell: at a time, or when something happens. */
+class Upcoming(val id: String, val name: String, val detail: String, val remove: () -> Unit)
+
+@Composable
+internal fun upcoming(app: App, schedules: List<Schedule>): List<Upcoming> {
+    val watches by app.watches.all.collectAsState()
+    val language = LocalLanguage.current
+    return schedules.map { Upcoming(it.id, it.name, language.describe(it)) { app.schedules.remove(it.id) } } +
+        watches.map { Upcoming(it.id, it.name, language.describe(it)) { app.watches.remove(it.id) } }
+}
+
+/** "카카오톡 알림 · 택배, 배송", "일정 30분 전". */
+internal fun Language.describe(watch: Watch): String {
+    val first = watch.minutesBefore?.let { text("watch.calendar", "minutes" to it) } ?: text("watch.notice", "app" to (watch.appName ?: text("watch.any_app")))
+    return listOfNotNull(first, watch.words.joinToString().ifEmpty { null }).joinToString(" · ")
+}
+
 /** What the assistant's chat shows beyond a conversation. */
 class Assistant(
     val name: String,
-    val schedules: List<Schedule>, val working: List<kotlin.Pair<String, () -> Unit>>,
-    val removeSchedule: (String) -> Unit, val delegate: (News) -> Unit, val settings: () -> Unit,
+    val schedules: List<Upcoming>, val working: List<kotlin.Pair<String, () -> Unit>>,
+    val delegate: (News) -> Unit, val handled: (News) -> Unit, val settings: () -> Unit,
+    /** How the composer begins, once; see [sh.omp.app.Quick]. */
+    val start: String? = null, val started: () -> Unit = {},
 ) {
     /** The schedule a step has just made, which is shown as a card instead of a step. */
-    internal fun schedule(entries: List<Entry>): Schedule? {
-        val id = entries.asReversed().firstNotNullOfOrNull { (it as? Entry.Tool)?.takeIf { tool -> "schedule_create" in tool.title }?.output?.let(MADE::find)?.groupValues?.get(1) }
+    internal fun schedule(entries: List<Entry>): Upcoming? {
+        val id = entries.asReversed().firstNotNullOfOrNull { (it as? Entry.Tool)?.takeIf { tool -> "schedule_create" in tool.title || "watch_create" in tool.title }?.output?.let(MADE::find)?.groupValues?.get(1) }
         return schedules.firstOrNull { it.id == id }
     }
 
@@ -93,9 +115,9 @@ internal fun AssistantTop(assistant: Assistant, running: Boolean, onBack: () -> 
                 Row(Modifier.fillMaxWidth().padding(start = space12), Arrangement.spacedBy(space8), Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(schedule.name, style = Type.body, color = colors.ink)
-                        Text(LocalLanguage.current.describe(schedule), style = Type.caption, color = colors.ink3)
+                        Text(schedule.detail, style = Type.caption, color = colors.ink3)
                     }
-                    OmpIconButton(Icons.Outlined.Close, remove, { assistant.removeSchedule(schedule.id) })
+                    OmpIconButton(Icons.Outlined.Close, remove, schedule.remove)
                 }
             }
             item { Choose(settings, null, null, false) { open = false; assistant.settings() } }
@@ -157,19 +179,21 @@ internal fun NewsCard(news: News, assistant: Assistant?) = Card(Modifier.fillMax
         if (proposal.done) Text(t("omp.delegated"), style = Type.caption, color = colors.run)
     }
     val open = news.proposals.count { !it.done }
-    if (open > 0 && !later && assistant != null) Pair(
+    if (news.handled) Text(t("omp.handled"), Modifier.padding(top = space4), style = Type.caption, color = colors.ink3)
+    if (open > 0 && !later && !news.handled && assistant != null) Pair(
         t("omp.later"), { later = true }, t("omp.delegate", "count" to open), { assistant.delegate(news) }, Modifier.padding(top = space12),
     )
+    if (!news.handled && assistant != null) OmpButton(t("omp.handle"), { assistant.handled(news) }, Modifier.padding(top = space4), ButtonKind.Text)
 }
 
 @Composable
-internal fun ScheduleCard(schedule: Schedule, assistant: Assistant?) = Card(Modifier.fillMaxWidth()) {
+internal fun ScheduleCard(schedule: Upcoming, assistant: Assistant?) = Card(Modifier.fillMaxWidth()) {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(space12), Alignment.CenterVertically) {
         Icon(Icons.Outlined.Schedule, null, Modifier.size(22.dp), tint = colors.ink3)
         Column(Modifier.weight(1f)) {
             Text(schedule.name, style = Type.bodyStrong, color = colors.ink)
-            Text(LocalLanguage.current.describe(schedule), style = Type.caption, color = colors.ink3)
+            Text(schedule.detail, style = Type.caption, color = colors.ink3)
         }
-        if (assistant != null) OmpIconButton(Icons.Outlined.Close, t("screen_control.remove"), { assistant.removeSchedule(schedule.id) })
+        if (assistant != null) OmpIconButton(Icons.Outlined.Close, t("screen_control.remove"), schedule.remove)
     }
 }

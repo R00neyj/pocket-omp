@@ -42,6 +42,7 @@ import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.delay
 import sh.omp.app.App
+import sh.omp.app.Quick
 import sh.omp.app.acp.AgentController
 import sh.omp.app.acp.AgentStatus
 import sh.omp.app.acp.AgentTask
@@ -72,10 +73,14 @@ fun Home(app: App) {
     var launching by remember { mutableStateOf(!launched) }
     BackHandler(page != Page.Hub) { page = if (page == Page.Files) Page.Task else Page.Hub }
 
+    // How the assistant's composer begins, when it was asked for from outside the app.
+    var starting by remember { mutableStateOf<String?>(null) }
     val route by app.route.collectAsState()
     LaunchedEffect(route, omp.status) {
-        if (route == "companion" && omp.status == AgentStatus.Ready) {
+        val open = route
+        if (open != null && omp.status == AgentStatus.Ready) {
             app.route.value = null
+            starting = open.takeIf { it == Quick.TYPE || it == Quick.SPEAK }
             omp.openCompanion()
             shownEngine = omp.engine.id
             page = Page.Task
@@ -142,9 +147,10 @@ fun Home(app: App) {
                 val name by app.settings.companionName.collectAsState()
                 val assistant = if (task?.companion != true) null else Assistant(
                     name ?: t("omp.name"),
-                    schedules, agent.working.map { (it.transcript.title ?: "") to { agent.show(it) } }, app.schedules::remove,
+                    upcoming(app, schedules), agent.working.map { (it.transcript.title ?: "") to { agent.show(it) } },
                     { item -> item.proposals.filterNot { it.done }.forEach { omp.hand(it.prompt) }; app.news.add(item.copy(proposals = item.proposals.map { it.copy(done = true) })) },
-                    { page = Page.Settings },
+                    { item -> app.news.add(item.copy(handled = true)) },
+                    { page = Page.Settings }, starting, { starting = null },
                 )
                 if (assistant != null) DisposableEffect(task) {
                     app.settings.setNewsSeen(System.currentTimeMillis())

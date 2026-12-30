@@ -38,7 +38,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun route(intent: Intent?) {
-        intent?.getStringExtra("open")?.let { app.route.value = it }
+        // The assist gesture, once the user has chosen this app for it.
+        if (intent?.action == Intent.ACTION_ASSIST) app.route.value = Quick.TYPE
+        else intent?.getStringExtra("open")?.let { app.route.value = it }
     }
 
     override fun onStart() {

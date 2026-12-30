@@ -92,6 +92,13 @@ internal fun merged(list: List<Stored>, next: Stored, now: Instant): List<Stored
     return pruned(out, now)
 }
 
+/** The lines of [text] after the last line of [before], or all of them when that line is gone. */
+internal fun added(before: String, text: String): String {
+    val lines = text.split('\n')
+    val known = lines.lastIndexOf(before.substringAfterLast('\n'))
+    return lines.drop(known + 1).joinToString("\n")
+}
+
 internal fun pruned(list: List<Stored>, now: Instant): List<Stored> {
     val oldest = now - NOTICE_AGE
     val fresh = list.filter { it.notice.at >= oldest }
@@ -154,13 +161,18 @@ class NoticeStore internal constructor(
         if (entries.size != loaded.size) save()
     }
 
+    /** Returns what is new in it, or null when it is not kept or only shown again. */
     @Synchronized
-    fun add(posted: Posted) {
-        if (!keeps(posted, chosen.value, self)) return
+    fun add(posted: Posted): Notice? {
+        if (!keeps(posted, chosen.value, self)) return null
         // The newest lines of a long conversation are the ones worth keeping.
         val notice = Notice(posted.app, posted.appName, posted.title.take(MAX_TITLE), posted.body.takeLast(MAX_TEXT), posted.at)
+        val before = entries.lastOrNull { it.key == posted.key && it.notice.title == notice.title }?.notice?.text
         entries = merged(entries, Stored(posted.key, notice), now())
         save()
+        // A conversation is posted again whole with each message.
+        val fresh = if (before == null) notice.text else added(before, notice.text)
+        return if (fresh.isBlank()) null else notice.copy(text = fresh)
     }
 
     /** Oldest first. */

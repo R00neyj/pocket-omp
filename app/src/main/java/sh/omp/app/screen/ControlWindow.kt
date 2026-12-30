@@ -9,15 +9,19 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.RoundedCorner
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import sh.omp.app.R
 import sh.omp.app.ui.Planet
@@ -27,16 +31,19 @@ import kotlin.math.roundToInt
 
 /**
  * The card over other apps while the agent works there: what it does, and the way to stop it.
+ * A frame around the whole screen shows with it.
  * Follows docs/design/screens/screen-control.md. Main thread only.
  */
 class ControlWindow(private val service: AccessibilityService, private val onTouchOutside: () -> Unit) {
-    class Action(val label: String, val primary: Boolean = false, val run: () -> Unit)
+    /** [allows] marks the actions that say yes to a command, which must have been read to its end. */
+    class Action(val label: String, val primary: Boolean = false, val allows: Boolean = primary, val run: () -> Unit)
 
     private val windows = service.getSystemService(WindowManager::class.java)
     private val density = service.resources.displayMetrics.density
     private val metrics get() = windows.maximumWindowMetrics.bounds
     private var card: Card? = null
     private var ring: Ring? = null
+    private var frame: Frame? = null
     private var atBottom = false
     /** Where the user dragged the card, from the edge it sits at. */
     private var offset = dp(48)
@@ -52,23 +59,40 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
         y = offset
     }
 
-    fun show(title: String, detail: String, state: PlanetState, actions: List<Action>) {
+    /** With a [command], an action that allows it first scrolls to its end: what was not on screen cannot be allowed. */
+    fun show(title: String, detail: String, state: PlanetState, actions: List<Action>, command: String? = null) {
+        // Added first, so that it lies under the card.
+        val around = frame ?: Frame().also {
+            windows.addView(it, LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                fitInsetsTypes = 0
+                layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            })
+            frame = it
+        }
+        around.tint(if (state == PlanetState.Run) R.color.control_run else R.color.control_mark)
         val current = card ?: Card().also {
             windows.addView(it, placement)
             card = it
         }
-        current.update(title, detail, state, actions)
+        current.update(title, detail, state, actions, command)
     }
 
     fun hide() {
         card?.let(windows::removeView)
         card = null
+        frame?.let(windows::removeView)
+        frame = null
         unmark()
     }
 
     /** For screenshots: what the agent sees is the app, not this card. */
     fun setVisible(visible: Boolean) {
         card?.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+        frame?.visibility = if (visible) View.VISIBLE else View.INVISIBLE
         if (!visible) unmark()
     }
 
@@ -132,11 +156,62 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
         }
     }
 
+    /** Along the edge of the screen, following its round corners. It stands still: moving, it would redraw the whole screen. */
+    private inner class Frame : View(service) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val box = RectF()
+
+        fun tint(id: Int) {
+            val next = color(id)
+            if (paint.color == next) return
+            paint.color = next
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val corner = if (Build.VERSION.SDK_INT < 31) 0 else rootWindowInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
+            val solid = dp(4)
+            val glow = dp(12)
+            ring(canvas, corner, 0, solid)
+            // A pixel at a time, so that no steps show as it fades inwards.
+            for (step in 0 until glow) {
+                val left = 1f - step.toFloat() / glow
+                paint.alpha = (110 * left * left).roundToInt()
+                ring(canvas, corner, solid + step, 1)
+            }
+            paint.alpha = 255
+        }
+
+        private fun ring(canvas: Canvas, corner: Int, from: Int, thick: Int) {
+            val inset = from + thick / 2f
+            box.set(inset, inset, width - inset, height - inset)
+            val radius = (corner - inset).coerceAtLeast(0f)
+            paint.strokeWidth = thick.toFloat()
+            canvas.drawRoundRect(box, radius, radius, paint)
+        }
+    }
+
     @SuppressLint("ViewConstructor")
     private inner class Card : LinearLayout(service) {
         private val planet = PlanetView()
         private val title = label(15f, R.color.control_ink, 600, 2)
         private val detail = label(13f, R.color.control_ink2, 400, 2)
+        private val command = TextView(service).apply {
+            textSize = 13f
+            setTextColor(color(R.color.control_ink))
+            typeface = Typeface.MONOSPACE
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        private val scroller = object : ScrollView(service) {
+            override fun onMeasure(width: Int, height: Int) = super.onMeasure(width, MeasureSpec.makeMeasureSpec(dp(200), MeasureSpec.AT_MOST))
+        }.apply {
+            background = rounded(color(R.color.control_raise), 8)
+            isVerticalFadingEdgeEnabled = true
+            visibility = GONE
+            addView(command)
+        }
+        /** The finger is on the command, so moving it scrolls there instead of dragging the card. */
+        private var scrolling = false
         private val buttons = LinearLayout(service).apply { gravity = Gravity.END }
         private var labels = emptyList<String>()
         private var actions = emptyList<Action>()
@@ -161,6 +236,7 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
                 addView(words, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) })
             }
             addView(top)
+            addView(scroller, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
             // One button sits beside the text, unless large text needs the whole width; two get their own row.
             addView(buttons, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         }
@@ -174,9 +250,20 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
             else addView(buttons, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         }
 
-        fun update(title: String, detail: String, state: PlanetState, actions: List<Action>) {
+        private fun press(action: Action) {
+            if (action.allows && scroller.visibility == VISIBLE && scroller.canScrollVertically(1)) scroller.smoothScrollBy(0, scroller.height * 3 / 4)
+            else action.run.invoke()
+        }
+
+        fun update(title: String, detail: String, state: PlanetState, actions: List<Action>, command: String?) {
             if (this.title.text != title) this.title.text = title
             if (this.detail.text != detail) this.detail.text = detail
+            this.detail.visibility = if (detail.isEmpty()) GONE else VISIBLE
+            scroller.visibility = if (command == null) GONE else VISIBLE
+            if (this.command.text.toString() != command.orEmpty()) {
+                this.command.text = command.orEmpty()
+                scroller.scrollTo(0, 0)
+            }
             planet.show(state)
             this.actions = actions
             if (labels == actions.map { it.label }) return
@@ -192,7 +279,7 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
                     setPadding(dp(16), dp(8), dp(16), dp(8))
                     background = rounded(color(if (action.primary) R.color.control_ink else R.color.control_raise), 12)
                     isClickable = true
-                    setOnClickListener { this@Card.actions.getOrNull(i)?.run?.invoke() }
+                    setOnClickListener { this@Card.actions.getOrNull(i)?.let(::press) }
                 }
                 val width = if (actions.size == 1) LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT) else LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
                 buttons.addView(button, width.apply { if (i > 0) marginStart = dp(8) })
@@ -201,13 +288,14 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
 
         override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
             if (event.actionMasked == MotionEvent.ACTION_DOWN) begin(event)
-            return event.actionMasked == MotionEvent.ACTION_MOVE && abs(event.rawY - downY) > slop
+            return event.actionMasked == MotionEvent.ACTION_MOVE && !scrolling && abs(event.rawY - downY) > slop
         }
 
         private fun begin(event: MotionEvent) {
             downY = event.rawY
             from = offset
             dragging = false
+            scrolling = scroller.visibility == VISIBLE && event.y >= scroller.top && event.y < scroller.bottom
         }
 
         @SuppressLint("ClickableViewAccessibility")

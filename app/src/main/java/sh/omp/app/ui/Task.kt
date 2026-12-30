@@ -136,6 +136,11 @@ import sh.omp.app.acp.ModelInfo
 import sh.omp.app.acp.Compaction
 import sh.omp.app.acp.shortModel
 import androidx.compose.material.icons.outlined.Compress
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.runtime.rememberUpdatedState
+import android.content.Intent
+import android.speech.RecognizerIntent
+import sh.omp.app.Quick
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.translate
@@ -201,7 +206,7 @@ fun TaskScreen(view: TaskView, actions: TaskActions) {
             if (view.running) Live(view)
             if (view.running) SubAgents(view.transcript.agents)
             Todos(view.transcript.plan)
-            if (view.draft != null) Composer(view.transcript, view.running, view.draft, view.assistant?.let { t("omp.input", "name" to it.name) } ?: t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, catalog = view.catalog)
+            if (view.draft != null) Composer(view.transcript, view.running, view.draft, view.assistant?.let { t("omp.input", "name" to it.name) } ?: t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, catalog = view.catalog, start = view.assistant?.start, onStarted = { view.assistant?.started?.invoke() })
         }
         Approval(view.prompts) { typing.requestFocus() }
     }
@@ -484,8 +489,16 @@ internal fun Composer(
     transcript: Transcript, running: Boolean, draft: String, hint: String, onDraft: (String) -> Unit, onSend: (String, List<Attachment>) -> Unit,
     onStop: () -> Unit, onOption: (ConfigOption, String) -> Unit, typing: FocusRequester = remember { FocusRequester() }, projects: Projects? = null,
     catalog: Map<String, ModelInfo> = emptyMap(), engines: EngineChoice? = null,
+    /** [Quick.TYPE] opens the keyboard, [Quick.SPEAK] listens. */
+    start: String? = null, onStarted: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val listen = rememberSpeech { heard -> onDraft(listOf(draft.trimEnd(), heard).filter(String::isNotEmpty).joinToString(" ")) }
+    LaunchedEffect(start) {
+        if (start == null) return@LaunchedEffect
+        onStarted()
+        if (start == Quick.SPEAK && listen != null) listen() else typing.requestFocus()
+    }
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
     var explaining by remember { mutableStateOf(false) }
@@ -532,6 +545,7 @@ internal fun Composer(
                 }
                 transcript.usage?.cost?.takeIf { it > 0 }?.let { Text(Format.cost(it), Modifier.padding(horizontal = space4), style = Type.captionNumber, color = colors.ink2, softWrap = false) }
                 val ready = draft.isNotBlank() || images.isNotEmpty()
+                if (!ready && !running && listen != null) OmpIconButton(Icons.Outlined.Mic, t("composer.speak"), listen)
                 if (running && !ready) OmpIconButton(Icons.Filled.Stop, t("common.stop"), onStop, solid = true)
                 else OmpIconButton(Icons.Outlined.ArrowUpward, t("common.send"), {
                     // The draft is cleared first: a refused message puts itself back.
@@ -557,6 +571,24 @@ internal fun Composer(
         items(ENGINES) { (id, name) -> Choose(name, null, null, id == engines.current) { engines.choose(id); choosingEngine = false } }
     }
     if (choosing) OptionSheet(transcript.options, catalog, { choosing = false }, onOption)
+}
+
+/** Asks the phone's own speech recogniser, which needs no permission of this app. Null when there is none. What was heard is only a draft. */
+@Composable
+private fun rememberSpeech(onHeard: (String) -> Unit): (() -> Unit)? {
+    val context = LocalContext.current
+    val locale = LocalLanguage.current.locale
+    val heard by rememberUpdatedState(onHeard)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()?.ifEmpty { null }?.let { heard(it) }
+    }
+    val intent = remember(locale) {
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale.toLanguageTag())
+    }
+    val present = remember(intent) { intent.resolveActivity(context.packageManager) != null }
+    return if (present) ({ launcher.launch(intent) }) else null
 }
 
 /** omp's own words in every language: people know these from the models themselves. */
@@ -764,7 +796,6 @@ private fun ColumnScope.Permission(prompt: PermissionPrompt, waiting: Int, onRed
     }
     val why = if (prompt.kind == PermissionPrompt.Kind.Delete) t("approval.delete_warning") else prompt.why
     if (!why.isNullOrBlank()) Text(why, Modifier.padding(horizontal = space4), style = Type.body, color = colors.ink2, maxLines = 3, overflow = TextOverflow.Ellipsis)
-    if (prompt.guarded) Text(t("approval.guard"), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.ink3)
     SelectionContainer(Modifier.weight(1f, fill = false)) { Code(prompt.detail, Modifier.heightIn(max = 320.dp).verticalScroll(scroll), wrap = true) }
     val below = if (scroll.maxValue == Int.MAX_VALUE) 0 else ceil((scroll.maxValue - scroll.value) / line).toInt()
     if (below > 0) Text(t("approval.more_below", "count" to below), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.omp)
@@ -772,6 +803,12 @@ private fun ColumnScope.Permission(prompt: PermissionPrompt, waiting: Int, onRed
     val always = option("allow_always")
     if (always != null) Pair(t("approval.deny"), { choose(option("reject_once")) }, t("approval.allow_task"), { if (read) choose(always) }, endKind = ButtonKind.Quiet)
     else OmpButton(t("approval.deny"), { choose(option("reject_once")) }, kind = ButtonKind.Quiet)
+    if (prompt.remember != null) OmpButton(t("approval.allow_project"), {
+        if (armed) {
+            haptic.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            prompt.allowAlways()
+        }
+    }, enabled = read, kind = ButtonKind.Quiet)
     OmpButton(t("approval.redirect"), { choose(option("reject_once")); if (armed) onRedirect() }, kind = ButtonKind.Text)
 }
 
@@ -802,5 +839,5 @@ private val OMP_TOOLS = listOf("todo", "task", "wait").associateWith { "tool.$it
 
 private val PHONE_TOOLS = listOf(
     "screen_read", "screen_shot", "screen_tap", "screen_swipe", "screen_type", "screen_key", "app_list", "app_open", "url_open", "package_install", "package_search",
-    "time_now", "calendar_read", "calendar_add", "schedule_create", "schedule_list", "schedule_remove", "news_read", "notifications_read", "task_create", "remember", "forget",
+    "time_now", "calendar_read", "calendar_add", "schedule_create", "watch_create", "schedule_list", "schedule_remove", "news_read", "news_done", "notifications_read", "task_create", "remember", "forget",
 ).associateWith { "tool.$it" }

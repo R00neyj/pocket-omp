@@ -17,12 +17,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -35,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import sh.omp.app.App
 import sh.omp.app.acp.providerName
+import sh.omp.app.acp.Standing
 import sh.omp.app.Settings.Approval
 import sh.omp.app.env.Environment
 import sh.omp.app.i18n.Appearance
@@ -43,6 +46,7 @@ import sh.omp.app.i18n.t
 import sh.omp.app.screen.ScreenService
 import sh.omp.app.update.Updates
 import sh.omp.app.update.compareVersions
+import java.io.File
 
 internal enum class Sub { List, Ai, AddAi, Models, Commands, Screen, Companion, Tools, Advanced, Appearance, About, Notice }
 
@@ -54,13 +58,14 @@ internal val SETTINGS_INDEX: List<PageRows> by lazy {
     listOf(
         PageRows(Sub.Ai, listOf("settings.ai", "ai.accounts", "ai.add_ai", "agy.login", "ai.keys")),
         PageRows(Sub.Models, listOf("settings.models") + MODEL_SLOTS.map { it.title }),
-        PageRows(Sub.Commands, listOf("settings.commands") + Approval.entries.map { it.title }),
+        PageRows(Sub.Commands, listOf("settings.commands") + Approval.entries.map { it.title } + "standing.title"),
         PageRows(Sub.Screen, listOf("settings.screen", "screen_control.access_title", "screen_control.allowed", "screen_control.notes")),
         PageRows(
             Sub.Companion,
             listOf(
                 "settings.companion", "companion.name", "companion.morning", "companion.morning_time", "companion.calendar",
-                "companion.notices", "companion.apps", "companion.notices_forget", "companion.planned", "companion.memories",
+                "companion.notices", "companion.apps", "companion.notices_forget", "reach.widget", "reach.tile", "reach.assist",
+                "companion.planned", "companion.memories",
             ),
         ),
         PageRows(
@@ -141,6 +146,8 @@ fun SettingsScreen(app: App, ai: Boolean = false, onBack: () -> Unit) {
                     app.settings.setApproval(it)
                     app.agents.forEach { agent -> agent.reload() }
                 }
+                val standing by app.settings.standing.collectAsState()
+                StandingRules(standing) { app.settings.setStanding(it, false) }
             }
             Sub.Screen -> SettingsPage(t("settings.screen"), toList) { ScreenSettings(app) }
             Sub.Companion -> CompanionSettings(app, toList)
@@ -234,6 +241,21 @@ private val Approval.detail
         Approval.Ask -> "settings.approval.ask_detail"
         Approval.All -> "settings.approval.all_detail"
     }
+
+@Composable
+private fun StandingRules(rules: Set<Standing>, onRemove: (Standing) -> Unit) = Card(Modifier.fillMaxWidth()) {
+    Text(t("standing.title"), style = Type.bodyStrong, color = colors.ink)
+    Text(t(if (rules.isEmpty()) "standing.empty" else "standing.detail"), style = Type.caption, color = colors.ink3)
+    for (rule in rules.sortedWith(compareBy({ it.project }, { it.command }))) key(rule) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.spacedBy(space8), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(rule.command, style = Type.code, color = colors.ink)
+                Text(File(rule.project).name, style = Type.caption, color = colors.ink3)
+            }
+            OmpIconButton(Icons.Outlined.Close, t("screen_control.remove"), { onRemove(rule) })
+        }
+    }
+}
 
 @Composable
 fun ApprovalChoices(current: Approval, onChoose: (Approval) -> Unit) = Card(Modifier.fillMaxWidth()) {

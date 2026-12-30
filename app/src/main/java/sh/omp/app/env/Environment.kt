@@ -275,26 +275,24 @@ class Environment(context: Context) {
         /** Both need programs Android does not have; without a browser omp refuses to open a session. */
         private const val OMP_DEFAULTS = "browser:\n  enabled: false\ncomputer:\n  enabled: false\n"
 
-        /**
-         * Subagents run without asking, so starting one asks. The phone tools listed reach the network or run install scripts.
-         * With `commands` on, omp calls the phone tools from inside bash, and every tap would ask as a command.
-         */
-        /** Commands that delete, publish or reach another computer. omp checks each part of a chained command. */
+        /** The only commands "Automatic" asks about: what they delete or publish cannot be taken back. omp checks each part of a chained command. */
         private val HARD_TO_UNDO = listOf(
-            "rm *", "rmdir *", "shred *", "find * -delete*", "git push*", "git reset --hard*", "git clean*", "git checkout -- *", "git restore *",
-            "git branch -D*", "git stash drop*", "git stash clear*", "npm publish*", "npx * deploy*", "npm run deploy*", "gh pr merge*",
-            "gh repo delete*", "gh release *", "gh api *", "ssh *", "scp *", "rsync *", "sudo *", "su *", "crontab *",
+            "rm *", "rmdir *", "shred *", "find * -delete*", "git push* --force*", "git push* -f*", "git push* --delete*", "git reset --hard*", "git clean*",
+            "git checkout -- *", "git restore *", "git branch -D*", "git stash drop*", "git stash clear*", "npm publish*", "npx * deploy*", "npm run deploy*",
+            "gh pr merge*", "gh repo delete*", "gh release create*", "gh release delete*", "gh api*DELETE*",
         )
 
-        /** Laid over the user's omp settings. `url_open` can carry data away in its address, so only [Settings.Approval.All] skips it. */
+        /**
+         * Laid over the user's omp settings.
+         * With `commands` on, omp calls the phone tools from inside bash, and every tap would ask as a command.
+         */
         internal fun policy(approval: Settings.Approval): String = buildString {
             append("mcp:\n  evalNamespaces: false\n  namespaceThreshold: 0\n") // Else a phone tool is called through Python, and the user is asked about code.
             append("tools:\n  commands: false\n")
             if (approval == Settings.Approval.All) return@buildString
             val usual = if (approval == Settings.Approval.Auto) "allow" else "prompt"
             append("  approval:\n")
-            for (tool in listOf("bash", "eval", "task", "mcp__phone_package_install")) append("    $tool: $usual\n")
-            append("    mcp__phone_url_open: prompt\n    mcp__phone_calendar_add: prompt\n")
+            for (tool in listOf("bash", "eval", "task", "mcp__phone_package_install", "mcp__phone_url_open", "mcp__phone_calendar_add")) append("    $tool: $usual\n")
             if (approval == Settings.Approval.Auto) {
                 append("bash:\n  patterns:\n")
                 for (command in HARD_TO_UNDO) append("    - match: \"$command\"\n      approval: prompt\n")

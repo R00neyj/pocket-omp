@@ -30,6 +30,8 @@ data class News(
     val proposals: List<Proposal>,
     val late: Duration?,
     val schedule: String?,
+    /** The user has dealt with it, so it is not brought up again. */
+    val handled: Boolean = false,
 )
 
 data class Proposal(val title: String, val prompt: String, val done: Boolean)
@@ -65,6 +67,7 @@ class NewsStore(context: Context) {
             }
             n.late?.let { put("late", it.toMillis()) }
             n.schedule?.let { put("schedule", it) }
+            if (n.handled) put("handled", true)
         }
 
         fun decode(o: JsonObject) = News(
@@ -78,6 +81,7 @@ class NewsStore(context: Context) {
             },
             late = (o["late"] as? JsonPrimitive)?.let { Duration.ofMillis(it.long) },
             schedule = (o["schedule"] as? JsonPrimitive)?.content,
+            handled = (o["handled"] as? JsonPrimitive)?.boolean == true,
         )
     }
 }

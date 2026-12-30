@@ -16,7 +16,7 @@ class NoticeListener : NotificationListenerService() {
         val store = (application as App).notices
         // Before touching the content of apps that were not chosen.
         if (sbn.packageName !in store.apps.value) return
-        store.add(posted(sbn))
+        store.add(posted(sbn))?.let((application as App).watches::onNotice)
     }
 
     private fun posted(sbn: StatusBarNotification): Posted {

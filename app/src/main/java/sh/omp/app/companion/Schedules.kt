@@ -40,6 +40,8 @@ data class Schedule(
     val date: LocalDate?,
     val zone: ZoneId,
     val builtIn: Boolean,
+    /** Set for a run a [Watch] started: what set it off, as collected. Such a run is not one the user planned. */
+    val given: List<String>? = null,
 ) {
     companion object {
         /** The built-in morning news. Absent until the user turns it on. */
@@ -112,6 +114,33 @@ class Schedules(context: Context) {
         arm()
     }
 
+    /** Plans runs of watches; with [replacing], in place of the ones not yet due whose id begins so. */
+    internal fun plan(runs: List<Planned>, replacing: String? = null) {
+        val now = Instant.now()
+        val ids = runs.mapTo(HashSet()) { it.schedule.id }
+        val plan = state.plan
+        save(plan.copy(planned = plan.planned.filterNot { p ->
+            p.schedule.id in ids || (replacing != null && p.schedule.id.startsWith(replacing) && p.next > now)
+        } + runs))
+        arm()
+    }
+
+    /** Adds [line] to a run of a watch that is planned and has not begun. */
+    internal fun join(watch: String, line: String): Boolean {
+        val plan = state.plan
+        val waiting = plan.planned.firstOrNull { it.schedule.id.startsWith(watch) } ?: return false
+        val joined = waiting.copy(schedule = waiting.schedule.copy(given = (waiting.schedule.given.orEmpty() + line).takeLast(MAX_GIVEN)))
+        save(plan.copy(planned = plan.planned.map { if (it == waiting) joined else it }))
+        return true
+    }
+
+    /** Forgets the runs of a removed watch. */
+    internal fun drop(watch: String) {
+        val plan = state.plan
+        save(Plan(plan.planned.filterNot { it.schedule.id.startsWith(watch) }, plan.pending.filterNot { it.schedule.id.startsWith(watch) }))
+        arm()
+    }
+
     fun next(now: Instant): Schedule? = all.value
         .mapNotNull { s -> nextFire(s, now)?.let { s to it } }
         .minByOrNull { it.second }?.first
@@ -135,7 +164,7 @@ class Schedules(context: Context) {
     internal fun recount() {
         val now = Instant.now()
         save(state.plan.copy(planned = state.plan.planned.map { p ->
-            if (p.next <= now) p else p.copy(next = nextFire(p.schedule, now) ?: p.next)
+            if (p.next <= now || p.schedule.given != null) p else p.copy(next = nextFire(p.schedule, now) ?: p.next)
         }))
     }
 
@@ -155,16 +184,19 @@ class Schedules(context: Context) {
     private fun save(plan: Plan) {
         if (plan == state.plan) return
         state.plan = plan
-        state.all.value = plan.planned.map { it.schedule }
+        state.all.value = plan.shown()
         writeAtomic(file, encode(plan).toString())
     }
 
     private class State(var plan: Plan) {
-        val all = MutableStateFlow(plan.planned.map { it.schedule })
+        val all = MutableStateFlow(plan.shown())
     }
 
     private companion object {
+        const val MAX_GIVEN = 20
         var shared: State? = null
+
+        fun Plan.shown() = planned.map { it.schedule }.filter { it.given == null }
 
         fun read(file: File): Plan {
             val root = readObject(file) ?: return Plan()
@@ -200,6 +232,7 @@ class Schedules(context: Context) {
             s.date?.let { put("date", it.toString()) }
             put("zone", s.zone.id)
             put("builtIn", s.builtIn)
+            s.given?.let { put("given", JsonArray(it.map(::JsonPrimitive))) }
         }
 
         fun schedule(o: JsonObject) = Schedule(
@@ -211,6 +244,7 @@ class Schedules(context: Context) {
             date = (o["date"] as? JsonPrimitive)?.let { LocalDate.parse(it.content) },
             zone = ZoneId.of(o.string("zone")),
             builtIn = o.getValue("builtIn").jsonPrimitive.boolean,
+            given = (o["given"] as? JsonArray)?.map { it.jsonPrimitive.content },
         )
     }
 }

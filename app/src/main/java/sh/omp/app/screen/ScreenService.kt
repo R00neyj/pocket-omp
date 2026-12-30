@@ -10,6 +10,8 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.Display
 import android.view.WindowManager
@@ -28,6 +30,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import sh.omp.app.App
 import sh.omp.app.MainActivity
+import sh.omp.app.acp.PermissionPrompt
 import sh.omp.app.ui.PlanetState
 import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
@@ -82,6 +85,18 @@ class ScreenService : AccessibilityService() {
     private var touched = false
     /** Since the user last looked, touched the phone or gave a task. A loop gone wrong ends here. */
     private var actions = 0
+    /** Commands waiting for the user's yes on the card, oldest first. While there is one the agent touches nothing: it could press Allow itself. */
+    private val approvals = MutableStateFlow(emptyList<PermissionPrompt>())
+    private val main = Handler(Looper.getMainLooper())
+    /** What the card says while the user has the phone, and whether the agent goes on by itself once they let go. */
+    private var pausedText = "" to ""
+    private var goesOn = false
+    private val goOnAlone = Runnable {
+        val same = target != null && rootInActiveWindow?.packageName?.toString() == target
+        // Somewhere else the user is busy with something of their own; the card's button goes on.
+        if (paused.value && approvals.value.isEmpty() && same && !locked) goOn()
+    }
+    private val locked get() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
     /** Touches before this moment are the agent's own gestures. */
     @Volatile
     private var ownTouchUntil = 0L
@@ -93,24 +108,86 @@ class ScreenService : AccessibilityService() {
     }
 
     private fun onTouch() {
-        if (question != null || waiting || paused.value || SystemClock.uptimeMillis() < ownTouchUntil || (application as App).agent.visible) return
-        pause(text("paused"), text("paused_why"))
+        if (question != null || SystemClock.uptimeMillis() < ownTouchUntil || (application as App).agent.visible) return
+        when {
+            approvals.value.isNotEmpty() -> touched = true
+            waiting -> Unit
+            paused.value -> waitForQuiet()
+            else -> pause(text("paused"), text("paused_why"), goesOn = true)
+        }
     }
 
-    private fun pause(title: String, why: String) {
+    private fun pause(title: String, why: String, goesOn: Boolean) {
         _paused.value = true
         touched = true
         actions = 0
         elements = emptyList()
         window.unmark()
-        window.show(title, why, PlanetState.Wait, listOf(stopAction, ControlWindow.Action(text("resume"), primary = true) {
-            _paused.value = false
-            window.show(text("resuming"), text("caption"), PlanetState.Run, listOf(stopAction))
-        }))
+        pausedText = title to why
+        this.goesOn = goesOn
+        showPaused()
+    }
+
+    private fun showPaused() {
+        window.show(pausedText.first, pausedText.second, PlanetState.Wait, listOf(stopAction, ControlWindow.Action(text("resume"), primary = true, run = ::goOn)))
+        waitForQuiet()
+    }
+
+    private fun waitForQuiet() {
+        main.removeCallbacks(goOnAlone)
+        if (goesOn) main.postDelayed(goOnAlone, QUIET_MS)
+    }
+
+    private fun goOn() {
+        main.removeCallbacks(goOnAlone)
+        _paused.value = false
+        showGoingOn()
+    }
+
+    private fun showGoingOn() = window.show(text("resuming"), text("caption"), PlanetState.Run, listOf(stopAction))
+
+    private fun openApp() = startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    private fun showWaiting() =
+        window.show(text("waiting"), text("waiting_why"), PlanetState.Wait, listOf(ControlWindow.Action(text("view"), primary = true, run = ::openApp)))
+
+    private fun showApproval(prompt: PermissionPrompt) {
+        window.unmark()
+        // A finger, or a gesture of the agent's, aimed at what was there before must not decide.
+        val armed = SystemClock.uptimeMillis() + ARM_MS
+        fun action(label: String, primary: Boolean, allows: Boolean, decide: () -> Unit) = ControlWindow.Action(language.text(label), primary, allows) {
+            if (locked) openApp() // The card also shows over the lock screen, where anyone could press it.
+            else if (SystemClock.uptimeMillis() >= armed) decide()
+        }
+        fun reply(kind: String) { prompt.reply(prompt.options.firstOrNull { it.kind == kind }?.id) }
+        val delete = prompt.kind == PermissionPrompt.Kind.Delete
+        window.show(
+            language.text(when (prompt.kind) { PermissionPrompt.Kind.Command -> "approval.title"; PermissionPrompt.Kind.Delete -> "approval.delete_title"; else -> "approval.other_title" }),
+            if (delete) language.text("approval.delete_warning") else prompt.why.orEmpty(), PlanetState.Wait,
+            listOfNotNull(
+                action("approval.deny", primary = false, allows = false) { reply("reject_once") },
+                if (prompt.remember == null) null else action("approval.allow_always", primary = false, allows = true) { prompt.allowAlways() },
+                action("approval.allow_once", primary = true, allows = true) { reply("allow_once") },
+            ),
+            prompt.detail,
+        )
+    }
+
+    /** What the card shows once a question is out of the way. */
+    private fun restore() {
+        val next = approvals.value.firstOrNull()
+        when {
+            next != null -> showApproval(next)
+            waiting -> showWaiting()
+            paused.value -> showPaused()
+            else -> showGoingOn()
+        }
     }
 
     /** Clears every open state; what still waits for the user gets no answer. */
     private fun dismiss() {
+        main.removeCallbacks(goOnAlone)
+        approvals.value = emptyList()
         actions = 0
         _paused.value = false
         waiting = false
@@ -120,6 +197,10 @@ class ScreenService : AccessibilityService() {
 
     /** Before each step: waits while the user has the phone, checks the apps on screen, says what happens next. */
     private suspend fun step(doing: String, looks: Boolean = false): AccessibilityNodeInfo {
+        if (approvals.value.isNotEmpty()) {
+            withTimeoutOrNull(PAUSE_MS) { approvals.first { it.isEmpty() } } ?: throw ScreenException("The user has not answered a question about a command yet; nothing was done. Stop here and tell them.")
+            active()
+        }
         if (paused.value) {
             withTimeoutOrNull(PAUSE_MS) { paused.first { !it } } ?: throw ScreenException("The user is using the phone; nothing was done. Stop here and tell them how to go on.")
             active()
@@ -127,7 +208,7 @@ class ScreenService : AccessibilityService() {
         if (looks) touched = false else {
             requireUntouched()
             if (++actions > MAX_ACTIONS) {
-                withContext(Dispatchers.Main) { pause(text("many", "count" to MAX_ACTIONS), text("many_why")) }
+                withContext(Dispatchers.Main) { pause(text("many", "count" to MAX_ACTIONS), text("many_why"), goesOn = false) }
                 throw ScreenException("$MAX_ACTIONS actions in a row; the user was asked whether to go on. Call screen_read, which waits for them.")
             }
         }
@@ -139,11 +220,16 @@ class ScreenService : AccessibilityService() {
     }
 
     private fun requireUntouched() {
-        if (touched) throw ScreenException("The user used the phone in between; nothing was done. Call screen_read first.")
+        requireNoApproval()
+        if (touched) throw ScreenException("The user used the phone in between; nothing was done. Call screen_read, which waits until they are done, then go on.")
+    }
+
+    private fun requireNoApproval() {
+        if (approvals.value.isNotEmpty()) throw ScreenException("The user is being asked about a command; nothing was done. Call screen_read, which waits for their answer.")
     }
 
     private suspend fun announce(doing: String, app: String) = withContext(Dispatchers.Main) {
-        if (!_control.value || paused.value) return@withContext
+        if (!_control.value || paused.value || approvals.value.isNotEmpty()) return@withContext
         waiting = false
         window.show(doing, text("in_app", "app" to appName(app)), PlanetState.Run, listOf(stopAction))
     }
@@ -152,6 +238,7 @@ class ScreenService : AccessibilityService() {
     private suspend fun permit(app: String) {
         if (app == home || app in settings.allowedApps.value) return
         val answer = if (app in refused) false else withContext(Dispatchers.Main) {
+            approvals.first { it.isEmpty() }
             val asked = CompletableDeferred<Boolean?>()
             question = asked
             val name = appName(app)
@@ -163,7 +250,7 @@ class ScreenService : AccessibilityService() {
                 withTimeoutOrNull(QUESTION_MS) { asked.await() }
             } finally {
                 question = null
-                window.hide()
+                if (approvals.value.isEmpty()) window.hide() else restore()
             }
         }
         when (answer) {
@@ -381,13 +468,17 @@ class ScreenService : AccessibilityService() {
         root()
         val path = Path().apply { moveTo(x1, y1); if (x1 != x2 || y1 != y2) lineTo(x2, y2) }
         val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, duration)).build()
-        ownTouchUntil = Long.MAX_VALUE
-        val done = suspendCancellableCoroutine { next ->
-            val callback = object : GestureResultCallback() {
-                override fun onCompleted(description: GestureDescription?) = next.resume(true)
-                override fun onCancelled(description: GestureDescription?) = next.resume(false)
+        // The card is shown on this thread too, so no gesture starts once it asks something.
+        val done = withContext(Dispatchers.Main) {
+            requireNoApproval()
+            ownTouchUntil = Long.MAX_VALUE
+            suspendCancellableCoroutine { next ->
+                val callback = object : GestureResultCallback() {
+                    override fun onCompleted(description: GestureDescription?) = next.resume(true)
+                    override fun onCancelled(description: GestureDescription?) = next.resume(false)
+                }
+                if (!dispatchGesture(gesture, callback, null)) next.resume(false)
             }
-            if (!dispatchGesture(gesture, callback, null)) next.resume(false)
         }
         ownTouchUntil = SystemClock.uptimeMillis() + 300
         if (!done) throw ScreenException("The system cancelled the gesture.")
@@ -424,6 +515,10 @@ class ScreenService : AccessibilityService() {
         private const val MARK_MS = 280L
         private const val PAUSE_MS = 5 * 60_000L
         private const val QUESTION_MS = 2 * 60_000L
+        /** How long the user must leave the screen alone before the agent goes on by itself. */
+        private const val QUIET_MS = 5_000L
+        /** Longer than the longest gesture, a long press of 700 ms. */
+        private const val ARM_MS = 800L
         private val CONTROL = Regex("[\\p{Cc}\\p{Cf}]+")
 
         val KEYS = mapOf(
@@ -461,7 +556,15 @@ class ScreenService : AccessibilityService() {
         fun onAppOpened() {
             val current = service ?: return
             if (current.question != null) return
-            if (!_paused.value && (!current.window.shown || current.waiting)) return current.dismiss()
+            current.main.removeCallbacks(current.goOnAlone)
+            // The same questions are answered in the app from here on.
+            val asking = current.approvals.value.isNotEmpty()
+            current.approvals.value = emptyList()
+            if (!_paused.value && (!current.window.shown || current.waiting || asking)) return current.dismiss()
+            if (!_paused.value) {
+                current.pausedText = current.text("paused") to current.text("paused_why")
+                current.goesOn = true
+            }
             _paused.value = true
             current.touched = true
             current.window.hide()
@@ -477,9 +580,23 @@ class ScreenService : AccessibilityService() {
         fun askToReturn() {
             val current = service?.takeIf { _control.value } ?: return
             current.waiting = true
-            current.window.show(current.text("waiting"), current.text("waiting_why"), PlanetState.Wait, listOf(ControlWindow.Action(current.text("view"), primary = true) {
-                current.startActivity(Intent(current, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }))
+            if (current.question == null && current.approvals.value.isEmpty()) current.showWaiting()
+        }
+
+        /** Asks about a command right on the card, over the app the agent works in. Main thread only. */
+        fun approve(prompt: PermissionPrompt) {
+            val current = service?.takeIf { _control.value } ?: return
+            if (current.locked || prompt.options.none { it.kind == "allow_once" }) return askToReturn()
+            current.approvals.value += prompt
+            if (current.question == null && current.approvals.value.size == 1) current.showApproval(prompt)
+        }
+
+        /** [prompt] was answered, here or in the app, or is no longer asked. Main thread only. */
+        fun settle(prompt: PermissionPrompt) {
+            val current = service ?: return
+            if (prompt !in current.approvals.value) return
+            current.approvals.value -= prompt
+            if (current.question == null) current.restore()
         }
 
         /** Approving brings this app to the front, where the agent can do nothing; this goes back to its work. */

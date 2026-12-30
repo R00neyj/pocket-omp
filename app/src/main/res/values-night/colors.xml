@@ -8,4 +8,5 @@
     <color name="control_ink">#F4F4F6</color>
     <color name="control_ink2">#C6C6CC</color>
     <color name="control_mark">#FF62CF</color>
+    <color name="control_run">#2FD3DC</color>
 </resources>

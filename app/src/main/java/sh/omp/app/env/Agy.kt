@@ -186,13 +186,14 @@ internal fun unpackAgy(archive: File, target: File) {
     }
 }
 
-/** Commands that delete, publish or reach another computer, as agy matches them: word by word from the start. */
+/** Commands that delete or publish for good, as agy matches them: word by word from the start. The same ones as for omp in [Environment]. */
 private val HARD_TO_UNDO = listOf(
-    "rm", "rmdir", "shred", "git push", "git reset --hard", "git clean", "git checkout --", "git restore",
+    "rm", "rmdir", "shred", "git reset --hard", "git clean", "git checkout --", "git restore",
     "git branch -D", "git stash drop", "git stash clear", "npm publish", "regex:npx \\S+ deploy.*", "regex:npm run deploy.*",
-    "gh pr merge", "gh repo delete", "gh release", "gh api", "ssh", "scp", "rsync", "sudo", "su", "crontab",
-    // Each word of a pattern matches one word, so `-delete` is looked for at each place it usually stands.
-) + (1..8).map { "regex:find " + "\\S+ ".repeat(it) + "-delete" }
+    "gh pr merge", "gh repo delete", "gh release create", "gh release delete",
+    // Each word of a pattern matches one word, so an option is looked for at each place it usually stands.
+) + (1..8).map { "regex:find " + "\\S+ ".repeat(it) + "-delete" } +
+    (0..4).flatMap { listOf("regex:git push " + "\\S+ ".repeat(it) + "(-f|--force\\S*|--delete)", "regex:gh api " + "\\S+ ".repeat(it) + "\\S*DELETE") }
 
 /**
  * agy's `settings.json`. Deny beats ask beats allow. agy has no extension of ours, so this is all that makes it ask.
@@ -216,8 +217,8 @@ internal fun agySettings(approval: Settings.Approval): String = buildJsonObject 
         putJsonArray("ask") {
             if (auto) HARD_TO_UNDO.forEach { add("command($it)") } else {
                 add("command(*)")
+                for (tool in listOf("url_open", "calendar_add", "package_install")) add("mcp(phone/$tool)")
             }
-            for (tool in listOf("url_open", "calendar_add", "package_install")) add("mcp(phone/$tool)")
         }
     }
 }.toString()

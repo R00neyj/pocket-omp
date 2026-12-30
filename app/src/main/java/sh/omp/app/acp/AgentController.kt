@@ -30,6 +30,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import sh.omp.app.KeepAliveService
+import sh.omp.app.QuickWidget
 import sh.omp.app.Settings
 import sh.omp.app.companion.AppContext
 import sh.omp.app.companion.COMPANION
@@ -99,11 +100,16 @@ class PermissionPrompt(
     val kind: Kind = Kind.Command,
     /** Why the agent wants it, in its own words. */
     val why: String? = null,
-    /** Asked because this conversation has read private and outside text. */
-    val guarded: Boolean = false,
+    /** Keeps the exact command from being asked about again in this project; null when it must be asked each time. */
+    val remember: (() -> Unit)? = null,
 ) : Prompt<String?>(null) {
     enum class Kind { Command, Delete, Other }
     data class Option(val id: String, val name: String, val kind: String)
+
+    fun allowAlways() {
+        remember?.invoke()
+        reply(options.firstOrNull { it.kind == "allow_once" }?.id)
+    }
 }
 
 /** Everything a call would do. omp cuts titles at 80 characters, and what is cut off cannot be judged. */
@@ -128,8 +134,6 @@ internal fun plainInput(input: JsonObject?): JsonObject? = when {
 }
 
 class FormPrompt(val message: String, val schema: JsonObject) : Prompt<JsonObject?>(null)
-
-private const val GUARD = "pocket-omp/guard\n\n"
 
 /** One conversation. Several can work at the same time in one agent process. */
 class AgentTask(val id: String, val cwd: String, /** The one lasting chat with the assistant. */ val companion: Boolean = false) {
@@ -470,6 +474,7 @@ class AgentController(
     /** A new name takes effect in the instructions the next time the chat is opened by omp, and in the title at once. */
     fun renameCompanion(name: String?) {
         settings.setCompanionName(name)
+        QuickWidget.refresh(context)
         companion?.transcript?.title = name ?: say("omp.name")
         reload()
     }
@@ -731,6 +736,11 @@ class AgentController(
             val raw = call?.obj("rawInput")
             val tool = raw?.string("ToolName")
             val input = plainInput(raw)
+            val options = params.objects("options").map {
+                PermissionPrompt.Option(it.string("optionId").orEmpty(), it.string("name").orEmpty(), it.string("kind").orEmpty())
+            }
+            val once = options.firstOrNull { it.kind == "allow_once" }?.id
+            val rule = if (once != null && settings.approval.value == Settings.Approval.Auto) standing(asking.cwd, input) else null
             val prompt = PermissionPrompt(
                 title = tool ?: title,
                 detail = describeCall(tool ?: title, input),
@@ -741,11 +751,10 @@ class AgentController(
                     else -> PermissionPrompt.Kind.Other
                 },
                 why = input?.string("i") ?: input?.string("_i"),
-                options = params.objects("options").map {
-                    PermissionPrompt.Option(it.string("optionId").orEmpty(), it.string("name").orEmpty(), it.string("kind").orEmpty())
-                },
+                options = options,
+                remember = rule?.let { { settings.setStanding(it, true) } },
             )
-            val choice = ask(asking, prompt, prompt.title)
+            val choice = if (rule != null && rule in settings.standing.value) once else ask(asking, prompt, prompt.title)
             buildJsonObject {
                 putJsonObject("outcome") {
                     put("outcome", if (choice == null) "cancelled" else "selected")
@@ -753,21 +762,7 @@ class AgentController(
                 }
             }
         }
-        "elicitation/create" -> if (params.string("message")?.startsWith(GUARD) == true) {
-            // Raised by assets/omp/mobile.ts, so it is shown as what it is: a question about one step.
-            val about = Json.parseToJsonElement(params.string("message")!!.removePrefix(GUARD)) as JsonObject
-            val prompt = PermissionPrompt(
-                about.string("tool").orEmpty(), about.string("detail").orEmpty(),
-                listOf(PermissionPrompt.Option("yes", "Allow", "allow_once"), PermissionPrompt.Option("no", "Reject", "reject_once")),
-                if (about.string("tool") == "bash" || about.string("tool") == "eval") PermissionPrompt.Kind.Command else PermissionPrompt.Kind.Other,
-                about.string("why"), guarded = true,
-            )
-            val choice = ask(asking, prompt, prompt.detail)
-            buildJsonObject {
-                put("action", "accept")
-                putJsonObject("content") { put("value", choice == "yes") }
-            }
-        } else {
+        "elicitation/create" -> {
             val prompt = FormPrompt(params.string("message").orEmpty(), params.obj("requestedSchema") ?: JsonObject(emptyMap()))
             val content = ask(asking, prompt, prompt.message)
             buildJsonObject {
@@ -782,11 +777,16 @@ class AgentController(
         if (asking.prompts.isEmpty()) asking.waitingSince = System.currentTimeMillis()
         asking.prompts += prompt
         if (!visible) KeepAliveService.alert(context, say("screen_control.waiting"), summary.take(120))
-        if (!visible && asking.usesScreen) ScreenService.askToReturn()
+        if (!visible && asking.usesScreen) {
+            if (prompt is PermissionPrompt) ScreenService.approve(prompt) else ScreenService.askToReturn()
+        }
         try {
             prompt.answer.await()
         } finally {
             asking.prompts -= prompt
+            if (prompt is PermissionPrompt) ScreenService.settle(prompt)
+            // Answered over another app: the notification would lead to nothing.
+            if (fleet.all { it.waiting.isEmpty() }) KeepAliveService.clearAlert(context)
             if (visible && asking.running && asking.prompts.isEmpty() && asking.usesScreen) ScreenService.returnToTarget()
         }
     }

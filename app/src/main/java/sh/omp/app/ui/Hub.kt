@@ -1,6 +1,7 @@
 package sh.omp.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -191,9 +192,11 @@ private fun Ask(item: HubState.Waiting, modifier: Modifier) = Card(modifier.fill
     else OmpButton(t("approval.view"), item.open)
 }
 
+/** The one row with an outline: it is the agent that hands out the work, not one more conversation. */
 @Composable
 private fun AssistantRow(item: HubState.Assistant, modifier: Modifier) = Row(
     modifier.fillMaxWidth().pressable(item.open, shape = RoundedCornerShape(16.dp), role = Role.Button).background(colors.card, RoundedCornerShape(16.dp))
+        .border(2.dp, Brush.linearGradient(listOf(colors.ompfill, colors.run)), RoundedCornerShape(16.dp))
         .heightIn(min = 64.dp).padding(horizontal = space12, vertical = space8).semantics(mergeDescendants = true) {},
     Arrangement.spacedBy(space12), Alignment.CenterVertically,
 ) {
@@ -202,7 +205,10 @@ private fun AssistantRow(item: HubState.Assistant, modifier: Modifier) = Row(
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(space8)) {
             Row(Modifier.weight(1f).alignByBaseline(), Arrangement.spacedBy(space8)) {
                 Text(item.name, Modifier.weight(1f, fill = false).alignByBaseline(), style = Type.bodyStrong, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(t("hub.omp.label"), Modifier.alignByBaseline(), style = Type.caption, color = colors.ink3, softWrap = false)
+                Text(
+                    t("hub.omp.label"), Modifier.alignByBaseline().background(colors.raised, RoundedCornerShape(8.dp)).padding(horizontal = space8),
+                    style = Type.captionStrong, color = colors.ink, softWrap = false,
+                )
             }
             item.time?.let { Text(it, Modifier.alignByBaseline(), style = Type.captionNumber, color = colors.ink3, softWrap = false) }
         }

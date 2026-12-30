@@ -38,7 +38,8 @@ class SafetyTest {
     @Test
     fun onlyAllowingEverythingSkipsQuestions() {
         val auto = Environment.policy(Settings.Approval.Auto)
-        assertTrue("    bash: allow\n" in auto && "- match: \"rm *\"\n      approval: prompt" in auto && "mcp__phone_url_open: prompt" in auto)
+        assertTrue("    bash: allow\n" in auto && "- match: \"rm *\"\n      approval: prompt" in auto && "mcp__phone_url_open: allow" in auto)
+        for (ordinary in listOf("git push*\"", "gh api *", "ssh *")) assertFalse(ordinary, "match: \"$ordinary" in auto)
         val ask = Environment.policy(Settings.Approval.Ask)
         assertFalse("allow" in ask)
         for (policy in listOf(auto, ask, Environment.policy(Settings.Approval.All))) assertTrue("commands: false" in policy)

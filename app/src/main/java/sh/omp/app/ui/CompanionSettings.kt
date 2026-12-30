@@ -1,6 +1,15 @@
 package sh.omp.app.ui
 
 import android.Manifest
+import android.app.StatusBarManager
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.graphics.drawable.Icon
+import android.os.Build
+import sh.omp.app.QuickTile
+import sh.omp.app.QuickWidget
+import sh.omp.app.R
+import sh.omp.app.companion.WATCH_RUNS_A_DAY
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -83,6 +92,7 @@ internal fun CompanionSettings(app: App, onBack: () -> Unit) {
             Text(t("companion.sent_to_ai"), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.ink2)
             Morning(app)
             Access(app) { picking = true }
+            Reach()
             Planned(app)
             Remembered(app)
         }
@@ -199,12 +209,37 @@ private fun Access(app: App, onPickApps: () -> Unit) {
 @Composable
 private fun Planned(app: App) {
     val schedules by app.schedules.all.collectAsState()
-    val locale = LocalLanguage.current.locale
+    val watches by app.watches.all.collectAsState()
+    val language = LocalLanguage.current
+    val locale = language.locale
     val planned = schedules.filter { it.id != Schedule.MORNING }
     Heading(t("companion.planned"), Modifier.padding(horizontal = space4))
     Card(Modifier.fillMaxWidth()) {
-        if (planned.isEmpty()) Empty(t("companion.planned_empty"))
+        if (planned.isEmpty() && watches.isEmpty()) Empty(t("companion.planned_empty"))
         planned.forEach { Removable(it.name, days(it, locale) + " · " + clock(it.time)) { app.schedules.remove(it.id) } }
+        watches.forEach { Removable(it.name, language.describe(it)) { app.watches.remove(it.id) } }
+        if (watches.any { it.minutesBefore == null }) Text(t("watch.limit", "count" to WATCH_RUNS_A_DAY), style = Type.caption, color = colors.ink3)
+    }
+}
+
+/** Ways to the assistant from outside the app. */
+@Composable
+private fun Reach() {
+    val context = LocalContext.current
+    val label = t("omp.input", "name" to t("omp.name"))
+    Heading(t("reach.title"), Modifier.padding(horizontal = space4))
+    Card(Modifier.fillMaxWidth()) {
+        val widgets = AppWidgetManager.getInstance(context)
+        if (widgets.isRequestPinAppWidgetSupported) NavRow(t("reach.widget"), null, {
+            widgets.requestPinAppWidget(ComponentName(context, QuickWidget::class.java), null, null)
+        })
+        if (Build.VERSION.SDK_INT >= 33) NavRow(t("reach.tile"), null, {
+            context.getSystemService(StatusBarManager::class.java).requestAddTileService(
+                ComponentName(context, QuickTile::class.java), label, Icon.createWithResource(context, R.drawable.ic_notify), context.mainExecutor,
+            ) {}
+        })
+        NavRow(t("reach.assist"), null, { context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) })
+        Text(t("reach.assist_detail"), style = Type.caption, color = colors.ink3)
     }
 }
 
