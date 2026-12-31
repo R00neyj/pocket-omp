@@ -57,7 +57,7 @@ internal class SessionTexts(private val folder: File) {
 }
 
 /** A message of the user or the agent, as the conversation shows it. */
-internal class Spoken(val user: Boolean, val text: String, val at: Instant?)
+internal class Spoken(val user: Boolean, val text: String, val at: Instant?, val id: String? = null)
 
 internal fun said(line: String): String? = spoken(line)?.text
 
@@ -76,7 +76,7 @@ internal fun spoken(line: String): Spoken? {
     val text = (message["content"] as? JsonPrimitive)?.content
         ?: message.array("content").mapNotNull { part -> (part as? JsonObject)?.takeIf { it.string("type") == "text" }?.string("text") }.joinToString("\n")
     val shown = (if (user) AppContext.split(text).text else plainText(text)).ifBlank { return null }
-    return Spoken(user, shown, entry.string("timestamp")?.let { runCatching { Instant.parse(it) }.getOrNull() })
+    return Spoken(user, shown, entry.string("timestamp")?.let { runCatching { Instant.parse(it) }.getOrNull() }, entry.string("id"))
 }
 
 /** One line of [text] from a little before the first match. */

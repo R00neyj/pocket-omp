@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import sh.omp.app.companion.Briefing
+import sh.omp.app.companion.EraseQuestions
 import sh.omp.app.companion.Memories
 import sh.omp.app.companion.Shared
 import sh.omp.app.companion.ServiceNews
@@ -68,6 +69,7 @@ class App : Application() {
         private set
     lateinit var skills: Skills
         private set
+    val erasing = EraseQuestions()
     lateinit var todos: Todos
         private set
     lateinit var news: NewsStore

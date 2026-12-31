@@ -85,6 +85,7 @@ internal fun CompanionSettings(app: App, scroll: ScrollState, onOpen: (Sub) -> U
         Text(t("companion.sent_to_ai"), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.ink2)
         Morning(app)
         LookingAfter(app)
+        NightTidying(app)
         RowCard {
             NavRow(t("settings.notes"), t("settings.notes_detail"), { onOpen(Sub.Notes) }, valueLines = 2)
             NavRow(t("settings.access"), t("settings.access_detail"), { onOpen(Sub.Access) }, valueLines = 2)
@@ -104,6 +105,7 @@ internal fun NotesPage(app: App, onBack: () -> Unit) {
         Planned(app)
         ToDo(app)
         Remembered(app)
+        Outline(app)
     }
 }
 
@@ -280,14 +282,18 @@ private fun Reach() {
 @Composable
 private fun Remembered(app: App) {
     val memories by app.memories.all.collectAsState()
+    val past by app.memories.past.collectAsState()
     val language = LocalLanguage.current
+    var changes by remember { mutableStateOf(false) }
     Heading(t("companion.memories"), Modifier.padding(horizontal = space4))
     RowCard {
         if (memories.isEmpty()) Empty(t("companion.memories_empty"))
         memories.asReversed().forEach {
             Removable(it.text, null, t("companion.remove")) { deleted(language, language.text("companion.removed_memory"), app.memories.remove(it.id)) }
         }
+        if (past.isNotEmpty()) NavRow(t("dream.changes"), t("dream.changes_count", "count" to past.size), { changes = true })
     }
+    if (changes) ChangesSheet(app.memories, null) { changes = false }
 }
 
 @Composable
@@ -308,7 +314,7 @@ private fun ToDo(app: App) {
 }
 
 @Composable
-private fun Removable(title: String, detail: String?, label: String, onRemove: () -> Unit) = Row(
+internal fun Removable(title: String, detail: String?, label: String, onRemove: () -> Unit) = Row(
     Modifier.fillMaxWidth().heightIn(min = 48.dp),
     Arrangement.spacedBy(space8), Alignment.CenterVertically,
 ) {

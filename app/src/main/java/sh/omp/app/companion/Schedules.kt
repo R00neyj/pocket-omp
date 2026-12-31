@@ -163,20 +163,24 @@ internal data class Plan(
         return copy(results = kept + (id to result))
     }
 
-    /** With the runs of the check at [slots] in [zone], keeping those planned so already; without slots it has none. */
-    fun lookingAfter(slots: List<LocalTime>, zone: ZoneId, now: Instant): Plan {
-        val wanted = slots.mapIndexed { i, time ->
-            Schedule("$CARE_RUN${i + 1}", "Look after things", "", time, DayOfWeek.entries.toSet(), null, zone, true)
-        }
-        val (mine, others) = planned.partition { it.schedule.id.startsWith(CARE_RUN) }
+    /** With the runs of the check at [slots] in [zone]; without slots it has none. */
+    fun lookingAfter(slots: List<LocalTime>, zone: ZoneId, now: Instant) = daily(CARE_RUN, "Look after things", slots, zone, now)
+
+    /** With the nightly tidying of the notes at [time] in [zone], or without it. */
+    fun dreaming(time: LocalTime?, zone: ZoneId, now: Instant) = daily(DREAM_RUN, "Tidy the notes", listOfNotNull(time), zone, now)
+
+    /** With daily runs whose ids begin with [prefix] at [slots], keeping those planned so already. */
+    private fun daily(prefix: String, name: String, slots: List<LocalTime>, zone: ZoneId, now: Instant): Plan {
+        val wanted = slots.mapIndexed { i, time -> Schedule("$prefix${i + 1}", name, "", time, DayOfWeek.entries.toSet(), null, zone, true) }
+        val (mine, others) = planned.partition { it.schedule.id.startsWith(prefix) }
         return copy(
             planned = others + wanted.map { w -> mine.find { it.schedule == w } ?: Planned(w, nextFire(w, now)!!) },
-            pending = if (slots.isEmpty()) pending.filterNot { it.schedule.id.startsWith(CARE_RUN) } else pending,
+            pending = if (slots.isEmpty()) pending.filterNot { it.schedule.id.startsWith(prefix) } else pending,
         )
     }
 
-    /** What the user sees, in an order that does not change when one is turned off. The check has its own switch. */
-    fun shown() = (planned.map { it.schedule }.filter { it.given == null && !it.id.startsWith(CARE_RUN) } + off)
+    /** What the user sees, in an order that does not change when one is turned off. The check and the nightly tidying have their own switches. */
+    fun shown() = (planned.map { it.schedule }.filter { it.given == null && !it.id.startsWith(CARE_RUN) && !it.id.startsWith(DREAM_RUN) } + off)
         .sortedWith(compareBy({ !it.builtIn }, { it.time }, { it.id }))
 
     /**
@@ -285,7 +289,8 @@ class Schedules(context: Context) {
         val care = LookAfter(context).state.value
         val morning = state.plan.planned.find { it.schedule.id == Schedule.MORNING }?.schedule?.time
         val slots = if (care.on) careSlots(care.limit, morning) else emptyList()
-        save(state.plan.lookingAfter(slots, ZoneId.systemDefault(), now))
+        val night = DreamStore(context).state.value.let { if (it.on) it.time else null }
+        save(state.plan.lookingAfter(slots, ZoneId.systemDefault(), now).dreaming(night, ZoneId.systemDefault(), now))
         val at = if (retry && state.plan.pending.isNotEmpty()) now else state.plan.planned.minOfOrNull { it.next }
         if (at == null) alarms.cancel(intent)
         else alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toEpochMilli(), intent)

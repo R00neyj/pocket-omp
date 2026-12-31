@@ -108,6 +108,11 @@ class Settings(context: Context) {
         get() = store.getString("companion", null)
         set(value) = store.edit().putString("companion", value).apply()
 
+    /** Messages of the assistant's chat the user agreed to delete, until that is done. */
+    var toErase: Set<String>
+        get() = store.getStringSet("to_erase", null)?.toSet().orEmpty()
+        set(value) = store.edit().putStringSet("to_erase", value).apply()
+
     /** After how many of the user's messages a news card stands in the assistant's chat. */
     fun newsPlace(id: String): Int? = store.getInt("news.$id", -1).takeIf { it >= 0 }
     fun setNewsPlace(id: String, after: Int) = store.edit().putInt("news.$id", after).apply()

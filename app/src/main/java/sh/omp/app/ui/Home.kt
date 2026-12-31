@@ -150,6 +150,8 @@ fun Home(app: App) {
     skillAsked?.let { key(it) { SkillApproval(it) } }
     val syncAsked by app.sync.asked.collectAsState()
     syncAsked?.let { key(it) { SyncApproval(it) } }
+    val eraseAsked by app.erasing.asked.collectAsState()
+    eraseAsked?.let { key(it) { EraseApproval(it) } }
     LaunchedEffect(omp) {
         omp.screens.collect {
             when (it) {
@@ -219,7 +221,7 @@ fun Home(app: App) {
                     upcoming(app, schedules), agent.working.map { (it.transcript.title ?: "") to { agent.show(it) } },
                     { item -> item.proposals.filterNot { it.done }.forEach { omp.hand(it.prompt) }; app.news.add(item.copy(proposals = item.proposals.map { it.copy(done = true) })) },
                     { item -> app.news.add(item.copy(handled = true)) },
-                    { openSettings(Sub.Companion) }, starting, { starting = null },
+                    { openSettings(Sub.Companion) }, starting, { starting = null }, app.memories,
                 )
                 val front = agent.visible
                 // As they were when the page came to the front; reading clears them right after.
