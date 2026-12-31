@@ -177,7 +177,7 @@ internal fun WhenSaid(entry: Entry.User, lines: List<Line>, at: Int) {
 internal fun NewsCard(news: News, assistant: Assistant?) = Card(Modifier.fillMaxWidth()) {
     var later by remember(news.id) { mutableStateOf(false) }
     Text(news.title, style = Type.heading, color = colors.ink)
-    if (news.body.isNotBlank()) Text(news.body, style = Type.body, color = colors.ink2)
+    if (news.body.isNotBlank()) Markdown(news.body)
     news.late?.let { Text(t("omp.schedule.late", "duration" to Format.duration(it.toMillis(), LocalLanguage.current)), style = Type.caption, color = colors.ink3) }
     for (proposal in news.proposals) Column(Modifier.padding(top = space8)) {
         Text(proposal.title, style = Type.bodyStrong, color = if (proposal.done) colors.ink3 else colors.ink)

@@ -15,7 +15,9 @@ import sh.omp.app.companion.Watch
 import sh.omp.app.companion.added
 import sh.omp.app.companion.nearEvents
 import sh.omp.app.companion.nextRun
+import sh.omp.app.companion.addresses
 import sh.omp.app.companion.parseAnswer
+import sh.omp.app.companion.parseFindings
 
 class WatchTest {
     private val now = Instant.parse("2026-12-30T03:00:00Z")
@@ -64,5 +66,20 @@ class WatchTest {
     fun newsShowsSourcesByName() {
         val answer = parseAnswer("""{"silent":false,"title":"t","body":"출처: [뉴시스](https://www.newsis.com/view/1), [B](http://b.c)","proposals":[]}""")!!
         assertEquals("출처: 뉴시스, B", answer.body)
+    }
+
+    @Test
+    fun newsLinksOnlyWhatTheSearchFound() {
+        val found = parseFindings("""{"needed":true,"findings":[{"text":"Up 1%","source":"AP","url":"https://ap.org/1?a=b"},{"text":"x","source":"B","url":"javascript:1"}]}""")!!
+        assertEquals(listOf("Up 1% (AP) https://ap.org/1?a=b", "x (B)"), found)
+        val links = found.flatMap(::addresses).toSet()
+        fun body(text: String) = parseAnswer("""{"silent":false,"title":"t","body":"$text","proposals":[]}""", links)!!.body
+        assertEquals("- **Up** [AP](https://ap.org/1?a=b)", body("- **Up** [AP](https://ap.org/1?a=b)"))
+        assertEquals("AP", body("[AP](https://ap.org/1?a=secret)"))
+        assertEquals("!x", body("![x](https://evil.example/secret)"))
+        assertEquals("evil.example/secret", body("https://evil.example/secret"))
+        // Written into each other, they must not slip through.
+        for (nested in listOf("[https://evil.example](https://evil.example/(x)) <https://evil.example/y>", "https://https://evil.example", "httphttps://s://evil.example"))
+            assertEquals(nested, emptyList<String>(), addresses(body(nested)))
     }
 }
