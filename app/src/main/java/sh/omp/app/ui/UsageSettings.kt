@@ -232,7 +232,7 @@ internal fun LimitList(limits: Limits?, provider: String? = null, onRetry: () ->
                         Text(listOfNotNull(limit.label, limit.window).joinToString(" · "), Modifier.weight(1f), style = Type.caption, color = colors.ink2)
                         Text(leftText(limit), style = Type.captionNumber, color = colors.ink)
                     }
-                    limit.left?.let { ShareBar(it.toFloat(), low = it <= 0.1) }
+                    limit.left?.let { ShareBar(it.toFloat(), if (it <= 0.1) colors.red else colors.ink) }
                     limit.resetsAt?.takeIf { it > now }?.let {
                         Text(t("usage.resets_in", "time" to Format.duration(it - now, language)), style = Type.captionNumber, color = colors.ink3)
                     }

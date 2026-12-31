@@ -1,5 +1,14 @@
 package sh.omp.app.ui
 
+import sh.omp.app.acp.Fill
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.FloatState
+import android.os.SystemClock
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import android.animation.ValueAnimator
@@ -248,7 +257,8 @@ internal fun TaskScreen(view: TaskView, actions: TaskActions) {
             if (view.running) SubAgents(view.transcript.agents)
             Todos(view.transcript.plan)
             Notice(appNotices, Modifier.padding(horizontal = space16, vertical = space4))
-            if (view.draft != null) Composer(view.transcript, view.running, view.draft, view.assistant?.let { t("omp.input", "name" to it.name) } ?: t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, images = view.images, catalog = view.catalog, start = view.assistant?.start, onStarted = { view.assistant?.started?.invoke() }, appCommands = view.appCommands, limits = view.limits, onUsage = actions.usage)
+            if (view.draft != null) Composer(view.transcript, view.running, view.draft, view.assistant?.let { t("omp.input", "name" to it.name) } ?: t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, images = view.images, catalog = view.catalog, start = view.assistant?.start, onStarted = { view.assistant?.started?.invoke() }, appCommands = view.appCommands, limits = view.limits, onUsage = actions.usage,
+                light = if (!view.running || view.assistant != null) null else if (view.prompts.isEmpty()) PlanetState.Run else PlanetState.Wait)
         }
         Approval(view.prompts) { typing.requestFocus() }
     }
@@ -637,12 +647,14 @@ internal fun changedLines(old: String, new: String): Changed {
 private fun Live(view: TaskView) {
     val transcript = view.transcript
     val tools = transcript.entries.takeLastWhile { it !is Entry.User }.filterIsInstance<Entry.Tool>().filter { it.running }
+    // The planet is the assistant's own; elsewhere light runs along the composer's edge.
+    val planet = view.assistant != null
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = space4, bottom = space4)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            MiniPlanet(if (view.prompts.isEmpty()) PlanetState.Run else PlanetState.Wait, colors.isLight)
+        Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (planet) MiniPlanet(if (view.prompts.isEmpty()) PlanetState.Run else PlanetState.Wait, colors.isLight)
             Text(
                 transcript.chore?.let { t(it.key, *it.args.toTypedArray()) } ?: tools.singleOrNull()?.let(LocalLanguage.current::toolName) ?: t("hub.activity.thinking").takeIf { tools.isEmpty() } ?: t("conversation.steps_now", "count" to tools.size),
-                Modifier.weight(1f).padding(horizontal = space8), style = Type.caption, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Modifier.weight(1f).padding(start = if (planet) space8 else 0.dp, end = space8), style = Type.caption, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(elapsed(view.startedAt), style = Type.captionNumber, color = colors.ink3, softWrap = false)
         }
@@ -654,6 +666,8 @@ private fun Live(view: TaskView) {
                 Branch(
                     if (i == shown.lastIndex && rest > 0) t("conversation.more_agents", "count" to rest + 1) else LocalLanguage.current.toolName(tool),
                     agent = tool.title.startsWith("task", ignoreCase = true) && !(i == shown.lastIndex && rest > 0), last = i == shown.lastIndex,
+                    // Down from the middle of the planet, or from the first letter.
+                    from = if (planet) 14.dp else 4.dp,
                 )
             }
         }
@@ -661,15 +675,15 @@ private fun Live(view: TaskView) {
 }
 
 @Composable
-private fun Branch(text: String, agent: Boolean, last: Boolean) {
+private fun Branch(text: String, agent: Boolean, last: Boolean, from: Dp) {
     val line = colors.ink3
     Row(
         Modifier.fillMaxWidth().drawBehind {
-            val x = 14.dp.toPx()
+            val x = from.toPx()
             val turn = 13.dp.toPx()
             drawLine(line, Offset(x, 0f), Offset(x, if (last) turn else size.height), 1.dp.toPx())
-            drawLine(line, Offset(x, turn), Offset(28.dp.toPx(), turn), 1.dp.toPx())
-        }.padding(start = 36.dp, top = space4),
+            drawLine(line, Offset(x, turn), Offset(x + 14.dp.toPx(), turn), 1.dp.toPx())
+        }.padding(start = from + 22.dp, top = space4),
         Arrangement.spacedBy(space8),
     ) {
         if (agent) Text("Agent", style = Type.captionStrong, color = colors.ink3)
@@ -690,6 +704,8 @@ internal fun Composer(
     images: SnapshotStateList<Attachment> = remember { mutableStateListOf() }, catalog: Map<String, ModelInfo> = emptyMap(), engines: EngineChoice? = null,
     /** [Quick.TYPE] opens the keyboard, [Quick.SPEAK] listens. */
     start: String? = null, onStarted: () -> Unit = {}, appCommands: Boolean = false, limits: (suspend () -> Limits)? = null, onUsage: () -> Unit = {},
+    /** Set while a session works: light on the line of its fill. */
+    light: PlanetState? = null,
 ) {
     val context = LocalContext.current
     val listen = rememberSpeech { heard -> onDraft(listOf(draft.trimEnd(), heard).filter(String::isNotEmpty).joinToString(" ")) }
@@ -714,7 +730,7 @@ internal fun Composer(
     Column(Modifier.padding(start = space12, end = space12, top = space4, bottom = space12)) {
         // A session that has not begun holds only omp's own instructions.
         if (projects != null) ProjectChip(projects) { choosingProject = true }
-        else Gauge(transcript.usage, transcript.compaction, transcript.compactions) { explaining = true }
+        else Gauge(transcript.usage, transcript.compaction, transcript.compactions, light) { explaining = true }
         Column(Modifier.fillMaxWidth().background(colors.raised, RoundedCornerShape(24.dp))) {
             Attachments(images) { images -= it }
             BasicTextField(
@@ -802,16 +818,76 @@ private fun rememberSpeech(onHeard: (String) -> Unit): (() -> Unit)? {
 /** omp's own words in every language: people know these from the models themselves. */
 internal fun effort(id: String, name: String): String = id.ifBlank { name }
 
+/** How far the light has run, 0 to 1. Null when it stands still: something waits for the user, or the phone has animations off. */
+@Composable
+private fun rememberRun(light: PlanetState?): FloatState? {
+    if (light != PlanetState.Run || !ValueAnimator.areAnimatorsEnabled()) return null
+    // Read only while drawing. At 30 steps a second, as a task may run for an hour.
+    val at = remember { mutableFloatStateOf(0f) }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner) {
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                at.floatValue = SystemClock.uptimeMillis() % RUN_MS / RUN_MS.toFloat()
+                delay(33)
+            }
+        }
+    }
+    return at
+}
+
+private const val RUN_MS = 1_800L
+
+/** The colour of what is filled, null while there is nothing to mind. */
+@Composable
+private fun Usage.alarm(): Color? = when (fill) {
+    Fill.Fine -> null
+    Fill.Much -> colors.fire
+    Fill.Full -> colors.red
+}
+
+/**
+ * Along the line of the fill and as thick as it: bright over what is filled, as omp does in Tern, and much fainter past
+ * [filled], as a new conversation has next to nothing filled.
+ */
+private fun DrawScope.light(color: Color, run: FloatState?, filled: Float, y: Float) {
+    if (run == null) {
+        // Standing still, it only colours a line that has no fill of its own.
+        if (filled == 0f) drawLine(color.copy(alpha = .5f), Offset(0f, y), Offset(size.width, y), 2.dp.toPx(), StrokeCap.Round)
+        return
+    }
+    val long = size.width * .4f
+    val end = (size.width + long) * run.floatValue
+    fun part(color: Color, from: Float, to: Float) {
+        val start = maxOf(from, end - long)
+        val stop = minOf(to, end)
+        if (start >= stop) return
+        // Brightest near its head, with a long tail.
+        val brush = Brush.horizontalGradient(0f to color.copy(alpha = 0f), .8f to color, 1f to color.copy(alpha = 0f), startX = end - long, endX = end)
+        drawLine(brush, Offset(start, y), Offset(stop, y), 2.dp.toPx())
+    }
+    part(color.copy(alpha = .75f), 0f, filled)
+    part(color.copy(alpha = .3f), filled, size.width)
+}
+
 /**
  * The conversation's fill, drawn on the composer's upper edge as omp does. The two marks are where omp starts to
  * prepare a summary and where it replaces the older part with it. A tap explains them.
  */
 @Composable
-private fun Gauge(usage: Usage?, compaction: Compaction?, compactions: Int, onOpen: () -> Unit) {
-    val percent = usage?.let { Format.percent(it.used, it.size) } ?: return Spacer(Modifier.height(space4))
+private fun Gauge(usage: Usage?, compaction: Compaction?, compactions: Int, light: PlanetState?, onOpen: () -> Unit) {
+    val run = rememberRun(light)
+    val shine = if (light == PlanetState.Wait) colors.ompfill else colors.ink
+    val percent = usage?.let { Format.percent(it.used, it.size) } ?: return Spacer(
+        // The first answer has no fill to show yet.
+        Modifier.fillMaxWidth().padding(horizontal = space24).height(space4).drawBehind { if (light != null) light(shine, run, 0f, size.height - 1.dp.toPx()) },
+    )
     // omp makes room by itself, so a high fill is a problem only when it does not.
     val full = compaction == null && percent >= 90
-    val ink = if (full) colors.red else colors.ink
+    // Held back a little, so that the light stands out and the line does not change as work begins.
+    val alarm = usage.alarm()
+    val ink = if (light == PlanetState.Wait) shine else alarm ?: colors.ink.copy(alpha = .6f)
+    val said = if (light == PlanetState.Wait) colors.omp else alarm ?: colors.ink2
     val track = colors.line
     val mark = colors.ink3
     val size = Format.tokens(usage.size)
@@ -827,6 +903,7 @@ private fun Gauge(usage: Usage?, compaction: Compaction?, compactions: Int, onOp
                 val width = this.size.width
                 drawLine(track, Offset(0f, y), Offset(width, y), 2.dp.toPx(), StrokeCap.Round)
                 if (percent > 0) drawLine(ink, Offset(0f, y), Offset(width * percent / 100, y), 2.dp.toPx(), StrokeCap.Round)
+                if (light != null) light(shine, run, width * percent / 100, y)
                 if (at != null) {
                     val tick = 5.dp.toPx()
                     if (prepares != null) drawLine(mark, Offset(width * prepares, y - tick), Offset(width * prepares, y), 1.5.dp.toPx())
@@ -841,7 +918,7 @@ private fun Gauge(usage: Usage?, compaction: Compaction?, compactions: Int, onOp
                 val text = measurable.measure(constraints.copy(minWidth = 0))
                 layout(constraints.maxWidth, text.height) { text.place((constraints.maxWidth * percent / 100 - text.width).coerceAtLeast(0), 0) }
             },
-            style = Type.captionNumber, color = if (full) colors.red else colors.ink2, softWrap = false,
+            style = Type.captionNumber, color = said, softWrap = false,
         )
         if (percent <= 80) Text(if (compactions > 0) "$size ×$compactions" else size, Modifier.align(Alignment.CenterEnd), style = Type.captionNumber, color = colors.ink3, softWrap = false)
     }
@@ -862,7 +939,7 @@ private fun UsageSheet(
             if (percent != null) Text("$percent%", style = Type.body, color = colors.ink2)
         }
         if (percent != null) ShareBar(
-            usage.used.toFloat() / usage.size, low = compaction == null && percent >= 90,
+            usage.used.toFloat() / usage.size, usage.alarm() ?: colors.ink,
             marks = listOfNotNull(compaction?.prepares, compaction?.at).map { it.toFloat() / usage.size },
         )
         Text(

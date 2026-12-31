@@ -1,5 +1,6 @@
 package sh.omp.app.ui
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
@@ -121,13 +122,12 @@ fun Banner(text: String, action: String, onAction: () -> Unit) = Row(
 }
 
 /**
- * How much of a whole there is, [share] from 0 to 1, with a tick at each of [marks]. Red when that is a problem. The words
+ * How much of a whole there is, [share] from 0 to 1, with a tick at each of [marks]. The words
  * beside it say the same, so a screen reader skips it.
  */
 @Composable
-internal fun ShareBar(share: Float, low: Boolean = false, marks: List<Float> = emptyList()) {
+internal fun ShareBar(share: Float, fill: Color = colors.ink, marks: List<Float> = emptyList()) {
     val track = colors.line
-    val fill = if (low) colors.red else colors.ink
     val tick = colors.ink3
     Canvas(Modifier.fillMaxWidth().height(8.dp).clearAndSetSemantics {}) {
         val round = CornerRadius(size.height / 2)

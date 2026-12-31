@@ -109,7 +109,16 @@ data class ConfigOption(val id: String, val name: String, val category: String?,
     val currentName get() = choices.firstOrNull { it.value == current }?.name ?: current
 }
 data class Command(val name: String, val description: String, val hint: String?)
-data class Usage(val used: Int, val size: Int, val cost: Double?)
+data class Usage(val used: Int, val size: Int, val cost: Double?) {
+    /** omp's own levels: a share or a number of tokens, whichever comes first. */
+    val fill get() = when {
+        used >= 500_000 || size > 0 && used >= size * 0.9 -> Fill.Full
+        used >= 150_000 || size > 0 && used >= size * 0.5 -> Fill.Much
+        else -> Fill.Fine
+    }
+}
+
+enum class Fill { Fine, Much, Full }
 
 private const val STEPS_KEPT = 50
 
