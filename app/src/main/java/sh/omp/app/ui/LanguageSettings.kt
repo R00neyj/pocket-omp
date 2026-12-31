@@ -140,7 +140,7 @@ private fun InputStream.readUpTo(limit: Int): ByteArray {
 @Composable
 fun LanguagePage(view: LanguageView, onBack: () -> Unit) = SettingsPage(t("settings.appearance"), onBack) {
     Heading(t("language.title"), Modifier.padding(horizontal = space4))
-    Card(Modifier.fillMaxWidth()) {
+    RowCard {
         MarkRow(Mark.Radio, t("language.system"), null, view.chosen == null, { if (it) view.choose(null) })
         view.languages.forEach { language ->
             val detail = if (language.builtIn) null else listOfNotNull(
@@ -157,9 +157,9 @@ fun LanguagePage(view: LanguageView, onBack: () -> Unit) = SettingsPage(t("setti
     OmpButton(t("language.add"), view.pick, kind = ButtonKind.Quiet, icon = Icons.Outlined.Add)
     view.error?.let { Text(t(it), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.red) }
     Heading(t("keyboard.title"), Modifier.padding(horizontal = space4))
-    Card(Modifier.fillMaxWidth()) { MarkRow(Mark.Switch, t("keyboard.hide"), t("keyboard.hide_detail"), view.hidesKeyboard, view.setHidesKeyboard) }
+    RowCard { MarkRow(Mark.Switch, t("keyboard.hide"), t("keyboard.hide_detail"), view.hidesKeyboard, view.setHidesKeyboard) }
     Heading(t("brightness.title"), Modifier.padding(horizontal = space4))
-    Card(Modifier.fillMaxWidth()) {
+    RowCard {
         Brightness.entries.forEach {
             val name = when (it) {
                 Brightness.System -> "brightness.system"

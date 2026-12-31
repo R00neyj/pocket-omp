@@ -33,7 +33,7 @@ fun ScreenSettings(app: App) {
     val context = LocalContext.current
     val connected by ScreenService.connected.collectAsState()
     val control by ScreenService.control.collectAsState()
-    Card(Modifier.fillMaxWidth()) {
+    RowCard {
         MarkRow(
             Mark.Switch, t("settings.screen"),
             t(if (!connected) "screen_control.needs_access" else if (control) "screen_control.on_detail" else "screen_control.off_detail"),

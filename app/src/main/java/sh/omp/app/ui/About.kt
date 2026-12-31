@@ -68,7 +68,7 @@ fun AboutPage(app: String, omp: String?, onBack: () -> Unit) {
         shown != null -> LicenseText(shown, up)
         sub == AboutSub.Notice -> NoticePage(up)
         sub == AboutSub.Licenses -> SettingsPage(t("about.licenses"), up) {
-            Card(Modifier.fillMaxWidth()) {
+            RowCard {
                 License.entries.forEach { NavRow(it.title, it.kind, { license = it }) }
             }
         }
@@ -77,7 +77,7 @@ fun AboutPage(app: String, omp: String?, onBack: () -> Unit) {
             UpdateCards(app, omp)
             Text(t("about.unofficial"), Modifier.padding(horizontal = space4), style = Type.body, color = colors.ink2)
             Pair("omp.sh ↗", { open.openUri("https://omp.sh") }, "stencil.so ↗", { open.openUri("https://stencil.so") }, endKind = ButtonKind.Quiet)
-            Card(Modifier.fillMaxWidth()) { 
+            RowCard {
                 NavRow(t("notice.title"), null, { sub = AboutSub.Notice })
                 NavRow(t("about.licenses"), null, { sub = AboutSub.Licenses })
             }

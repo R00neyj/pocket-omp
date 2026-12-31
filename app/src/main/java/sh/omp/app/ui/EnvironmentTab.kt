@@ -113,7 +113,6 @@ fun ToolsSettings(app: App) {
     val installer = remember { Installer(app) }
     val installed by app.environment.installed.collectAsState()
     val progress by app.environment.progress.collectAsState()
-    val storage = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
     Card(Modifier.fillMaxWidth()) {
         Heading(t("settings.tools"))
         Environment.BUNDLES.filter { !it.required }.forEach { bundle ->
@@ -124,13 +123,17 @@ fun ToolsSettings(app: App) {
         }
         InstallState(app, installer)
     }
-    AgyCard(app)
     Card(Modifier.fillMaxWidth()) {
-        Heading("omp ${installed["omp"].orEmpty()}")
+        Heading(t("storage.installed"))
         Muted(t("tools.update_help"))
         OmpButton(t("tools.update"), { installer.install(installed.keys.toList(), refresh = true, restart = true) }, kind = ButtonKind.Quiet, enabled = progress == null && !app.agent.busy, icon = Icons.Outlined.Refresh)
         OmpButton(t("tools.restart"), { app.agent.restart() }, kind = ButtonKind.Quiet, enabled = !app.agent.busy, icon = Icons.Outlined.RestartAlt)
     }
+}
+
+@Composable
+internal fun PhoneStorage() {
+    val storage = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
     Card(Modifier.fillMaxWidth()) {
         Heading(t("tools.storage"))
         Muted(t("tools.storage_help"))
@@ -175,6 +178,7 @@ private fun AgyCard(app: App) {
         progress?.let { ProgressBar(it.fraction, it.label) }
         error?.let { Text(it, style = Type.caption, color = colors.red) }
         val current = installed
+        if (current != null) AgyAccount(app)
         if (current == null) {
             OmpButton(t("tools.install"), { install() }, kind = ButtonKind.Quiet, enabled = progress == null && app.environment.ready, icon = Icons.Outlined.Download)
         } else {
@@ -195,7 +199,7 @@ private fun AgyCard(app: App) {
     }
 }
 
-/** Signing agy in to Google; shown once it is installed. */
+/** Signing agy in to Google, on its card once it is installed. */
 @Composable
 private fun AgyAccount(app: App) {
     val context = LocalContext.current
@@ -204,16 +208,13 @@ private fun AgyAccount(app: App) {
         AgyLogin(scope, app.environment, app.agyInstall, openUrl = { context.browse(it) }, onSignedIn = { app.agy.restart() })
     }
     DisposableEffect(login) { onDispose { login.close() } }
-    Card(Modifier.fillMaxWidth()) {
-        Heading(t("agy.name"))
-        login.message?.let { Muted(it) }
-        if (login.running) {
-            Muted(t(if (login.url == null) "field.checking" else "ai.browser_help"))
-            if (login.url != null) OmpButton(t("ai.browser_again"), { login.openAgain() }, kind = ButtonKind.Quiet, icon = Icons.Outlined.OpenInBrowser)
-            OmpButton(t("ai.cancel"), { login.close() }, kind = ButtonKind.Text)
-        } else {
-            NavRow(t("agy.login"), t("agy.login_help"), { login.open() })
-        }
+    login.message?.let { Muted(it) }
+    if (login.running) {
+        Muted(t(if (login.url == null) "field.checking" else "ai.browser_help"))
+        if (login.url != null) OmpButton(t("ai.browser_again"), { login.openAgain() }, kind = ButtonKind.Quiet, icon = Icons.Outlined.OpenInBrowser)
+        OmpButton(t("ai.cancel"), { login.close() }, kind = ButtonKind.Text)
+    } else {
+        NavRow(t("agy.login"), t("agy.login_help"), { login.open() })
     }
     if (login.asking) QuestionSheet(t("agy.code_help"), t("ai.question_help"), { login.openAgain() }, login::answer, login::close)
 }
@@ -243,8 +244,7 @@ fun AiSettings(app: App, onAdd: () -> Unit) {
         }
         NavRow(t("ai.add_ai"), t("ai.add_help"), onAdd)
     }
-    val agy by app.agyInstall.installed.collectAsState()
-    if (agy != null) AgyAccount(app)
+    AgyCard(app)
     KeysPanel(app)
 }
 

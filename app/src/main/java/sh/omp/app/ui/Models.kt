@@ -134,7 +134,7 @@ fun ModelPage(view: ModelView, onBack: () -> Unit) {
         Text(t("models.hint"), style = Type.caption, color = colors.ink3)
         if (view.failed) OmpButton(t("common.retry"), view.retry, kind = ButtonKind.Quiet)
         @Composable
-        fun rows(slots: List<ModelSlot>) = Card(Modifier.fillMaxWidth()) {
+        fun rows(slots: List<ModelSlot>) = RowCard {
             slots.forEach { slot ->
                 val record = if (slot.key == ROLES) view.roles else view.agents
                 val value = if (record != null) modelLabel(record.selector(slot.name), view.choices)
@@ -155,7 +155,7 @@ fun ModelPage(view: ModelView, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Section(name: String) =
+internal fun Section(name: String) =
     Text(name, Modifier.padding(start = space4, top = space4).semantics { heading() }, style = Type.captionStrong, color = colors.ink3)
 
 @Composable

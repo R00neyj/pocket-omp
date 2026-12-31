@@ -61,7 +61,7 @@ import sh.omp.app.i18n.SettingText
 import sh.omp.app.i18n.t
 import java.io.IOException
 
-/** Decided by 설정 > 명령 허용: the app passes its own values over these. */
+/** Decided by 설정 > 권한 > 명령 허용: the app passes its own values over these. */
 private val POLICY_KEYS = setOf("tools.approvalMode", "tools.approval", "tools.commands", "bash.patterns")
 
 /** A write omp refused: its message, and what was typed so that it is not lost. */

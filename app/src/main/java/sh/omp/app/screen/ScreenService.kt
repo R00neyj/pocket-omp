@@ -892,8 +892,8 @@ class ScreenService : AccessibilityService() {
         }
 
         fun active(): ScreenService {
-            val current = service ?: throw ScreenException("Screen access is off. Ask the user to enable it in the omp app's settings, under 화면 조작.")
-            if (!_control.value) throw ScreenException("The user has not switched screen control on. Ask them to do it in the omp app's settings, under 화면 조작.")
+            val current = service ?: throw ScreenException("Screen access is off. Ask the user to enable it in the omp app's settings, under 권한 > 화면 조작.")
+            if (!_control.value) throw ScreenException("The user has not switched screen control on. Ask them to do it in the omp app's settings, under 권한 > 화면 조작.")
             return current
         }
     }

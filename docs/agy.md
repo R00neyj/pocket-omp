@@ -11,7 +11,7 @@ omp 옆의 두 번째 엔진. `agy acp`가 ACP v1을 말하고, Google이 Androi
 
 ## 설치와 로그인
 
-- 설정 > 개발 도구에서 설치한다. [업데이트 목록](https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/android_arm64.json)의 SHA-512를 확인하고 `<files>/agy/agy`에 둔다. 비공개 소스라 APK에 넣지 않는다([약관](https://antigravity.google/terms)). `agy update`는 쓰지 않는다.
+- 설정 > AI 연결에서 설치한다. [업데이트 목록](https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/android_arm64.json)의 SHA-512를 확인하고 `<files>/agy/agy`에 둔다. 비공개 소스라 APK에 넣지 않는다([약관](https://antigravity.google/terms)). `agy update`는 쓰지 않는다.
 - 설정 > AI 연결에서 `agy acp --login`으로 로그인한다. 토큰은 agy가 앱 HOME에 저장하고 앱은 읽지 않는다.
 
 ## omp와 다른 점

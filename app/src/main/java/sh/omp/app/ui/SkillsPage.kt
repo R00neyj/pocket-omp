@@ -56,7 +56,7 @@ internal fun SkillsPage(app: App, onBack: () -> Unit) {
         val (builtin, own) = skills.partition { it.builtin != null }
         for ((heading, rows) in listOf("skills.own" to own, "skills.builtin" to builtin)) {
             Heading(t(heading), Modifier.padding(horizontal = space4))
-            Card(Modifier.fillMaxWidth()) {
+            RowCard {
                 if (rows.isEmpty()) Empty(t("skills.own_empty"))
                 rows.forEach {
                     val marks = listOfNotNull(
@@ -89,7 +89,7 @@ private fun SkillPage(app: App, skill: Skill, onBack: () -> Unit) {
             return@SettingsPage
         }
         Text(about(skill), Modifier.padding(horizontal = space4), style = Type.body, color = colors.ink2)
-        Card(Modifier.fillMaxWidth()) { MarkRow(Mark.Switch, t("skills.use"), null, skill.on, { app.skills.setOn(skill.name, it) }) }
+        RowCard { MarkRow(Mark.Switch, t("skills.use"), null, skill.on, { app.skills.setOn(skill.name, it) }) }
         skill.builtin?.let { Body(t("skills.base_text"), it.body) }
         skill.text?.let { Body(t(if (skill.builtin == null) "skills.text" else "skills.user_text"), it) }
         OmpButton(t(if (skill.text == null) "skills.add_change" else "skills.edit"), { draft = skill.text.orEmpty() }, kind = ButtonKind.Quiet)

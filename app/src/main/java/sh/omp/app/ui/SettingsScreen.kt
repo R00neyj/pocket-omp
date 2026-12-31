@@ -43,14 +43,13 @@ import sh.omp.app.acp.Standing
 import sh.omp.app.Settings.Approval
 import sh.omp.app.env.Environment
 import sh.omp.app.i18n.Appearance
-import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
 import sh.omp.app.screen.ScreenService
 import sh.omp.app.update.Updates
 import sh.omp.app.update.compareVersions
 import java.io.File
 
-internal enum class Sub { List, Ai, AddAi, Models, Instructions, Commands, Screen, Companion, Connections, Sync, Usage, Storage, Tools, Advanced, Appearance, About, Notice }
+internal enum class Sub { List, Ai, AddAi, Models, Instructions, Usage, Companion, Notes, Access, Commands, Screen, Connections, Sync, Appearance, System, Tools, Storage, Advanced, About, Notice }
 
 /** A page the search finds and the rows on it, by title key. The first row is the page itself, listed [under] another. */
 internal class PageRows(val page: Sub, val rows: List<String>, val under: String = "settings.title")
@@ -58,30 +57,32 @@ internal class PageRows(val page: Sub, val rows: List<String>, val under: String
 /** Add a row here together with the row on its page, or the search does not find it. */
 internal val SETTINGS_INDEX: List<PageRows> by lazy {
     listOf(
-        PageRows(Sub.Ai, listOf("settings.ai", "ai.accounts", "ai.add_ai", "agy.login", "ai.keys")),
+        PageRows(Sub.Ai, listOf("settings.ai", "ai.accounts", "ai.add_ai", "agy.name", "agy.login", "ai.keys")),
         PageRows(Sub.Models, listOf("settings.models") + MODEL_SLOTS.map { it.title }),
         PageRows(Sub.Instructions, listOf("settings.instructions")),
-        PageRows(Sub.Commands, listOf("settings.commands") + Approval.entries.map { it.title } + "standing.title"),
-        PageRows(Sub.Screen, listOf("settings.screen", "screen_control.access_title", "screen_control.allowed", "screen_control.notes")),
+        PageRows(Sub.Usage, listOf("settings.usage", "usage.limits", "usage.projects", "usage.sessions")),
         PageRows(
             Sub.Companion,
             listOf(
-                "settings.companion", "companion.name", "companion.morning", "companion.morning_time", "companion.calendar",
-                "companion.notices", "companion.apps", "companion.notices_forget", "reach.widget", "reach.tile", "reach.assist",
-                "companion.planned", "skills.title", "companion.memories",
+                "settings.companion", "companion.name", "companion.morning", "companion.morning_time", "companion.care",
+                "reach.widget", "reach.tile", "reach.assist",
             ),
         ),
+        PageRows(Sub.Notes, listOf("settings.notes", "companion.planned", "companion.todos", "companion.memories", "skills.title")),
+        PageRows(Sub.Access, listOf("settings.access", "companion.calendar", "companion.notices", "companion.apps", "companion.notices_forget", "tools.storage")),
+        PageRows(Sub.Commands, listOf("settings.commands") + Approval.entries.map { it.title } + "standing.title", under = "settings.access"),
+        PageRows(Sub.Screen, listOf("settings.screen", "screen_control.access_title", "screen_control.allowed", "screen_control.notes"), under = "settings.access"),
         PageRows(Sub.Connections, listOf("settings.connections", "connections.add")),
         PageRows(Sub.Sync, listOf("sync.title", "sync.now", "sync.disconnect")),
-        PageRows(Sub.Usage, listOf("settings.usage", "usage.limits", "usage.projects", "usage.sessions")),
-        PageRows(Sub.Storage, listOf("settings.storage", "storage.installed", "storage.temporary", "storage.projects")),
+        PageRows(Sub.Appearance, listOf("settings.appearance", "language.title", "keyboard.hide", "brightness.title", "language.add")),
+        PageRows(Sub.System, listOf("settings.system")),
         PageRows(
             Sub.Tools,
-            listOf("settings.tools") + Environment.BUNDLES.filterNot { it.required }.map { it.title } +
-                listOf("agy.name", "tools.update", "tools.restart", "tools.storage"),
+            listOf("settings.tools") + Environment.BUNDLES.filterNot { it.required }.map { it.title } + listOf("tools.update", "tools.restart"),
+            under = "settings.system",
         ),
-        PageRows(Sub.Advanced, listOf("settings.advanced")),
-        PageRows(Sub.Appearance, listOf("settings.appearance", "language.title", "keyboard.hide", "brightness.title", "language.add")),
+        PageRows(Sub.Storage, listOf("settings.storage", "storage.installed", "storage.temporary", "storage.projects"), under = "settings.system"),
+        PageRows(Sub.Advanced, listOf("settings.advanced"), under = "settings.system"),
         PageRows(Sub.About, listOf("settings.about", "update.app", "update.omp", "update.update", "about.licenses")),
         PageRows(Sub.Notice, listOf("notice.title"), under = "settings.about"),
     )
@@ -91,10 +92,6 @@ internal val SETTINGS_INDEX: List<PageRows> by lazy {
 class SettingsValues(
     val ai: String?,
     val model: String?,
-    val commands: String,
-    val screen: String,
-    val tools: String?,
-    val language: String,
     val version: String,
     val companion: String,
     val connections: String?,
@@ -107,13 +104,16 @@ internal val Sub.fromChat get() = this == Sub.Companion || this == Sub.Connectio
 /** Starts at the page [first]. With [serviceSearch], the page of services starts at the search for one to add. */
 @Composable
 internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSearched: () -> Unit, onBack: () -> Unit) {
-    var sub by rememberSaveable { mutableStateOf(first) }
+    // The pages opened on the way to the one shown, which is the last. Back goes through them.
+    var trail by rememberSaveable { mutableStateOf(if (first == Sub.List || first.fromChat) listOf(first) else listOf(Sub.List, first)) }
+    val sub = trail.last()
+    val open = { page: Sub -> trail = trail + page }
+    val back = { if (trail.size > 1) trail = trail.dropLast(1) else onBack() }
     val scroll = rememberScrollState()
+    val companionScroll = rememberScrollState()
     val models = remember { ModelSettings(app, appNotices) }
     LaunchedEffect(Unit) { models.load() }
-    val toList = { sub = Sub.List }
-    val leave = if (first.fromChat && sub == first) onBack else toList
-    BackHandler(sub != Sub.List) { if (sub == Sub.AddAi) sub = Sub.Ai else leave() }
+    BackHandler(sub != Sub.List, back)
 
     val choices = modelChoices(app)
     val approval by app.settings.approval.collectAsState()
@@ -142,10 +142,6 @@ internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSear
                 SettingsValues(
                     ai = choices.map { it.value.substringBefore('/') }.distinct().joinToString { providerName(it) }.ifEmpty { t("settings.ai.none") },
                     model = models.roles?.let { modelLabel(it.selector("default"), choices) },
-                    commands = t(approval.title),
-                    screen = t(if (!connected) "settings.screen.needs_access" else if (control) "settings.screen.on" else "settings.screen.off"),
-                    tools = installed["omp"]?.let { "omp $it" },
-                    language = LocalLanguage.current.name,
                     version = newer?.let { t("update.new_version", "version" to it) } ?: version,
                     companion = name ?: t("omp.name"),
                     connections = services.filter { it.id in accounts }.joinToString { it.name }.ifEmpty { t("settings.ai.none") },
@@ -154,13 +150,19 @@ internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSear
                 scroll, query, { query = it }, searched.view(), onBack,
             ) { page, prefill ->
                 advancedQuery = prefill
-                sub = page
+                open(page)
             }
-            Sub.Ai -> SettingsPage(t("settings.ai"), toList) { AiSettings(app) { sub = Sub.AddAi } }
-            Sub.AddAi -> SettingsPage(t("ai.add_ai"), { sub = Sub.Ai }) { AddAi(app) { sub = Sub.Ai } }
-            Sub.Models -> ModelPage(models.view(choices), toList)
-            Sub.Instructions -> InstructionsPage(app, toList)
-            Sub.Commands -> SettingsPage(t("settings.commands"), toList) {
+            Sub.Ai -> SettingsPage(t("settings.ai"), back) { AiSettings(app) { open(Sub.AddAi) } }
+            Sub.AddAi -> SettingsPage(t("ai.add_ai"), back) { AddAi(app, back) }
+            Sub.Models -> ModelPage(models.view(choices), back)
+            Sub.Instructions -> InstructionsPage(app, back)
+            Sub.Access -> AccessPage(app, back) {
+                RowCard {
+                    NavRow(t("settings.commands"), t(approval.title), { open(Sub.Commands) })
+                    NavRow(t("settings.screen"), t(if (!connected) "settings.screen.needs_access" else if (control) "settings.screen.on" else "settings.screen.off"), { open(Sub.Screen) })
+                }
+            }
+            Sub.Commands -> SettingsPage(t("settings.commands"), back) {
                 ApprovalChoices(approval) {
                     app.settings.setApproval(it)
                     app.agents.forEach { agent -> agent.reload() }
@@ -168,17 +170,25 @@ internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSear
                 val standing by app.settings.standing.collectAsState()
                 StandingRules(standing) { app.settings.setStanding(it, false) }
             }
-            Sub.Screen -> SettingsPage(t("settings.screen"), toList) { ScreenSettings(app) }
-            Sub.Companion -> CompanionSettings(app, leave)
-            Sub.Connections -> ConnectionsPage(app, serviceSearch, onSearched, leave)
-            Sub.Sync -> SyncPage(app, toList)
-            Sub.Usage -> UsageSettings(app, toList)
-            Sub.Storage -> StorageSettings(app, toList)
-            Sub.Tools -> SettingsPage(t("settings.tools"), toList) { ToolsSettings(app) }
-            Sub.Advanced -> AdvancedSettings(app, toList, advancedQuery)
-            Sub.Appearance -> LanguageSettings(appearance, app.settings, toList)
-            Sub.About -> AboutPage(version, installed["omp"], toList)
-            Sub.Notice -> NoticePage(toList)
+            Sub.Screen -> SettingsPage(t("settings.screen"), back) { ScreenSettings(app) }
+            Sub.Companion -> CompanionSettings(app, companionScroll, open, back)
+            Sub.Notes -> NotesPage(app, back)
+            Sub.Connections -> ConnectionsPage(app, serviceSearch, onSearched, back)
+            Sub.Sync -> SyncPage(app, back)
+            Sub.Usage -> UsageSettings(app, back)
+            Sub.System -> SettingsPage(t("settings.system"), back) {
+                RowCard {
+                    NavRow(t("settings.tools"), t("settings.tools_detail"), { open(Sub.Tools) })
+                    NavRow(t("settings.storage"), t("settings.storage_detail"), { open(Sub.Storage) }, valueLines = 2)
+                    NavRow(t("settings.advanced"), t("settings.advanced_detail"), { advancedQuery = ""; open(Sub.Advanced) }, valueLines = 3)
+                }
+            }
+            Sub.Storage -> StorageSettings(app, back)
+            Sub.Tools -> SettingsPage(t("settings.tools"), back) { ToolsSettings(app) }
+            Sub.Advanced -> AdvancedSettings(app, back, advancedQuery)
+            Sub.Appearance -> LanguageSettings(appearance, app.settings, back)
+            Sub.About -> AboutPage(version, installed["omp"], back)
+            Sub.Notice -> NoticePage(back)
         }
         Notice(appNotices, Modifier.align(Alignment.BottomCenter).systemBarsPadding().imePadding().padding(space16))
     }
@@ -208,33 +218,33 @@ internal fun SettingsList(
         SearchField(query, onQuery, t("advanced.search"), Modifier.padding(horizontal = space16, vertical = space8))
         if (query.isBlank()) Column(
             Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = space16, vertical = space8),
-            Arrangement.spacedBy(space12),
+            Arrangement.spacedBy(space8),
         ) {
             fun open(page: Sub) = { onOpen(page, "") }
-            Card(Modifier.fillMaxWidth()) {
+            Section(t("settings.group.ai"))
+            RowCard {
                 NavRow(t("settings.ai"), values.ai, open(Sub.Ai))
                 NavRow(t("settings.models"), values.model, open(Sub.Models))
                 NavRow(t("settings.instructions"), t("settings.instructions_detail"), open(Sub.Instructions), valueLines = 2)
+                NavRow(t("settings.usage"), t("settings.usage_detail"), open(Sub.Usage), valueLines = 2)
             }
-            Card(Modifier.fillMaxWidth()) {
-                NavRow(t("settings.commands"), values.commands, open(Sub.Commands))
-                NavRow(t("settings.screen"), values.screen, open(Sub.Screen))
+            Section(t("settings.group.agent"))
+            RowCard {
+                NavRow(values.companion, t("settings.companion_detail"), open(Sub.Companion), valueLines = 2)
+                NavRow(t("settings.notes"), t("settings.notes_detail"), open(Sub.Notes), valueLines = 2)
             }
-            Card(Modifier.fillMaxWidth()) {
-                NavRow(t("settings.companion", "name" to values.companion), t("settings.companion_detail"), open(Sub.Companion))
+            Section(t("settings.group.access"))
+            RowCard {
+                NavRow(t("settings.access"), t("settings.access_detail"), open(Sub.Access), valueLines = 2)
                 NavRow(t("settings.connections"), values.connections, open(Sub.Connections))
                 NavRow(t("sync.title"), values.sync, open(Sub.Sync))
             }
-            Card(Modifier.fillMaxWidth()) {
-                NavRow(t("settings.usage"), t("settings.usage_detail"), open(Sub.Usage), valueLines = 2)
-                NavRow(t("settings.storage"), t("settings.storage_detail"), open(Sub.Storage), valueLines = 2)
+            Section(t("settings.group.app"))
+            RowCard {
+                NavRow(t("settings.appearance"), t("settings.appearance_detail"), open(Sub.Appearance), valueLines = 2)
+                NavRow(t("settings.system"), t("settings.system_detail"), open(Sub.System), valueLines = 2)
+                NavRow(t("settings.about"), values.version, open(Sub.About))
             }
-            Card(Modifier.fillMaxWidth()) {
-                NavRow(t("settings.tools"), values.tools, open(Sub.Tools))
-                NavRow(t("settings.advanced"), t("settings.advanced_detail"), open(Sub.Advanced), valueLines = 3)
-            }
-            Card(Modifier.fillMaxWidth()) { NavRow(t("settings.appearance"), values.language, open(Sub.Appearance)) }
-            Card(Modifier.fillMaxWidth()) { NavRow(t("settings.about"), values.version, open(Sub.About)) }
         } else SearchResults(query, values.companion, advanced) { onOpen(it.page, it.query) }
     }
 }
@@ -303,7 +313,7 @@ private fun StandingRules(rules: Set<Standing>, onRemove: (Standing) -> Unit) = 
 }
 
 @Composable
-fun ApprovalChoices(current: Approval, onChoose: (Approval) -> Unit) = Card(Modifier.fillMaxWidth()) {
+fun ApprovalChoices(current: Approval, onChoose: (Approval) -> Unit) = RowCard {
     Approval.entries.forEach {
         MarkRow(Mark.Radio, t(it.title), t(it.detail), it == current, { on -> if (on) onChoose(it) })
     }
