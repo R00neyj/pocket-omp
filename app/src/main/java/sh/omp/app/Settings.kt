@@ -142,6 +142,16 @@ class Settings(context: Context) {
         store.edit().putBoolean("hide_keyboard", on).apply()
     }
 
+    /** Sessions put away from the hub's list, by id. Only this device knows; the conversations stay as they are. */
+    private val _archived = MutableStateFlow(store.getStringSet("archived", null).orEmpty().toSet())
+    val archived: StateFlow<Set<String>> = _archived
+
+    fun setArchived(session: String, archived: Boolean) {
+        if (session in _archived.value == archived) return
+        _archived.value = if (archived) _archived.value + session else _archived.value - session
+        store.edit().putStringSet("archived", _archived.value).apply()
+    }
+
     /** Names for conversations omp has not titled, by session id. */
     fun title(session: String): String? = store.getString("title.$session", null)
     fun setTitle(session: String, title: String?) = store.edit().putString("title.$session", title).apply()

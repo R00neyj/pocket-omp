@@ -539,7 +539,7 @@ class AgentController(
         settings.setTitle(session, null)
         settings.setUnread(session, 0)
         refreshSessions()
-        if (!deleted || sessions.any { it.id == session }) tell(null, say("session.delete_failed"))
+        if (!deleted || sessions.any { it.id == session }) tell(null, say("session.delete_failed")) else settings.setArchived(session, false)
     }
 
     /** Gives a conversation the name the user chose. omp writes it into the session, open or not; agy has no way to, so the app keeps it. */
@@ -931,6 +931,8 @@ class AgentController(
 
     private fun deliver(target: AgentTask, text: String, images: List<Attachment>, command: Boolean = false) {
         val steer = target.running
+        // Gone on with, it belongs in the list again, where its answer is seen.
+        settings.setArchived(target.id, false)
         if (!command && target.transcript.title == null) Format.title(text)?.let {
             target.transcript.title = it
             settings.setTitle(target.id, it)

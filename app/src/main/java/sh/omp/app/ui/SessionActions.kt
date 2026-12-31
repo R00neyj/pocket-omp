@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,6 +45,9 @@ internal fun SessionSheets(session: HubState.Done, onClose: () -> Unit) {
     when (step) {
         Step.Actions -> PickSheet(session.title, onClose) {
             if (session.rename != null) item { Action(Icons.Outlined.Edit, t("session.rename")) { step = Step.Rename } }
+            session.archive?.let { archive ->
+                item { Action(if (session.archived) Icons.Outlined.Unarchive else Icons.Outlined.Archive, t(if (session.archived) "session.unarchive" else "session.archive")) { onClose(); archive() } }
+            }
             if (session.delete != null) item { Action(Icons.Outlined.DeleteOutline, t("session.delete")) { step = Step.Delete } }
         }
         Step.Rename -> RenameSession(session.title, onClose) { session.rename?.invoke(it) }
