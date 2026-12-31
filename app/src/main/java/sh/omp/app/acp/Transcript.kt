@@ -45,15 +45,17 @@ internal fun compactDiff(path: String, old: String?, new: String): Diff {
         added = emptyList()
     } else if (added.size > LINES_SHOWN - removed.size) {
         var end = LINES_SHOWN - removed.size
-        // Ending on the same line, the two would lose it as one they have in common.
-        while (end < added.size && added[end - 1] == removed.lastOrNull()) end++
+        // Ending on the same line, the two would lose it as one they have in common. A lone empty line would be lost too.
+        while (end < added.size && (added[end - 1] == removed.lastOrNull() || end == 1 && added[0].isEmpty())) end++
         added = added.subList(0, end)
     }
-    // A lone empty line would read as no text at all, so it keeps a common neighbour.
+    // A lone empty line would read as no text at all, so it keeps a common neighbour, which must not be a lone empty line either.
     if (removed.singleOrNull() == "" || added.singleOrNull() == "") {
-        val context = listOf(if (head > 0) before[head - 1] else before[before.size - tail])
-        removed = if (head > 0) context + removed else removed + context
-        added = if (head > 0) context + added else added + context
+        // Where only an empty line came or went, the line after it is not empty: it would have been the common one.
+        val following = before.subList(before.size - tail, before.size).take(1)
+        val preceding = if (tail > 0) emptyList() else before.subList(before.subList(0, head).indexOfLast(String::isNotEmpty).coerceAtLeast(0), head)
+        removed = preceding + removed + following
+        added = preceding + added + following
     }
     val shown = added.joinToString("\n")
     return Diff(path, old?.let { removed.joinToString("\n") }, shown, if (shown == new) null else Fingerprint.of(new), counts)

@@ -57,6 +57,16 @@ class TranscriptTest {
             "\n$long" to long,
             "a\nx\nz" to "a\n" + "b\n".repeat(198) + "x\n" + "c\n".repeat(50) + "z",
             "x" to "b\n".repeat(198) + "x\nx\nend",
+            // Room for one added line, and it is empty.
+            (1..199).joinToString("\n") { "old $it" } to "\nnew\nend",
+            "a\n" + (1..199).joinToString("\n") { "old $it" } + "\nz" to "a\n\nnew\nz",
+            // An empty line beside an empty one.
+            "x\n\nb" to "x\n\n\nb",
+            "x\n\n\nb" to "x\n\nb",
+            "x\n" to "x\n\n",
+            "\nb" to "\n\nb",
+            "\n" to "\n\n",
+            "x\n\n" to "x\n",
         )
         for ((old, new) in cases) {
             val diff = compactDiff("f", old, new)
