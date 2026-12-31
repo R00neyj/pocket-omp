@@ -21,6 +21,7 @@ import sh.omp.app.env.Environment
 import sh.omp.app.screen.Handover
 import sh.omp.app.screen.ScreenException
 import sh.omp.app.screen.ScreenService
+import sh.omp.app.screen.Seen
 
 /** What the agent can do on this phone beyond its own shell and file tools. */
 class DeviceTools(private val context: Context, private val environment: Environment) {
@@ -29,7 +30,7 @@ class DeviceTools(private val context: Context, private val environment: Environ
 
     val all = listOf(
         tool("screen_read", "List the visible elements of the app on the phone's screen, with ids to act on. Prefer this to screen_shot; use that when the layout or a picture matters.") {
-            ToolResult(ScreenService.active().read())
+            seen(ScreenService.active().read())
         },
         tool("screen_shot", "Take a screenshot of the phone. Pixels of the image are the coordinates screen_tap and screen_swipe take.") {
             ToolResult("Screenshot", jpeg = ScreenService.active().screenshot())
@@ -47,26 +48,38 @@ class DeviceTools(private val context: Context, private val environment: Environ
         }) {
             val ids = it.array("ids").map { id -> (id as JsonPrimitive).content.toInt() }
             val service = ScreenService.active()
-            ToolResult(if (ids.isNotEmpty()) service.tapAll(ids) else service.tap(it.int("id"), it.int("x"), it.int("y"), it.bool("long") == true))
+            seen(if (ids.isNotEmpty()) service.tapAll(ids) else service.tap(it.int("id"), it.int("x"), it.int("y"), it.bool("long") == true))
         },
-        tool("screen_swipe", "Drag from one point to another; to see further down a list, drag upwards. Returns the screen afterwards.", {
+        tool("screen_scroll", "Scroll a list or page by itself and return everything it passed, then the screen it stopped on. Use this to read or search anything longer than the screen: one call replaces many swipes.", {
+            field("id", "integer", "An element in the list to scroll; the largest one when omitted")
+            field("until", "string", "Stop as soon as this text shows")
+            putJsonObject("direction") {
+                put("type", "string")
+                putJsonArray("enum") { add("down"); add("up") }
+                put("description", "Down when omitted")
+            }
+            field("screens", "integer", "At most this many screens, 1 to $MOST_SCREENS; $SCREENS when omitted")
+        }) {
+            seen(ScreenService.active().scroll(it.int("id"), it.string("direction") == "up", it.string("until"), (it.int("screens") ?: SCREENS).coerceIn(1, MOST_SCREENS)))
+        },
+        tool("screen_swipe", "Drag from one point to another, for example a slider, a map or a row. To see more of a list or page use screen_scroll. Returns the screen afterwards.", {
             listOf("x1", "y1", "x2", "y2").forEach { field(it, "integer", "") }
         }, listOf("x1", "y1", "x2", "y2")) {
-            ToolResult(ScreenService.active().swipe(it.need("x1"), it.need("y1"), it.need("x2"), it.need("y2")))
+            seen(ScreenService.active().swipe(it.need("x1"), it.need("y1"), it.need("x2"), it.need("y2")))
         },
         tool("screen_type", "Replace the text of an input field. Returns the screen afterwards.", {
             field("id", "integer", "Field id from screen_read; the focused field when omitted")
             field("text", "string", "")
             field("submit", "boolean", "Press enter afterwards")
         }, listOf("text")) {
-            ToolResult(ScreenService.active().type(it.int("id"), it.string("text").orEmpty(), it.bool("submit") == true))
+            seen(ScreenService.active().type(it.int("id"), it.string("text").orEmpty(), it.bool("submit") == true))
         },
         tool("screen_key", "Press a system button. Returns the screen afterwards. Do not press home to finish; call screen_done.", {
             putJsonObject("key") {
                 put("type", "string")
                 putJsonArray("enum") { ScreenService.KEYS.keys.forEach { add(it) } }
             }
-        }, listOf("key")) { ToolResult(ScreenService.active().key(it.string("key").orEmpty())) },
+        }, listOf("key")) { seen(ScreenService.active().key(it.string("key").orEmpty())) },
         tool("screen_done", "Call this when you need no more screen actions but have other work left, such as files, commands, a service or a long answer. Takes the control card away and brings the user back to the conversation. Not needed right before you end your turn, and never after screen_handover. Using the screen again later is fine.") {
             ToolResult("The user has the screen back. Go on with the rest; to use an app again, start with app_open.")
         },
@@ -94,7 +107,7 @@ class DeviceTools(private val context: Context, private val environment: Environ
         tool("app_list", "List the phone's launchable apps with their package names.") { ToolResult(apps()) },
         tool("app_open", "Open an app by package name. Returns the screen afterwards.", {
             field("package", "string", "")
-        }, listOf("package")) { ToolResult(ScreenService.active().open(it.string("package").orEmpty())) },
+        }, listOf("package")) { seen(ScreenService.active().open(it.string("package").orEmpty())) },
         tool("url_open", "Show a web page, such as a local dev server, in the phone's browser. Works while the omp app is in front.", {
             field("url", "string", "http or https")
         }, listOf("url")) { arguments ->
@@ -149,10 +162,17 @@ class DeviceTools(private val context: Context, private val environment: Environ
         }
     } else call)
 
+    private fun seen(screen: Seen) = ToolResult(screen.text, screen.jpeg)
+
     private fun JsonObjectBuilder.field(name: String, type: String, description: String) = putJsonObject(name) {
         put("type", type)
         if (description.isNotEmpty()) put("description", description)
     }
 
     private fun JsonObject.need(name: String) = int(name) ?: throw IllegalArgumentException("$name is required")
+
+    private companion object {
+        const val SCREENS = 10
+        const val MOST_SCREENS = 30
+    }
 }
