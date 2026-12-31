@@ -4,7 +4,7 @@ plugins {
 }
 
 // The release tag is this with a "v" in front; see docs/release.md.
-val appVersion = "0.1.6"
+val appVersion = "0.1.7"
 // -Pdev builds an app of its own, to try things beside the real one without touching its data.
 val dev = providers.gradleProperty("dev").isPresent
 val releaseKeystore: String? = System.getenv("OMP_KEYSTORE_FILE")?.takeIf { it.isNotEmpty() }
