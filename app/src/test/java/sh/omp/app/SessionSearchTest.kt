@@ -1,5 +1,6 @@
 package sh.omp.app
 
+import sh.omp.app.ui.spoken
 import java.io.File
 import java.nio.file.Files
 import java.text.Normalizer
@@ -59,6 +60,7 @@ class SessionSearchTest {
         fun line(role: String, content: String) = """{"type":"message","id":"a","message":{"role":"$role","content":$content}}"""
         assertEquals("안녕", said(line("user", """[{"type":"text","text":"안녕"}]""")))
         assertEquals("안녕", said(line("user", "\"안녕\"")))
+        assertNull(spoken(line("user", "\"안녕\""))!!.at)
         assertEquals("굵게 a", said(line("assistant", """[{"type":"thinking","thinking":"비밀"},{"type":"text","text":"**굵게** a"}]""")))
         assertNull(said(line("toolResult", """[{"type":"text","text":"안녕"}]""")))
         assertNull(said("""{"type":"custom","data":{"role":"user"}}"""))

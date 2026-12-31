@@ -1,5 +1,6 @@
 package sh.omp.app.ui
 
+import java.time.Instant
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -55,20 +56,27 @@ internal class SessionTexts(private val folder: File) {
     }
 }
 
-/** The text of a session file's [line] when it is a message of the user or the agent, as the conversation shows it. */
-internal fun said(line: String): String? {
+/** A message of the user or the agent, as the conversation shows it. */
+internal class Spoken(val user: Boolean, val text: String, val at: Instant?)
+
+internal fun said(line: String): String? = spoken(line)?.text
+
+/** What a session file's [line] says, null when it is no such message. */
+internal fun spoken(line: String): Spoken? {
     // Told apart without parsing: the results of tools are long.
     val role = line.indexOf("\"role\":\"").takeIf { it >= 0 && line.startsWith("{\"type\":\"message\"") } ?: return null
     val user = line.startsWith("user\"", role + 8)
     if (!user && !line.startsWith("assistant\"", role + 8)) return null
-    val message = try {
-        (Json.parseToJsonElement(line) as? JsonObject)?.obj("message") ?: return null
+    val entry = try {
+        Json.parseToJsonElement(line) as? JsonObject ?: return null
     } catch (_: SerializationException) {
         return null
     }
+    val message = entry.obj("message") ?: return null
     val text = (message["content"] as? JsonPrimitive)?.content
         ?: message.array("content").mapNotNull { part -> (part as? JsonObject)?.takeIf { it.string("type") == "text" }?.string("text") }.joinToString("\n")
-    return (if (user) AppContext.split(text).text else plainText(text)).ifBlank { null }
+    val shown = (if (user) AppContext.split(text).text else plainText(text)).ifBlank { return null }
+    return Spoken(user, shown, entry.string("timestamp")?.let { runCatching { Instant.parse(it) }.getOrNull() })
 }
 
 /** One line of [text] from a little before the first match. */

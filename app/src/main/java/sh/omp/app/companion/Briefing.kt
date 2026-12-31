@@ -64,6 +64,7 @@ class Briefing(private val app: App) {
             todos = found.todos.map(::todoLine),
             done = app.todos.recentlyDone().map(::todoLine),
             told = told(NewsStore(app).all.value, now, zone),
+            chat = found.chat,
             services = found.services ?: listOf("Connected services" to listOf("could not be read in time")),
             setOff = schedule.given != null,
             care = care,
@@ -103,6 +104,7 @@ class Briefing(private val app: App) {
         return Gathered(
             events, schedule.given ?: notices(since), app.todos.open(),
             withTimeoutOrNull(SERVICE_TIMEOUT.toMillis()) { services(since) },
+            app.settings.companion?.let { withContext(Dispatchers.IO) { recentChat(app.environment.sessions, it, now, zone) } }.orEmpty(),
         )
     }
 
@@ -234,6 +236,11 @@ private const val SYSTEM = "You write one short notice that a phone app shows th
     "A notification is marked unread or read; answered conversations are already left out. Read does not prove that the user " +
     "answered, and a reply often leaves no trace: for a read message say it is uncertain whether it was answered, never that it was not. " +
     "Never bring up again what an earlier notice marked done was about, or a to-do that is already done. " +
+    "The recent chat comes before every other source, for the user speaks for themselves there. What they said they did, sent or answered, " +
+    "will do themselves, dropped or do not want to hear of is settled: do not bring it up or propose work on it, even when a notification " +
+    "about it is unread or an event or to-do still stands. Only the user settles something: a draft, an offer or a hand-over by the assistant " +
+    "does not. Work out from the lines before what such words are about; when that is not clear, settle nothing. Something new since then, " +
+    "such as a later message from the same person, is worth telling, and then only that. " +
     "Do not repeat what the other earlier notices told, unless it changed or is due now; then say only what is new. " +
     "What the user asked for with this notice is always worth telling. Otherwise, when there is nothing worth telling, set silent to true. " +
     "Proposals are optional offers of work the user may hand over; each prompt is a complete request in the user's words."
@@ -253,6 +260,8 @@ private const val CARE_TASK = "Nobody asked for a notice now: the app looks afte
 private const val MAX_LINES = 100
 private const val MAX_LINE = 300
 private const val MAX_NOTE = 500
+/** A chat line comes cut, with its time and who said it. */
+private const val MAX_SAID = 500
 private const val MAX_ADDRESS = 300
 /** A fact, its source and its address whole. */
 private const val MAX_FINDING = 800
@@ -288,6 +297,7 @@ internal data class BriefInput(
     val todos: List<String> = emptyList(),
     val done: List<String> = emptyList(),
     val told: List<String> = emptyList(),
+    val chat: List<String> = emptyList(),
     val services: List<Pair<String, List<String>>> = emptyList(),
     val setOff: Boolean = false,
     val care: Boolean = false,
@@ -342,6 +352,7 @@ internal fun writePrompt(input: BriefInput, findings: List<String>?, fence: Stri
     section("To-dos done lately", input.done, MAX_NOTE)
     for ((title, lines) in input.services) section(title, lines)
     section("Earlier notices, oldest first", input.told)
+    section("Recent chat between the user and the assistant, oldest first", input.chat, MAX_SAID)
     if (findings != null && !input.care) section("Found on the web", findings, MAX_FINDING)
     append("</data-").append(fence).append(">\n")
 }

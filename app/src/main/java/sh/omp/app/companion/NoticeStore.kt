@@ -19,6 +19,8 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -32,9 +34,16 @@ data class Notice(val app: String, val appName: String, val title: String, val t
 /** How a notice's state is written for the agent. */
 internal val Seen.word get() = name.lowercase()
 
-/** What the briefing is told: answered conversations are done with. */
-internal fun briefLines(notices: List<Notice>): List<String> =
-    notices.filter { it.seen != Seen.Answered }.map { "${it.appName} [${it.seen.word}] · ${it.title}: ${it.text}" }
+/**
+ * What the briefing is told: answered conversations are done with. The time tells a message from before the user said they
+ * answered from one that came after. Of a long conversation the end stays, which is new.
+ */
+internal fun briefLines(notices: List<Notice>, zone: ZoneId = ZoneId.systemDefault()): List<String> =
+    notices.filter { it.seen != Seen.Answered }.map { "${NOTICE_TIME.format(it.at.atZone(zone))} ${it.appName} [${it.seen.word}] · ${it.title}: ${it.text.takeLast(NOTICE_TEXT)}" }
+
+private val NOTICE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+/** The briefing cuts each line at its end. */
+private const val NOTICE_TEXT = 200
 
 /** Opened, or taken back by its own app. Swiping it away says nothing about having read it. */
 private fun meansRead(reason: Int) = reason == NotificationListenerService.REASON_CLICK ||

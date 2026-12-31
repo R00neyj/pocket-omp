@@ -116,7 +116,7 @@ class ScheduleTest {
     private val private = BriefInput(
         Instant.EPOCH, seoul, "ko", "the Nasdaq", late = Duration.ofMinutes(5), skill = "SKILL", notes = listOf("NOTE"),
         events = listOf("SECRET-event"), notices = listOf("SECRET-notice"), tasks = listOf("SECRET-task"),
-        todos = listOf("SECRET-todo"), done = listOf("SECRET-done"), told = listOf("SECRET-news"),
+        todos = listOf("SECRET-todo"), done = listOf("SECRET-done"), told = listOf("SECRET-news"), chat = listOf("SECRET-chat"),
         services = listOf("SECRET-title" to listOf("SECRET-mail")),
     )
 
@@ -138,7 +138,7 @@ class ScheduleTest {
     fun findingsAreInsideTheDataBlockAndAFailedSearchIsSaid() {
         val prompt = writePrompt(private, listOf("FOUND (Source)"), "x1")
         val data = prompt.substringAfter("<data-x1>").substringBefore("</data-x1>")
-        assertTrue("FOUND (Source)" in data && "SECRET-mail" in data && "SECRET-todo" in data)
+        assertTrue("FOUND (Source)" in data && "SECRET-mail" in data && "SECRET-todo" in data && "SECRET-chat" in data)
         assertFalse("web search failed" in prompt)
         assertTrue("web search failed" in writePrompt(private, null, "x1").substringBefore("<data-x1>"))
     }

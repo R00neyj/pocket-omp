@@ -46,6 +46,7 @@ internal data class Gathered(
     val notices: List<String>,
     val todos: List<Todo>,
     val services: List<Pair<String, List<String>>>?,
+    val chat: List<String> = emptyList(),
 )
 
 private const val MAX_TOLD = 500

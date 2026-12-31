@@ -115,7 +115,7 @@ class NoticeTest {
         store.removed("2", NotificationListenerService.REASON_APP_CANCEL)
         store.removed("3", NotificationListenerService.REASON_CANCEL)
         assertEquals(listOf(Seen.Read, Seen.Read, Seen.Unread), store().states())
-        assertEquals("com.kakao.talk [read] · 엄마: 눌러서 염", briefLines(store.recent(Instant.EPOCH)).first())
+        assertTrue(Regex("\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d com\\.kakao\\.talk \\[read] · 엄마: 눌러서 염").matches(briefLines(store.recent(Instant.EPOCH)).first()))
     }
 
     @Test
