@@ -208,11 +208,11 @@ internal fun DayBars(days: List<Day>) {
     }
 }
 
-/** With [provider], only the accounts of the one in use, if omp knows any. */
+/** With [provider], only the accounts of the one in use. An API key has no limits, and those of another account would mislead. */
 @Composable
 internal fun LimitList(limits: Limits?, provider: String? = null, onRetry: () -> Unit) = Column {
     Text(t("usage.limits"), style = Type.bodyStrong, color = colors.ink)
-    val accounts = limits?.accounts
+    val accounts = limits?.accounts?.filter { provider == null || it.provider == provider }
     when {
         limits == null -> Text(t("usage.loading"), style = Type.caption, color = colors.ink3)
         accounts == null -> {
@@ -224,7 +224,7 @@ internal fun LimitList(limits: Limits?, provider: String? = null, onRetry: () ->
         else -> {
             val language = LocalLanguage.current
             val now = System.currentTimeMillis()
-            for (account in accounts.filter { it.provider == provider }.ifEmpty { accounts }) Column(Modifier.padding(top = space8), Arrangement.spacedBy(space12)) {
+            for (account in accounts) Column(Modifier.padding(top = space8), Arrangement.spacedBy(space12)) {
                 Text(listOfNotNull(providerName(account.provider), account.account).joinToString(" · "), style = Type.body, color = colors.ink)
                 if (account.limits.isEmpty()) Text(t("usage.account_none"), style = Type.caption, color = colors.ink3)
                 for (limit in account.limits) Column(verticalArrangement = Arrangement.spacedBy(space4)) {
