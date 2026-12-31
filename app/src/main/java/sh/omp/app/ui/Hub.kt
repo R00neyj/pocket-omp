@@ -1,7 +1,6 @@
 package sh.omp.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -296,7 +295,7 @@ private fun Ask(item: HubState.Waiting, modifier: Modifier) = Card(modifier.fill
 @Composable
 private fun AssistantRow(item: HubState.Assistant, modifier: Modifier) = Row(
     modifier.fillMaxWidth().pressable(item.open, shape = RoundedCornerShape(16.dp), role = Role.Button, tap = Tap.Agent).background(colors.card, RoundedCornerShape(16.dp))
-        .border(2.dp, Brush.linearGradient(listOf(colors.ompfill, colors.run)), RoundedCornerShape(16.dp))
+        .turningOutline(16.dp, working = item.running)
         .heightIn(min = 64.dp).padding(horizontal = space12, vertical = space8).semantics(mergeDescendants = true) {},
     Arrangement.spacedBy(space12), Alignment.CenterVertically,
 ) {

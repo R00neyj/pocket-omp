@@ -3,12 +3,7 @@ package sh.omp.app.ui
 import sh.omp.app.acp.Fill
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.Lifecycle
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.FloatState
-import android.os.SystemClock
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import android.animation.ValueAnimator
@@ -818,24 +813,6 @@ private fun rememberSpeech(onHeard: (String) -> Unit): (() -> Unit)? {
 /** omp's own words in every language: people know these from the models themselves. */
 internal fun effort(id: String, name: String): String = id.ifBlank { name }
 
-/** How far the light has run, 0 to 1. Null when it stands still: something waits for the user, or the phone has animations off. */
-@Composable
-private fun rememberRun(light: PlanetState?): FloatState? {
-    if (light != PlanetState.Run || !ValueAnimator.areAnimatorsEnabled()) return null
-    // Read only while drawing. At 30 steps a second, as a task may run for an hour.
-    val at = remember { mutableFloatStateOf(0f) }
-    val owner = LocalLifecycleOwner.current
-    LaunchedEffect(owner) {
-        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) {
-                at.floatValue = SystemClock.uptimeMillis() % RUN_MS / RUN_MS.toFloat()
-                delay(33)
-            }
-        }
-    }
-    return at
-}
-
 private const val RUN_MS = 1_800L
 
 /** The colour of what is filled, null while there is nothing to mind. */
@@ -876,7 +853,8 @@ private fun DrawScope.light(color: Color, run: FloatState?, filled: Float, y: Fl
  */
 @Composable
 private fun Gauge(usage: Usage?, compaction: Compaction?, compactions: Int, light: PlanetState?, onOpen: () -> Unit) {
-    val run = rememberRun(light)
+    // Stands still while something waits for the user.
+    val run = if (light == PlanetState.Run) rememberTurn(RUN_MS) else null
     val shine = if (light == PlanetState.Wait) colors.ompfill else colors.ink
     val percent = usage?.let { Format.percent(it.used, it.size) } ?: return Spacer(
         // The first answer has no fill to show yet.
