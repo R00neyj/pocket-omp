@@ -6,7 +6,10 @@ import sh.omp.app.acp.AgyEngine
 import sh.omp.app.acp.OmpEngine
 import sh.omp.app.acp.ProjectChoice
 import sh.omp.app.env.Agy
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import sh.omp.app.companion.Briefing
 import sh.omp.app.companion.Memories
 import sh.omp.app.companion.Shared
@@ -113,6 +116,13 @@ class App : Application() {
         agent = AgentController(this, environment, settings, tools, memories, skills, news, OmpEngine(environment, tools), project, fleet)
         agy = AgentController(this, environment, settings, tools, memories, skills, news, AgyEngine(environment, agyInstall), project, fleet)
         schedules.arm(retry = true)
+        MainScope().launch {
+            combine(environment.progress, agyInstall.progress) { tools, agy -> tools ?: agy }.conflate().collect {
+                KeepAliveService.installing(this@App, it)
+                // Android drops notifications that change more often.
+                if (it != null) delay(500)
+            }
+        }
         MainScope().launch { watches.refresh() }
         Briefing.notices = { since -> briefLines(notices.recent(since)) }
         Briefing.skill = { skills.text("briefing") }

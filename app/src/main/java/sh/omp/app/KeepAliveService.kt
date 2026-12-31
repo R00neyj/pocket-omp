@@ -1,5 +1,6 @@
 package sh.omp.app
 
+import sh.omp.app.env.Progress
 import sh.omp.app.i18n.say
 import android.app.Notification
 import android.app.NotificationChannel
@@ -11,7 +12,7 @@ import android.content.Intent
 import android.os.IBinder
 import android.os.PowerManager
 
-/** Keeps the app process, and the agent running under it, alive while the app is in the background. */
+/** Keeps the app process, and the agent or the install running in it, alive while the app is in the background. Android stops the downloads of an app without it. */
 class KeepAliveService : Service() {
     private lateinit var wakeLock: PowerManager.WakeLock
 
@@ -26,13 +27,15 @@ class KeepAliveService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             (application as App).agents.forEach { it.stop() }
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            stop(this)
             return START_NOT_STICKY
         }
-        val busy = intent?.getBooleanExtra(EXTRA_BUSY, false) == true
-        startForeground(ID_STATUS, status(busy))
-        if (busy) wakeLock.acquire(MAX_TURN_MS) else wakeLock.release()
+        startForeground(ID_STATUS, status(this))
+        if (intent?.action == ACTION_END) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            // Not when it was started again meanwhile.
+            stopSelf(startId)
+        } else if (agentsBusy == true || install != null) wakeLock.acquire(MAX_TURN_MS) else wakeLock.release()
         return START_NOT_STICKY
     }
 
@@ -41,35 +44,64 @@ class KeepAliveService : Service() {
         super.onDestroy()
     }
 
-    private fun status(busy: Boolean): Notification {
-        channel(this, CHANNEL_STATUS, say("notification.status"), NotificationManager.IMPORTANCE_LOW)
-        val stop = PendingIntent.getService(
-            this, 1, Intent(this, KeepAliveService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
-        )
-        return Notification.Builder(this, CHANNEL_STATUS)
-            .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle(if (busy) say("notification.busy") else say("notification.idle"))
-            .setContentIntent(openApp(this))
-            .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, say("notification.quit"), stop).build())
-            .build()
-    }
-
+    /** Main thread only. */
     companion object {
         private const val ACTION_STOP = "stop"
-        private const val EXTRA_BUSY = "busy"
+        private const val ACTION_END = "end"
         private const val CHANNEL_STATUS = "status"
         private const val CHANNEL_ALERT = "alert"
         private const val ID_STATUS = 1
         private const val ID_ALERT = 2
         private const val MAX_TURN_MS = 60 * 60 * 1000L
 
+        private var started = false
+        /** Null while no agent runs. */
+        private var agentsBusy: Boolean? = null
+        private var install: Progress? = null
+
         fun update(context: Context, busy: Boolean) {
-            context.startForegroundService(Intent(context, KeepAliveService::class.java).putExtra(EXTRA_BUSY, busy))
+            agentsBusy = busy
+            apply(context)
         }
 
+        /** No agent runs any more. An install goes on. */
         fun stop(context: Context) {
-            context.stopService(Intent(context, KeepAliveService::class.java))
+            agentsBusy = null
+            apply(context)
+        }
+
+        /** Null once nothing is being installed. */
+        fun installing(context: Context, progress: Progress?) {
+            val same = (progress == null) == (install == null)
+            install = progress
+            if (!same) apply(context)
+            else if (progress != null) context.getSystemService(NotificationManager::class.java).notify(ID_STATUS, status(context))
+        }
+
+        private fun apply(context: Context) {
+            val needed = agentsBusy != null || install != null
+            if (!needed && !started) return
+            started = needed
+            // Ended by a command too: stopping it from outside before it has shown its notification crashes the app.
+            context.startForegroundService(Intent(context, KeepAliveService::class.java).setAction(if (needed) null else ACTION_END))
+        }
+
+        private fun status(context: Context): Notification {
+            channel(context, CHANNEL_STATUS, say("notification.status"), NotificationManager.IMPORTANCE_LOW)
+            val builder = Notification.Builder(context, CHANNEL_STATUS)
+                .setSmallIcon(R.drawable.ic_notify)
+                .setContentIntent(openApp(context))
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+            val running = install
+            if (running != null) return builder.setContentTitle(say("notification.installing")).setContentText(running.label)
+                .setProgress(100, (running.fraction * 100).toInt(), false).build()
+            val stop = PendingIntent.getService(
+                context, 1, Intent(context, KeepAliveService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
+            )
+            return builder.setContentTitle(say(if (agentsBusy == true) "notification.busy" else "notification.idle"))
+                .addAction(Notification.Action.Builder(null, say("notification.quit"), stop).build())
+                .build()
         }
 
         /** Carries no approve action: an agent driving the screen could press it. Pressing it opens this app, or [open]. */

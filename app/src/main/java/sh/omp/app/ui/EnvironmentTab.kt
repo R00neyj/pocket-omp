@@ -52,6 +52,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import sh.omp.app.App
+import sh.omp.app.KeepAliveService
 import sh.omp.app.acp.AgyLogin
 import sh.omp.app.acp.OmpLogin
 import sh.omp.app.update.compareVersions
@@ -59,6 +60,7 @@ import sh.omp.app.acp.providerName
 import sh.omp.app.env.Bundle
 import sh.omp.app.env.Environment
 import sh.omp.app.env.InstallException
+import sh.omp.app.i18n.say
 import sh.omp.app.i18n.t
 import java.io.IOException
 
@@ -80,12 +82,23 @@ internal class Installer(private val app: App) {
                 val result = app.environment.install(names, refresh)
                 if (restart) app.agent.restart()
                 failed = result
+                tell("notification.installed", say("notification.install_look"))
             } catch (e: InstallException) {
-                error = e.message
+                fail(e)
             } catch (e: IOException) {
-                error = e.message
+                fail(e)
             }
         }
+    }
+
+    private fun fail(e: Exception) {
+        error = e.message
+        tell("notification.install_failed", e.message.orEmpty())
+    }
+
+    /** For someone who went to another app meanwhile. */
+    private fun tell(title: String, text: String) {
+        if (!app.agent.visible) KeepAliveService.alert(app, say(title), text)
     }
 }
 
