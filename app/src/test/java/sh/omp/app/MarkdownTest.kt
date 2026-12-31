@@ -25,7 +25,7 @@ class MarkdownTest {
     @Test
     fun aGrowingTextParsesAsTheWholeWould() {
         val sample = listOf(
-            "# 제목", "", "문단 **굵게**", "이어지는 줄[^1]", "  ", "- [ ] 할 일", "  - [x] 끝", "1. 하나", "",
+            "# 제목", "", "$$", "x^2", "$$", "", "$$", "닫히지 않음", "", "$$ y $$", "", "문단 **굵게**", "이어지는 줄[^1]", "  ", "- [ ] 할 일", "  - [x] 끝", "1. 하나", "",
             "```kotlin", "val a = 1", "", "> not a quote", "```", "",
             "> [!WARNING]", "> 조심", ">", "> ```", "> x", "", "> 다음",
             "<details><summary>더 보기</summary>", "", "- a", "<details>", "", "b", "</details>", "", "</details>", "",
@@ -62,6 +62,28 @@ class MarkdownTest {
         parseMarkdown("<details>\n" + "\n".repeat(90_000))
         // Deep nesting ends in plain text instead of an overflow.
         parseMarkdown(">".repeat(5000) + " x")
+    }
+
+    @Test
+    fun formulasAreToldFromMoneyAndShell() {
+        fun formulas(text: String) = inline(text, DarkColors).let { shown ->
+            assertEquals(text.replace("**", ""), shown.text)
+            shown.getStringAnnotations(0, shown.length).filter { it.item.startsWith("formula:") }.map { it.item.removePrefix("formula:") }
+        }
+        assertEquals(listOf("x^2", "a_1 * b * c"), formulas("값은 \$x^2\$이고 **\$a_1 * b * c\$**"))
+        assertEquals(listOf("a", "b", "c"), formulas("\$`a`\$, \\(b\\), \$\$c\$\$"))
+        for (plain in listOf("\$5 and \$10", "\$5~\$10", "\$HOME/bin:\$PATH", "echo \$a \$b", "\\\$x\$ y", "US\$x\$", "\$ x \$", "\$\$"))
+            assertEquals(plain, emptyList<String>(), formulas(plain))
+        assertEquals("값 \$x\$", plainText("값 \$x\$"))
+    }
+
+    @Test
+    fun formulasOnTheirOwnLines() {
+        val x = Block.Math("x")
+        assertEquals(listOf(Block.Paragraph("a"), x, Block.Paragraph("b"), x, x, Block.Math("x\ny")), parseMarkdown("a\n\$\$x\$\$\nb\n\\[\nx\n\\]\n```math\nx\n```\n\$\$\nx\ny\n\$\$"))
+        // Not closed before a blank line, or with words after it: only text.
+        assertEquals(listOf(Block.Paragraph("\$\$\na"), Block.Paragraph("b")), parseMarkdown("\$\$\na\n\nb"))
+        assertEquals(listOf(Block.Paragraph("\$\$x\$\$ 입니다")), parseMarkdown("\$\$x\$\$ 입니다"))
     }
 
     @Test

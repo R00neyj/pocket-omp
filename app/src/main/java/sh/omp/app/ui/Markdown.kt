@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
@@ -73,6 +74,8 @@ sealed interface Block {
     data class Item(val marker: String, val indent: Int, val text: String, val done: Boolean? = null) : Block
 
     data class Code(val text: String, val language: String = "") : Block
+    /** TeX on lines of its own. */
+    data class Math(val text: String) : Block
     /** [kind] is set for GitHub's alerts, such as "warning". */
     data class Quote(val kind: String?, val blocks: List<Block>) : Block
     data object Rule : Block
@@ -92,7 +95,16 @@ private val ITEM = Regex("^(\\s*)([-*+]|\\d+[.)])\\s+(.*)")
 // Not CommonMark on purpose: bold and italics must render with a Korean particle attached (**"결제"**를), and
 // `\w` would count Hangul on Android, so italics only refuse ASCII word characters as neighbours.
 private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)|(?<![A-Za-z0-9_*])\\*([^*\\s][^*]*)\\*(?![A-Za-z0-9_])|<?(https?://$URL_PART+)>?" +
-    "|~~(.+?)~~|\\[\\^([^\\]\\s]+)]|!\\[([^\\]]*)]\\(([^)\\s]+)(?:\\s+\"[^\"]*\")?\\)")
+    "|~~(.+?)~~|\\[\\^([^\\]\\s]+)]|!\\[([^\\]]*)]\\(([^)\\s]+)(?:\\s+\"[^\"]*\")?\\)" +
+    // Formulas. A dollar beside a space, a digit or a word is money or a shell variable. The last form is not GitHub's, but models write it.
+    // \x24 is the dollar, which Kotlin would read as the start of a name.
+    """|(?<![\\\x24])\x24\x24([^\x24]+)\x24\x24|(?<![\\\x24A-Za-z0-9])\x24`([^`]+)`\x24""" +
+    """|(?<![\\\x24A-Za-z0-9])\x24(?![\s\x24])((?:\\.|[^\x24\\\n`])+)(?<!\s)\x24(?![A-Za-z0-9\x24])|\\\((.+?)\\\)""")
+
+/** The TeX of a match of [INLINE], or null when it is something else. */
+private fun formula(match: MatchResult): String? = match.groupValues.drop(FORMULA_GROUPS).firstOrNull(String::isNotEmpty)?.trim()?.ifEmpty { null }
+
+private const val FORMULA_GROUPS = 11
 
 /**
  * A Korean particle follows an address without a space, so Hangul ends one, except where a name in it begins.
@@ -274,8 +286,23 @@ private fun parse(source: String, depth: Int, settle: ((lines: Int, blocks: Int)
             // An unclosed fence is one still streaming in.
             while (i < lines.size && !(lines[i].trim().startsWith(fence) && lines[i].trim().all { it == '`' })) code += lines[i++]
             i++
-            blocks += Block.Code(code.joinToString("\n"), language)
+            val text = code.joinToString("\n")
+            blocks += if (language.equals("math", ignoreCase = true)) Block.Math(text) else Block.Code(text, language)
             continue
+        }
+        val mathEnd = if (trimmed.startsWith("$$")) "$$" else if (trimmed.startsWith("\\[")) "\\]" else null
+        if (mathEnd != null) {
+            // A blank line ends TeX too, so what is not closed by then is only text.
+            val body = StringBuilder(trimmed.drop(2))
+            var next = i
+            while (body.indexOf(mathEnd) < 0 && next < lines.size && lines[next].isNotBlank()) body.append('\n').append(lines[next++])
+            val end = body.indexOf(mathEnd)
+            if (end >= 0 && body.substring(end + 2).isBlank() && body.substring(0, end).isNotBlank()) {
+                flush()
+                i = next
+                blocks += Block.Math(body.substring(0, end).trim())
+                continue
+            }
         }
         if (depth < DEEPEST && QUOTE.containsMatchIn(line)) {
             flush()
@@ -368,7 +395,9 @@ internal fun inline(text: String, colors: Colors, fresh: Int = 0, ink: Color = c
         append(text, at, match.range.first)
         at = match.range.last + 1
         val (code, bold, label, url, italic, bare, struck, note, alt, picture) = match.destructured
+        val formula = formula(match)
         when {
+            formula != null -> appendInlineContent(FORMULA + formula, match.value)
             code.isNotEmpty() -> withStyle(SpanStyle(fontFamily = Type.code.fontFamily, fontSize = Type.code.fontSize, background = colors.card)) {
                 if (ADDRESS.matches(code) && trimAddress(code) == code) link(code, code) else append(code)
             }
@@ -477,7 +506,8 @@ private fun BlockView(block: Block, previous: Block?, fading: Int) {
             )
             TalkText(remember(block, colors, fading) { inline(block.text, colors, fading) }, style = Type.body)
         }
-        is Block.Code -> CodeBlock(block, spaced)
+        is Block.Code -> if (block.language.equals("mermaid", ignoreCase = true)) Diagram(block.text, spaced) { CodeBlock(block, spaced) } else CodeBlock(block, spaced)
+        is Block.Math -> Formula(block.text, spaced)
         is Block.Quote -> Quote(block, spaced, fading)
         is Block.Details -> Details(block, spaced, fading)
         is Block.Rule -> HorizontalDivider(Modifier.padding(top = top + space4, bottom = space4), color = colors.line)

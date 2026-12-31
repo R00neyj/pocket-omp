@@ -69,6 +69,8 @@ This app would not exist without these projects.
 | [Kotlin](https://kotlinlang.org), [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines), [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) | Apache 2.0 |
 | [Apache Commons Compress](https://commons.apache.org/proper/commons-compress/) | Apache 2.0 |
 | [XZ for Java](https://tukaani.org/xz/java.html) | 0BSD |
+| [Mermaid](https://mermaid.js.org) | MIT |
+| [MathJax](https://www.mathjax.org) | Apache 2.0 |
 | [Pretendard](https://github.com/orioncactus/pretendard), [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | OFL 1.1 |
 
 The license texts are in the app under Settings > About > Open-source licenses. Tools you install follow their own licenses.

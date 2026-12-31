@@ -129,7 +129,8 @@ internal fun TalkText(
     maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip, onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
     val find = LocalFind.current
-    if (find == null) return Text(text, modifier, style = style, color = color, softWrap = softWrap, maxLines = maxLines, overflow = overflow, onTextLayout = onTextLayout)
+    val formulas = formulas(text, style)
+    if (find == null) return Text(text, modifier, style = style, color = color, softWrap = softWrap, maxLines = maxLines, overflow = overflow, inlineContent = formulas, onTextLayout = onTextLayout)
     val colors = colors
     val shown = remember(text, find, colors) { text.marked(find.words, colors, talk = true) }
     val first = remember(text, find) { find.words.places(text.text, talk = true).firstOrNull()?.first }
@@ -145,11 +146,11 @@ internal fun TalkText(
             onDispose { find.spots -= spot }
         }
         return Text(
-            shown, modifier.onGloballyPositioned { laid[0] = it }, style = style, color = color, softWrap = softWrap, maxLines = maxLines, overflow = overflow,
+            shown, modifier.onGloballyPositioned { laid[0] = it }, style = style, color = color, softWrap = softWrap, maxLines = maxLines, overflow = overflow, inlineContent = formulas,
             onTextLayout = { laid[1] = it; onTextLayout(it) },
         )
     }
-    Text(shown, modifier, style = style, color = color, softWrap = softWrap, maxLines = maxLines, overflow = overflow, onTextLayout = onTextLayout)
+    Text(shown, modifier, style = style, color = color, softWrap = softWrap, maxLines = maxLines, overflow = overflow, inlineContent = formulas, onTextLayout = onTextLayout)
 }
 
 /** Under the title while a search is shown: which match, the way to the others, and the end of it. */

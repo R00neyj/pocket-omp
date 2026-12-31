@@ -165,7 +165,7 @@ omp의 설정 전부(700개가 넘는다)를 찾아 바꾼다. 페이지를 열 
 
 [시작하기 전에](setup.md#시작하기-전에) 안내는 동의 버튼 없이 다시 볼 수 있다(`NoticePage`). 설정 검색에서 연다.
 
-오픈소스 라이선스는 `assets/licenses`에 원문이 있는 것만 늘어놓는다: omp(MIT), Pretendard(OFL), JetBrains Mono(OFL), omp-i18n-ko(MIT). 누르면 원문을 보여 준다.
+오픈소스 라이선스는 `assets/licenses`에 원문이 있는 것만 늘어놓는다: omp(MIT), Pretendard(OFL), JetBrains Mono(OFL), omp-i18n-ko(MIT), 앱에 넣은 라이브러리(Mermaid, MathJax 등). 누르면 원문을 보여 준다.
 
 ## 대화에서 쓰는 / 명령
 

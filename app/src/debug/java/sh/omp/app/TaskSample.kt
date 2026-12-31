@@ -109,6 +109,10 @@ private fun Transcript.fill(name: String) {
         usage(967_000, 1_000_000, 1234.5)
         return
     }
+    if (name == "task-draw") {
+        entries += Entry.Agent(DRAWN, null)
+        return
+    }
     entries += Entry.User("환불 금액이 음수로 나오는 문제를 고치고 배포해 줘")
     entries += tool(1, "Edit refund.ts", "refund.ts 수정", kind = "edit", diffs = listOf(Diff("src/refund.ts", "a\n  total - discount - discount\nb", "a\n  total - discount\nb")))
     entries += tool(2, "npm test", "테스트 실행", output = "24 passed")
@@ -120,6 +124,38 @@ private fun Transcript.fill(name: String) {
     update("""{"sessionUpdate":"plan","entries":[{"content":"a","status":"completed"},{"content":"b","status":"completed"},{"content":"c","status":"in_progress"}]}""")
     usage(420_000, 1_000_000, 1.84)
 }
+
+/** Diagrams and formulas, the last of each written wrong. */
+private val DRAWN = """
+질량과 에너지는 ${'$'}E=mc^2${'$'}이고, ${'$'}\frac{a}{b}${'$'}처럼 높은 것과 ${'$'}\sum_{i=1}^n x_i${'$'}도 줄 안에 들어가요. 값은 ${'$'}5예요.
+
+${'$'}${'$'}
+\int_0^\infty e^{-x^2}\,dx=\frac{\sqrt{\pi}}{2},\quad f(x)=\begin{cases}1&\text{양수일 때}\\0&\text{그 외}\end{cases}
+${'$'}${'$'}
+
+```mermaid
+flowchart LR
+  A[요청] --> B{되돌릴 수 있나}
+  B -->|예| C[바로 실행]
+  B -->|아니요| D[묻기]
+  D -->|허용| C
+```
+
+```mermaid
+sequenceDiagram
+  participant U as 사용자
+  participant P as 포켓 파이
+  U->>P: 아침 소식
+  P-->>U: 오늘 할 일
+```
+
+틀린 식 ${'$'}\frac{a}{${'$'}
+
+```mermaid
+이건 도표가 아님
+둘째 줄
+```
+""".trimIndent()
 
 @Composable
 fun SampleComposer(name: String = "아주-긴-이름의-프로젝트-very-long-name") {

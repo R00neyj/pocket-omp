@@ -46,6 +46,8 @@ private enum class License(val title: String, val kind: String, val file: String
     OmpKorean("omp-i18n-ko", "MIT", "omp-i18n-ko-MIT.txt"),
     Libraries("AndroidX, Kotlin, Commons Compress", "Apache 2.0", "Apache-2.0.txt"),
     Xz("XZ for Java", "0BSD", "XZ-0BSD.txt"),
+    Mermaid("Mermaid", "MIT", "mermaid-MIT.txt"),
+    MathJax("MathJax", "Apache 2.0", "Apache-2.0.txt"),
 }
 
 private enum class AboutSub { Info, Notice, Licenses }
