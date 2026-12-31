@@ -89,7 +89,7 @@ internal fun ShowHub(korean: Boolean) {
                 HubState.Done("a", say("회의록 정리", "Meeting notes"), say("답변 완료", "Answered"), say("12분 전", "12 min ago")) {},
                 HubState.Done("b", say("README 다듬기", "Polish the README"), say("파일 2개 변경", "2 files changed"), say("오전 9:20", "9:20 AM")) {},
             ),
-            assistant = HubState.Assistant(say("파이", "Pi"), say("오후 3시 회의 30분 전이에요", "Your 3 PM meeting starts in 30 minutes"), say("방금", "now"), 1, false) {},
+            assistant = HubState.Assistant(say("포켓 파이", "Pocket Pi"), say("오후 3시 회의 30분 전이에요", "Your 3 PM meeting starts in 30 minutes"), say("방금", "now"), 1, false) {},
         )
     }
     Hub(state, {}, {}) { SampleComposer("my-app") }

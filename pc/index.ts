@@ -254,7 +254,7 @@ export default function piSync(pi: ExtensionAPI) {
 	}
 
 	pi.registerCommand("pi-sync", {
-		description: "폰의 파이와 메모·할 일·스킬 맞추기: <owner>/<repo> | off [delete]",
+		description: "폰의 포켓 파이와 메모·할 일·스킬 맞추기: <owner>/<repo> | off [delete]",
 		handler: async (args, ctx) => {
 			const [first, second] = args.trim().split(/\s+/);
 			try {

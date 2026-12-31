@@ -759,7 +759,7 @@
     "tool.task": "Start subagents",
     "tool.wait": "Wait",
     "tool.schedule_update": "Change a schedule",
-    "omp.name": "Pi",
+    "omp.name": "Pocket Pi",
     "companion.name": "Name",
     "companion.planned_on": "On",
     "companion.planned_time": "Time",
