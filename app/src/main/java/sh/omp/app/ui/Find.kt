@@ -125,10 +125,11 @@ internal val LocalFindHere = staticCompositionLocalOf { false }
 @Composable
 internal fun TalkText(
     text: AnnotatedString, modifier: Modifier = Modifier, style: TextStyle, color: Color = Color.Unspecified, softWrap: Boolean = true,
-    maxLines: Int = Int.MAX_VALUE, onTextLayout: (TextLayoutResult) -> Unit = {},
+    // Code that does not wrap must not get an ellipsis: that cuts all its lines but the first.
+    maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip, onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
     val find = LocalFind.current
-    if (find == null) return Text(text, modifier, style = style, color = color, softWrap = softWrap, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = onTextLayout)
+    if (find == null) return Text(text, modifier, style = style, color = color, softWrap = softWrap, maxLines = maxLines, overflow = overflow, onTextLayout = onTextLayout)
     val colors = colors
     val shown = remember(text, find, colors) { text.marked(find.words, colors, talk = true) }
     val first = remember(text, find) { find.words.places(text.text, talk = true).firstOrNull()?.first }
@@ -144,11 +145,11 @@ internal fun TalkText(
             onDispose { find.spots -= spot }
         }
         return Text(
-            shown, modifier.onGloballyPositioned { laid[0] = it }, style = style, color = color, softWrap = softWrap, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+            shown, modifier.onGloballyPositioned { laid[0] = it }, style = style, color = color, softWrap = softWrap, maxLines = maxLines, overflow = overflow,
             onTextLayout = { laid[1] = it; onTextLayout(it) },
         )
     }
-    Text(shown, modifier, style = style, color = color, softWrap = softWrap, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = onTextLayout)
+    Text(shown, modifier, style = style, color = color, softWrap = softWrap, maxLines = maxLines, overflow = overflow, onTextLayout = onTextLayout)
 }
 
 /** Under the title while a search is shown: which match, the way to the others, and the end of it. */

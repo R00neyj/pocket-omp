@@ -467,7 +467,7 @@ private fun Mine(entry: Entry.User) = BoxWithConstraints(Modifier.fillMaxWidth()
             // What a search found may be further down than the lines shown.
             TalkText(
                 remember(entry.text) { AnnotatedString(entry.text) }, style = Type.body, color = colors.ink,
-                maxLines = if (open || LocalFind.current != null) Int.MAX_VALUE else MINE_LINES, onTextLayout = { long = it.hasVisualOverflow },
+                maxLines = if (open || LocalFind.current != null) Int.MAX_VALUE else MINE_LINES, overflow = TextOverflow.Ellipsis, onTextLayout = { long = it.hasVisualOverflow },
             )
         }
         if (entry.images > 0) Text(t("conversation.images", "count" to entry.images), style = Type.caption, color = colors.ink3)
