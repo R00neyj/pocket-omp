@@ -378,6 +378,7 @@
     "tool.screen_swipe": "Scroll the screen",
     "tool.screen_type": "Type text",
     "tool.screen_key": "Press back or home",
+    "tool.screen_done": "Give the screen back",
     "tool.screen_handover": "Hand a step to you",
     "tool.app_list": "List apps",
     "tool.app_open": "Open an app",

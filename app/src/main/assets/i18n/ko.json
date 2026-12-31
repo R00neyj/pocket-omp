@@ -378,6 +378,7 @@
     "tool.screen_swipe": "화면 넘기기",
     "tool.screen_type": "글자 쓰기",
     "tool.screen_key": "뒤로 가기나 홈 누르기",
+    "tool.screen_done": "화면 조작 마치기",
     "tool.screen_handover": "직접 할 일 넘기기",
     "tool.app_list": "앱 목록 보기",
     "tool.app_open": "앱 열기",

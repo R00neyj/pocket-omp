@@ -118,6 +118,27 @@ class ScreenService : AccessibilityService() {
             window.vibrate(Tap.On)
         }
     }
+    /** The screen was given back while its task still works; what is in front since then is the user's own doing. */
+    @Volatile
+    private var released = false
+    /** For an agent that turned to other work without saying so: the card goes, but nobody is pulled out of an app. */
+    private val letGoAlone = object : Runnable {
+        override fun run() {
+            if (!window.shown || gate.card != null) return
+            if (question != null || waiting || paused.value || approvals.value.isNotEmpty()) main.postDelayed(this, IDLE_MS) else letGo()
+        }
+    }
+
+    private fun letGo() {
+        // The limit on actions in a row still counts across it.
+        val count = actions
+        dismiss()
+        actions = count
+        released = true
+        touched = true
+        forgetScreen()
+    }
+
     private val locked get() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
     /** Touches before this moment are the agent's own gestures. */
     @Volatile
@@ -300,6 +321,7 @@ class ScreenService : AccessibilityService() {
                 showHandover()
             }
             paused.value -> showPaused()
+            released -> window.hide()
             else -> showGoingOn()
         }
     }
@@ -307,6 +329,7 @@ class ScreenService : AccessibilityService() {
     /** Clears every open state; what still waits for the user gets no answer. */
     private fun dismiss() {
         main.removeCallbacks(goOnAlone)
+        main.removeCallbacks(letGoAlone)
         approvals.value = emptyList()
         actions = 0
         lastRead = null
@@ -364,6 +387,7 @@ class ScreenService : AccessibilityService() {
 
     private fun requireUntouched() {
         requireNoApproval()
+        if (released) throw ScreenException("The screen was given back to the user, so the ids are out of date; nothing was done. Start again with app_open, or screen_read if the app is still in front.")
         if (touched) throw ScreenException("The user used the phone in between; nothing was done. Call screen_read, which waits until they are done, then go on.")
     }
 
@@ -374,6 +398,7 @@ class ScreenService : AccessibilityService() {
     private suspend fun announce(doing: String, app: String) = withContext(Dispatchers.Main) {
         if (!_control.value || paused.value || approvals.value.isNotEmpty()) return@withContext
         waiting = false
+        released = false
         window.show(doing, text("in_app", "app" to appName(app)), PlanetState.Run, listOf(stopAction))
     }
 
@@ -685,6 +710,7 @@ class ScreenService : AccessibilityService() {
         private const val QUESTION_MS = 2 * 60_000L
         /** How long the user must leave the screen alone before the agent goes on by itself. */
         private const val QUIET_MS = 5_000L
+        private const val IDLE_MS = 60_000L
         /** Longer than the longest gesture, a long press of 700 ms. */
         private const val ARM_MS = 800L
         private val CONTROL = Regex("[\\p{Cc}\\p{Cf}]+")
@@ -763,6 +789,22 @@ class ScreenService : AccessibilityService() {
             _paused.value = false
         }
 
+        /** Around each screen action. Once there has been none for a while, the card goes. */
+        fun acting(now: Boolean) {
+            val current = service ?: return
+            current.main.removeCallbacks(current.letGoAlone)
+            if (!now) current.main.postDelayed(current.letGoAlone, IDLE_MS)
+        }
+
+        /** The agent needs the screen no more, though it still works. Whether this app was opened again. Main thread only. */
+        fun release(route: String): Boolean {
+            val current = service ?: return false
+            if (gate.card != null || (!current.window.shown && !_paused.value)) return false
+            val back = bringBack(route)
+            current.letGo()
+            return back
+        }
+
         /** Nobody is being acted for: hides the card until the next action, unless it hands a step over. Main thread only. */
         fun rest() {
             if (gate.card == null) service?.dismiss()
@@ -834,7 +876,7 @@ class ScreenService : AccessibilityService() {
                 current.handedFrom = route
                 return true
             }
-            if (_paused.value || current.locked) return false
+            if (_paused.value || current.released || current.locked) return false
             val front = current.rootInActiveWindow?.packageName?.toString()
             if (front == null || (front != current.target && front != current.home)) return false
             (current.application as App).route.value = route
@@ -844,7 +886,7 @@ class ScreenService : AccessibilityService() {
 
         /** Approving brings this app to the front, where the agent can do nothing; this goes back to its work. */
         fun returnToTarget() {
-            val current = service?.takeIf { _control.value } ?: return
+            val current = service?.takeIf { _control.value && !it.released } ?: return
             val intent = current.target?.let(current.packageManager::getLaunchIntentForPackage) ?: return
             current.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }

@@ -5,6 +5,7 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
+import sh.omp.app.acp.AgentTask
 import sh.omp.app.acp.Entry
 import sh.omp.app.acp.Fingerprint
 import sh.omp.app.acp.Transcript
@@ -73,6 +74,25 @@ class TranscriptTest {
             assertEquals(changedLines(old.orEmpty(), new), changesIn(diff))
             assertEquals(Fingerprint.of(new), diff.whole ?: Fingerprint.of(diff.new))
         }
+    }
+
+    @Test
+    fun aTaskUsesTheScreenUntilItSaysItIsDone() {
+        val task = AgentTask("a", "/")
+        fun call(title: String) { task.transcript.entries += Entry.Tool("t${task.transcript.entries.size}", title, "other", "completed") }
+        fun state() = task.usesScreen to task.leftScreen
+        call("bash")
+        assertEquals(false to false, state())
+        call("mcp__phone_app_open")
+        call("bash")
+        assertEquals(true to false, state())
+        call("mcp__phone_screen_done")
+        call("bash")
+        assertEquals(false to true, state())
+        call("mcp__phone_screen_read")
+        assertEquals(true to false, state())
+        task.transcript.entries += Entry.User("next")
+        assertEquals(false to false, state())
     }
 
     @Test

@@ -61,12 +61,15 @@ class DeviceTools(private val context: Context, private val environment: Environ
         }, listOf("text")) {
             ToolResult(ScreenService.active().type(it.int("id"), it.string("text").orEmpty(), it.bool("submit") == true))
         },
-        tool("screen_key", "Press a system button. Returns the screen afterwards. Do not press home to finish: once you answer, the user is brought back to the conversation.", {
+        tool("screen_key", "Press a system button. Returns the screen afterwards. Do not press home to finish; call screen_done.", {
             putJsonObject("key") {
                 put("type", "string")
                 putJsonArray("enum") { ScreenService.KEYS.keys.forEach { add(it) } }
             }
         }, listOf("key")) { ToolResult(ScreenService.active().key(it.string("key").orEmpty())) },
+        tool("screen_done", "Call this when you need no more screen actions but have other work left, such as files, commands, a service or a long answer. Takes the control card away and brings the user back to the conversation. Not needed right before you end your turn, and never after screen_handover. Using the screen again later is fine.") {
+            ToolResult("The user has the screen back. Go on with the rest; to use an app again, start with app_open.")
+        },
         tool("screen_handover", "Leave a step only the user may do, such as paying, logging in or a final send, to them in the app it is in. Shows a card over that app; no screen action works afterwards until they come back, so call it last and then end your turn.", {
             field("what", "string", "What they have to do, one line in their language")
             putJsonObject("facts") {
@@ -132,14 +135,16 @@ class DeviceTools(private val context: Context, private val environment: Environ
         properties: JsonObjectBuilder.() -> Unit = {},
         required: List<String> = emptyList(),
         call: suspend (JsonObject) -> ToolResult,
-    ) = phoneTool(name, description, properties, required, call = if (name.startsWith("screen_") || name == "app_open") { arguments ->
+    ) = phoneTool(name, description, properties, required, call = if (name != "screen_done" && (name.startsWith("screen_") || name == "app_open")) { arguments ->
         // Calls sent together arrive in any order, so only the first runs; the rest would press the wrong things.
         if (!screen.tryLock()) throw ScreenException("Not done: another screen call is still running. Send screen calls one at a time and wait for each result, or give screen_tap several ids.")
         try {
             ScreenService.requireFree()
             ScreenService.ready(context.applicationContext as App)
+            ScreenService.acting(true)
             call(arguments)
         } finally {
+            ScreenService.acting(false)
             screen.unlock()
         }
     } else call)

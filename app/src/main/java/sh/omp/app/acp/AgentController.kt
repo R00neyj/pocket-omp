@@ -206,7 +206,10 @@ class AgentTask(val id: String, val cwd: String, /** The one lasting chat with t
     private val turn get() = transcript.entries.let { all -> all.subList(all.indexOfLast { it is Entry.User } + 1, all.size) }
     val activity: Entry.Tool? get() = transcript.entries.asReversed().asSequence().filterIsInstance<Entry.Tool>().firstOrNull { it.running }
     val changedFiles: Int get() = turn.filterIsInstance<Entry.Tool>().flatMap { it.diffs }.distinctBy { it.path }.size
-    internal val usesScreen get() = turn.any { it is Entry.Tool && ("screen_" in it.title || "app_open" in it.title) }
+    private val lastOnScreen get() = turn.lastOrNull { it is Entry.Tool && ("screen_" in it.title || "app_open" in it.title) } as Entry.Tool?
+    /** Until it says with screen_done that it needs the screen no more. */
+    internal val usesScreen get() = lastOnScreen?.let { SCREEN_DONE !in it.title } == true
+    internal val leftScreen get() = lastOnScreen?.let { SCREEN_DONE in it.title } == true
 
     internal fun settle() {
         prompts.toList().forEach { it.cancel() }
@@ -214,6 +217,8 @@ class AgentTask(val id: String, val cwd: String, /** The one lasting chat with t
         transcript.finishTurn()
     }
 }
+
+private const val SCREEN_DONE = "screen_done"
 
 /**
  * Runs one engine's process and holds its conversations. State is confined to the main thread.
@@ -373,7 +378,11 @@ class AgentController(
                     if (connection !== next) break
                     val id = params.string("sessionId") ?: continue
                     // A new session reports its commands before the reply that names it.
-                    if (method == "session/update") params.obj("update")?.let(task(id, if (id == settings.companion) companionHome.path else project.path).transcript::apply)
+                    if (method == "session/update") params.obj("update")?.let { update ->
+                        val target = task(id, if (id == settings.companion) companionHome.path else project.path)
+                        target.transcript.apply(update)
+                        if (update.string("status") == "completed") leaveScreen(target)
+                    }
                     else if (engine.extras) tasks[id]?.transcript?.let { chore(it, method, params) }
                 }
             }
@@ -956,6 +965,12 @@ class AgentController(
         if (!ScreenService.bringBack(Quick.TASK + engine.id)) return false
         current = target
         return true
+    }
+
+    /** [target] goes on without the screen: gives it back to the user, unless another one still works there. */
+    private fun leaveScreen(target: AgentTask) {
+        if (!target.running || !target.leftScreen || target.prompts.isNotEmpty() || fleet.any { it.workingScreen }) return
+        if (ScreenService.release(Quick.TASK + engine.id)) current = target
     }
 
     private fun markRunning(target: AgentTask, value: Boolean) {
