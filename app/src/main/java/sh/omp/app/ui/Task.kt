@@ -642,7 +642,7 @@ internal class EngineChoice(val current: String, val choose: (String) -> Unit)
 
 private val ENGINES = listOf("omp" to "omp", "agy" to "agy · Antigravity")
 
-/** The one place to write to omp: the hub and every conversation use it. With [projects], + also chooses the folder. */
+/** The one place to write to omp: the hub and every conversation use it. With [projects], the folder is chosen above it. */
 @Composable
 internal fun Composer(
     transcript: Transcript, running: Boolean, draft: String, hint: String, onDraft: (String) -> Unit, onSend: (String, List<Attachment>) -> Unit,
@@ -673,7 +673,8 @@ internal fun Composer(
     if (draft.startsWith("/") && ' ' !in draft && '\n' !in draft) Commands(if (appCommands) withAppCommands(transcript.commands) else transcript.commands, draft.drop(1)) { onDraft("/$it ") }
     Column(Modifier.padding(start = space12, end = space12, top = space4, bottom = space12)) {
         // A session that has not begun holds only omp's own instructions.
-        Gauge(transcript.usage.takeIf { projects == null }, transcript.compaction, transcript.compactions) { explaining = true }
+        if (projects != null) ProjectChip(projects) { choosingProject = true }
+        else Gauge(transcript.usage, transcript.compaction, transcript.compactions) { explaining = true }
         Column(Modifier.fillMaxWidth().background(colors.raised, RoundedCornerShape(24.dp))) {
             Attachments(images) { images -= it }
             BasicTextField(
@@ -688,7 +689,7 @@ internal fun Composer(
                 },
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OmpIconButton(Icons.Outlined.Add, t(if (projects == null) "conversation.attach" else "composer.add"), { if (projects == null) pickImage() else adding = true })
+                OmpIconButton(Icons.Outlined.Add, t(if (engines == null) "conversation.attach" else "composer.add"), { if (engines == null) pickImage() else adding = true })
                 val model = transcript.options.firstOrNull { it.category == "model" }
                 val thinking = transcript.options.firstOrNull { it.category == "thought_level" }
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -723,9 +724,8 @@ internal fun Composer(
         val compact = "compact".takeIf { name -> !running && transcript.commands.any { it.name == name } }
         UsageSheet(usage, transcript.compaction, transcript.compactions, compact?.let { { onSend("/$it", emptyList()) } }) { explaining = false }
     }
-    if (adding && projects != null) PickSheet(t("composer.add"), { adding = false }) {
-        item { Choose(t("project.title"), projects.name ?: t("project.none"), null, false) { adding = false; choosingProject = true } }
-        if (engines != null) item { Choose(t("composer.engine"), engines.current, null, false) { adding = false; choosingEngine = true } }
+    if (adding && engines != null) PickSheet(t("composer.add"), { adding = false }) {
+        item { Choose(t("composer.engine"), engines.current, null, false) { adding = false; choosingEngine = true } }
         item { Choose(t("conversation.attach"), null, null, false) { adding = false; pickImage() } }
     }
     if (choosingProject && projects != null) ProjectSheet(projects) { choosingProject = false }

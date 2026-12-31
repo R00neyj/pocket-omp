@@ -189,7 +189,7 @@ fun Home(app: App) {
                 Column {
                     if (!agent.engine.extras) EngineProblem(agent) { openSettings(Sub.Ai) }
                     Composer(
-                        transcript, running = false, draft, if (agent.engine.extras) projects.hint() else "${agent.engine.id} · ${projects.hint()}", { draft = it },
+                        transcript, running = false, draft, if (agent.engine.extras) t("hub.input") else "${agent.engine.id} · ${t("hub.input")}", { draft = it },
                         appCommands = agent.engine.extras, images = pictures,
                         onSend = { text, images ->
                             val began = agent.begin(text, images)
@@ -354,6 +354,7 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
     fun open(owner: AgentController, task: AgentTask) = { owner.show(task); onOpen(owner) }
     /** The small caption that tells the second engine's work apart. */
     fun caption(owner: AgentController) = owner.engine.id.takeUnless { owner.engine.extras }
+    fun project(cwd: String) = File(cwd).takeIf { it != app.environment.projects }?.name
     fun labelled(owner: AgentController, text: String?) = listOfNotNull(caption(owner), text).joinToString(" · ").ifEmpty { null }
     val waiting = agents.flatMap { owner -> owner.waiting.map { owner to it } }.sortedBy { it.second.waitingSince }.map { (owner, task) ->
         val prompt = task.prompts.first()
@@ -362,7 +363,7 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
             // A new request must not inherit the state of the one before it.
             key = "${task.id} ${System.identityHashCode(prompt)}", title = labelled(owner, task.transcript.title ?: untitled)!!,
             command = when (prompt) { is PermissionPrompt -> prompt.detail; is FormPrompt -> prompt.message },
-            approve = once?.let { { (prompt as PermissionPrompt).reply(it.id) } }, question = (prompt as? PermissionPrompt)?.let { asked -> asked.command?.let { language.question(it, asked.folder) } }, open = open(owner, task),
+            approve = once?.let { { (prompt as PermissionPrompt).reply(it.id) } }, question = (prompt as? PermissionPrompt)?.let { asked -> asked.command?.let { language.question(it, asked.folder) } }, project = project(task.cwd), open = open(owner, task),
         )
     }
     val thinking = t("hub.activity.thinking")
@@ -371,7 +372,7 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
         val activity = task.activity?.let(language::toolName)
         HubState.Running(
             task.id, task.transcript.title ?: untitled, if (owner.engine.extras) activity else labelled(owner, activity ?: thinking),
-            task.startedAt, plan.count { it.status == "completed" }, plan.size, task.transcript.agents.toList(), open(owner, task),
+            task.startedAt, plan.count { it.status == "completed" }, plan.size, task.transcript.agents.toList(), project(task.cwd), open(owner, task),
         )
     }
     val finished = agents.map { owner ->
@@ -382,7 +383,7 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
         val changed = owner.task(session.id)?.takeIf { it.transcript.entries.isNotEmpty() }?.changedFiles
         HubState.Done(
             session.id, session.title, labelled(owner, changed?.let { if (it > 0) language.text("hub.done.changed", "count" to it) else answered }),
-            Format.moment(session.updatedAt, language), if (owner.engine.extras) ({ owner.delete(session.id) }) else null, unread[session.id] ?: 0,
+            Format.moment(session.updatedAt, language), if (owner.engine.extras) ({ owner.delete(session.id) }) else null, unread[session.id] ?: 0, project(session.cwd),
         ) { owner.openSession(session); onOpen(owner) }
     }
     val news by app.news.all.collectAsState()

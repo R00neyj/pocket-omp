@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.outlined.Notifications
@@ -80,11 +81,20 @@ class HubState(val waiting: List<Waiting>, val running: List<Running>, val done:
     /** The lasting chat. [news] counts cards the user has not seen. */
     class Assistant(val name: String, val last: String?, val time: String?, val news: Int, val running: Boolean, val open: () -> Unit)
 
-    /** [approve] is null when the request needs more than a yes. */
-    class Waiting(val key: String, val title: String, val command: String, val approve: (() -> Unit)?, /** What the command does, instead of the command. */ val question: Question? = null, val open: () -> Unit)
-    class Running(val key: String, val title: String, val activity: String?, val startedAt: Long, val done: Int, val total: Int, val agents: List<SubAgent> = emptyList(), val open: () -> Unit)
-    class Done(val key: String, val title: String, val result: String?, val time: String, val delete: (() -> Unit)? = null, /** Replies not seen yet. */ val unread: Int = 0, val open: () -> Unit)
+    /** What the search finds it by. */
+    interface Session {
+        val key: String
+        val title: String
+        val project: String?
+        val open: () -> Unit
+    }
 
+    /** [approve] is null when the request needs more than a yes. */
+    class Waiting(override val key: String, override val title: String, val command: String, val approve: (() -> Unit)?, /** What the command does, instead of the command. */ val question: Question? = null, override val project: String? = null, override val open: () -> Unit) : Session
+    class Running(override val key: String, override val title: String, val activity: String?, val startedAt: Long, val done: Int, val total: Int, val agents: List<SubAgent> = emptyList(), override val project: String? = null, override val open: () -> Unit) : Session
+    class Done(override val key: String, override val title: String, val result: String?, val time: String, val delete: (() -> Unit)? = null, /** Replies not seen yet. */ val unread: Int = 0, override val project: String? = null, override val open: () -> Unit) : Session
+
+    val sessions: List<Session> get() = waiting + running + done
     val planet = if (waiting.isNotEmpty()) PlanetState.Wait else if (running.isNotEmpty()) PlanetState.Run else PlanetState.Idle
 }
 
@@ -104,6 +114,7 @@ fun Hub(
 ) {
     var allWaiting by rememberSaveable { mutableStateOf(false) }
     var allDone by rememberSaveable { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
     val pane = colors.pane
     val bar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
     Column(Modifier.fillMaxSize().background(pane).navigationBarsPadding().imePadding()) {
@@ -134,6 +145,7 @@ fun Hub(
                             },
                             Modifier.weight(1f).semantics { heading() }, style = Type.title, color = colors.ink,
                         )
+                        if (state.sessions.isNotEmpty()) OmpIconButton(Icons.Outlined.Search, t("hub.search"), { searching = true })
                         OmpIconButton(Icons.Outlined.Settings, t("hub.settings"), onSettings)
                     }
                 }
@@ -183,6 +195,7 @@ fun Hub(
         notices?.let { Notice(it, Modifier.padding(start = space16, end = space16, bottom = space8)) }
         composer()
     }
+    if (searching) SessionSearch(state.sessions) { searching = false }
 }
 
 /** The planet and the title show how far it is and what goes on; there is no spinner. */

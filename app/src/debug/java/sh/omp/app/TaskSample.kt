@@ -16,6 +16,7 @@ import sh.omp.app.acp.Entry
 import sh.omp.app.acp.PermissionPrompt
 import sh.omp.app.acp.Prompt
 import sh.omp.app.acp.Transcript
+import sh.omp.app.i18n.t
 import sh.omp.app.ui.Composer
 import sh.omp.app.ui.Hub
 import sh.omp.app.ui.HubState
@@ -127,5 +128,5 @@ fun SampleComposer(name: String = "아주-긴-이름의-프로젝트-very-long-n
     val root = remember { File("/projects") }
     var project by remember { mutableStateOf(File(root, name)) }
     val projects = Projects(root, project) { project = it }
-    Composer(transcript, false, draft, projects.hint(), { draft = it }, { _, _ -> draft = "" }, {}, { _, _ -> }, projects = projects)
+    Composer(transcript, false, draft, t("hub.input"), { draft = it }, { _, _ -> draft = "" }, {}, { _, _ -> }, projects = projects)
 }
