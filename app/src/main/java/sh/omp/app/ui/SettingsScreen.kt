@@ -99,7 +99,7 @@ class SettingsValues(
 )
 
 /** Pages a conversation opens; leaving one opened so goes back there. */
-internal val Sub.fromChat get() = this == Sub.Companion || this == Sub.Connections
+internal val Sub.fromChat get() = this == Sub.Companion || this == Sub.Connections || this == Sub.Usage
 
 /** Starts at the page [first]. With [serviceSearch], the page of services starts at the search for one to add. */
 @Composable

@@ -4,6 +4,9 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlin.io.path.createTempDirectory
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -50,12 +53,29 @@ class UsageTest {
             // A fork repeats its parent's lines, which were spent once.
             File(folder, "2027_def.jsonl").writeText(reply("a", "2026-12-29T00:00:00.000Z", 100, 1.0))
 
-            val only = readUsage(root, now).single()
+            val only = readUsage(root, now, ZoneOffset.UTC).single()
             assertEquals("abc", only.id)
             assertEquals("/work/p", only.cwd)
             assertEquals("Name", only.title)
             assertEquals(Spent(110, 1.0), only.week)
             assertEquals(Spent(120, 1.5), only.month)
+            assertEquals(mapOf(LocalDate.parse("2026-12-29").toEpochDay() to Spent(110, 1.0), LocalDate.parse("2026-12-10").toEpochDay() to Spent(10, 0.5)), only.days)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aPeriodIsWholeDaysWhereTheUserIs() {
+        val root = createTempDirectory().toFile()
+        try {
+            // It is the 30th, 09:00 in Seoul: the week began with the 24th there.
+            File(root, "--p--").apply { mkdirs() }.resolve("2026_abc.jsonl")
+                .writeText(reply("a", "2026-12-23T14:59:59Z", 1, 1.0) + "\n" + reply("b", "2026-12-23T15:00:00Z", 2, 2.0))
+            val only = readUsage(root, now, ZoneId.of("Asia/Seoul")).single()
+            assertEquals(Spent(2, 2.0), only.week)
+            assertEquals(Spent(3, 3.0), only.month)
+            assertEquals(Spent(2, 2.0), only.days[LocalDate.parse("2026-12-24").toEpochDay()])
         } finally {
             root.deleteRecursively()
         }

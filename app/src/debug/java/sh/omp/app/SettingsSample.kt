@@ -1,5 +1,24 @@
 package sh.omp.app
 
+import sh.omp.app.ui.colors
+import sh.omp.app.ui.SpentRow
+import sh.omp.app.ui.LimitList
+import sh.omp.app.ui.Group
+import sh.omp.app.ui.DayBars
+import sh.omp.app.ui.Day
+import sh.omp.app.ui.Card
+import sh.omp.app.acp.Spent
+import java.time.LocalDate
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -66,6 +85,7 @@ fun SettingsSample(name: String) {
         ),
     ) {}
     else if (name == "settings-language") LanguageSample()
+    else if (name.startsWith("settings-usage")) UsageSample(if (name.endsWith("30")) 30 else 7)
     else {
         var query by remember { mutableStateOf(if (name == "settings_search") "도구" else "") }
         SettingsList(
@@ -75,6 +95,19 @@ fun SettingsSample(name: String) {
             onBack = {}, onOpen = { _, _ -> },
         )
     }
+}
+
+@Composable
+private fun UsageSample(days: Int) = Column(
+    Modifier.fillMaxSize().background(colors.pane).verticalScroll(rememberScrollState()).systemBarsPadding().padding(16.dp), Arrangement.spacedBy(12.dp),
+) {
+    val projects = listOf(4.2 to "my-app", 1.3 to "blog", 0.004 to LONG).map { (cost, name) -> Group(name, name, null, Spent((cost * 1_000_000).toLong(), cost)) }
+    Card(Modifier.fillMaxWidth()) { LimitList(LIMITS) {} }
+    Card(Modifier.fillMaxWidth()) {
+        SpentRow(Group("total", "합계", null, Spent(5_504_000, 5.504)))
+        DayBars(List(days) { at -> Day(LocalDate.now().minusDays(days - 1L - at), listOf(0.0, 0.3, 1.9, 0.02, 0.0, 2.4, 0.9)[at % 7].let { Spent((it * 1_000_000).toLong(), it) }) })
+    }
+    for (project in projects) Card(Modifier.fillMaxWidth()) { SpentRow(project, projects) }
 }
 
 private val PACK = """{"format":1,"id":"ja","name":"日本語","version":"1.0.0","author":"$LONG",

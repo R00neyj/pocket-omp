@@ -1,5 +1,7 @@
 package sh.omp.app.ui
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
@@ -212,6 +214,8 @@ internal class TaskView(
     val newsSince: Long = Long.MAX_VALUE,
     /** The search this conversation was opened with. */
     val find: Find? = null,
+    /** Asks for what is left of the accounts' limits. Null where omp does not know them. */
+    val limits: (suspend () -> Limits)? = null,
 )
 
 class TaskActions(
@@ -226,6 +230,8 @@ class TaskActions(
     val endShare: () -> Unit = {},
     /** Null while the conversation cannot be deleted. */
     val delete: (() -> Unit)? = null,
+    /** Opens the page with all usage. */
+    val usage: () -> Unit = {},
 )
 
 @Composable
@@ -242,7 +248,7 @@ internal fun TaskScreen(view: TaskView, actions: TaskActions) {
             if (view.running) SubAgents(view.transcript.agents)
             Todos(view.transcript.plan)
             Notice(appNotices, Modifier.padding(horizontal = space16, vertical = space4))
-            if (view.draft != null) Composer(view.transcript, view.running, view.draft, view.assistant?.let { t("omp.input", "name" to it.name) } ?: t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, images = view.images, catalog = view.catalog, start = view.assistant?.start, onStarted = { view.assistant?.started?.invoke() }, appCommands = view.appCommands)
+            if (view.draft != null) Composer(view.transcript, view.running, view.draft, view.assistant?.let { t("omp.input", "name" to it.name) } ?: t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, images = view.images, catalog = view.catalog, start = view.assistant?.start, onStarted = { view.assistant?.started?.invoke() }, appCommands = view.appCommands, limits = view.limits, onUsage = actions.usage)
         }
         Approval(view.prompts) { typing.requestFocus() }
     }
@@ -683,7 +689,7 @@ internal fun Composer(
     onStop: () -> Unit, onOption: (ConfigOption, String) -> Unit, typing: FocusRequester = remember { FocusRequester() }, projects: Projects? = null,
     images: SnapshotStateList<Attachment> = remember { mutableStateListOf() }, catalog: Map<String, ModelInfo> = emptyMap(), engines: EngineChoice? = null,
     /** [Quick.TYPE] opens the keyboard, [Quick.SPEAK] listens. */
-    start: String? = null, onStarted: () -> Unit = {}, appCommands: Boolean = false,
+    start: String? = null, onStarted: () -> Unit = {}, appCommands: Boolean = false, limits: (suspend () -> Limits)? = null, onUsage: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val listen = rememberSpeech { heard -> onDraft(listOf(draft.trimEnd(), heard).filter(String::isNotEmpty).joinToString(" ")) }
@@ -736,7 +742,12 @@ internal fun Composer(
                     }
                     if (thinking != null) EffortButton(thinking.current, thinking.choices.map { it.value }, { onOption(thinking, it) }) { choosing = true }
                 }
-                transcript.usage?.cost?.takeIf { it > 0 }?.let { Text(Format.cost(it), Modifier.padding(horizontal = space4), style = Type.captionNumber, color = colors.ink2, softWrap = false) }
+                transcript.usage?.cost?.takeIf { it > 0 }?.let {
+                    Box(
+                        Modifier.pressable({ explaining = true }, shape = RoundedCornerShape(8.dp), role = Role.Button).heightIn(min = 48.dp).widthIn(min = 48.dp).padding(horizontal = space4),
+                        Alignment.Center,
+                    ) { Text(Format.cost(it), style = Type.captionNumber, color = colors.ink2, softWrap = false) }
+                }
                 val ready = draft.isNotBlank() || images.isNotEmpty()
                 if (!ready && !running && listen != null) OmpIconButton(Icons.Outlined.Mic, t("composer.speak"), listen)
                 val stops = running && !ready
@@ -756,7 +767,8 @@ internal fun Composer(
     }
     transcript.usage?.takeIf { explaining }?.let { usage ->
         val compact = "compact".takeIf { name -> !running && transcript.commands.any { it.name == name } }
-        UsageSheet(usage, transcript.compaction, transcript.compactions, compact?.let { { onSend("/$it", emptyList()) } }) { explaining = false }
+        val provider = transcript.options.firstOrNull { it.category == "model" }?.current?.substringBefore('/')
+        UsageSheet(usage, transcript.compaction, transcript.compactions, compact?.let { { onSend("/$it", emptyList()) } }, limits, provider, onUsage) { explaining = false }
     }
     if (adding && engines != null) PickSheet(t("composer.add"), { adding = false }) {
         item { Choose(t("composer.engine"), engines.current, null, false) { adding = false; choosingEngine = true } }
@@ -837,12 +849,22 @@ private fun Gauge(usage: Usage?, compaction: Compaction?, compactions: Int, onOp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun UsageSheet(usage: Usage, compaction: Compaction?, compactions: Int, onCompact: (() -> Unit)?, onDismiss: () -> Unit) = ModalBottomSheet(
+private fun UsageSheet(
+    usage: Usage, compaction: Compaction?, compactions: Int, onCompact: (() -> Unit)?, limits: (suspend () -> Limits)?, provider: String?, onUsage: () -> Unit, onDismiss: () -> Unit,
+) = ModalBottomSheet(
     onDismiss, sheetState = feltSheetState(skipPartiallyExpanded = false), containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
 ) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = space16), Arrangement.spacedBy(space12)) {
         Text(t("conversation.usage_title"), Modifier.semantics { heading() }, style = Type.heading, color = colors.ink)
-        Text(t("conversation.usage_line", "used" to Format.tokens(usage.used), "size" to Format.tokens(usage.size)), style = Type.body, color = colors.ink)
+        val percent = Format.percent(usage.used, usage.size)
+        Row(horizontalArrangement = Arrangement.spacedBy(space12)) {
+            Text(t("conversation.usage_line", "used" to Format.tokens(usage.used), "size" to Format.tokens(usage.size)), Modifier.weight(1f), style = Type.body, color = colors.ink)
+            if (percent != null) Text("$percent%", style = Type.body, color = colors.ink2)
+        }
+        if (percent != null) ShareBar(
+            usage.used.toFloat() / usage.size, low = compaction == null && percent >= 90,
+            marks = listOfNotNull(compaction?.prepares, compaction?.at).map { it.toFloat() / usage.size },
+        )
         Text(
             if (compaction == null) t("conversation.compaction_off")
             else t("conversation.compaction_why", "at" to Format.tokens(compaction.at), "prepares" to Format.tokens(compaction.prepares)),
@@ -852,6 +874,16 @@ private fun UsageSheet(usage: Usage, compaction: Compaction?, compactions: Int, 
         usage.cost?.takeIf { it > 0 }?.let {
             Text(t("conversation.cost", "cost" to Format.cost(it)), style = Type.body, color = colors.ink)
             Text(t("conversation.cost_note"), style = Type.caption, color = colors.ink3)
+        }
+        if (limits != null) {
+            HorizontalDivider(color = colors.line)
+            var again by remember { mutableIntStateOf(0) }
+            val left by produceState<Limits?>(null, again) {
+                value = null
+                value = limits()
+            }
+            LimitList(left, provider) { again++ }
+            OmpButton(t("usage.all"), { onDismiss(); onUsage() }, kind = ButtonKind.Quiet)
         }
         if (onCompact != null) OmpButton(t("conversation.compact_now"), { onCompact(); onDismiss() }, kind = ButtonKind.Quiet)
     }

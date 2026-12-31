@@ -248,11 +248,12 @@ fun Home(app: App) {
                 else key(task) {
                     CompositionLocalProvider(LocalFolder provides task?.let { File(it.cwd) }) { TaskScreen(
                         TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }, agent.models, assistant, agent.engine.extras, agent.sharedLink.takeIf { agent.isShared(task) }, task?.images ?: pictures, unread, if (assistant != null) newsSince else Long.MAX_VALUE,
-                            remember(task, sought) { sought?.takeIf { it.first == task?.id }?.let { Find(it.second) } }),
+                            remember(task, sought) { sought?.takeIf { it.first == task?.id }?.let { Find(it.second) } }, limits = if (agent.engine.extras) ({ askLimits(app) }) else null),
                         TaskActions(
                             { page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, { option, value -> agent.setOption(task, option, value) }, { page = Page.Files }, endFind = { sought = null },
                             openShare = { sharedLink = it; page = Page.Shared }, endShare = { agent.endSharing() },
                             delete = task?.takeIf { agent.engine.extras && !it.companion && !agent.running && !agent.isShared(it) }?.let { open -> { page = Page.Hub; agent.delete(open.id) } },
+                            usage = { openSettings(Sub.Usage) },
                         ),
                     ) }
                 }

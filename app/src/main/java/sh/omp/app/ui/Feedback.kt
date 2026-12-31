@@ -1,5 +1,10 @@
 package sh.omp.app.ui
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.Canvas
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.background
@@ -113,6 +118,24 @@ fun Banner(text: String, action: String, onAction: () -> Unit) = Row(
 ) {
     Text(text, Modifier.weight(1f), style = Type.body)
     OmpButton(action, onAction, Modifier.widthIn(max = 160.dp).width(IntrinsicSize.Max), ButtonKind.Text)
+}
+
+/**
+ * How much of a whole there is, [share] from 0 to 1, with a tick at each of [marks]. Red when that is a problem. The words
+ * beside it say the same, so a screen reader skips it.
+ */
+@Composable
+internal fun ShareBar(share: Float, low: Boolean = false, marks: List<Float> = emptyList()) {
+    val track = colors.line
+    val fill = if (low) colors.red else colors.ink
+    val tick = colors.ink3
+    Canvas(Modifier.fillMaxWidth().height(8.dp).clearAndSetSemantics {}) {
+        val round = CornerRadius(size.height / 2)
+        drawRoundRect(track, cornerRadius = round)
+        // A little is still not nothing.
+        if (share > 0) drawRoundRect(fill, size = Size((size.width * share.coerceAtMost(1f)).coerceAtLeast(size.height), size.height), cornerRadius = round)
+        for (mark in marks) if (mark in 0f..1f) drawRect(tick, Offset(size.width * mark - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height))
+    }
 }
 
 /** [fraction] is done over total. The bar keeps its furthest point, so a new job needs its own `key`. */

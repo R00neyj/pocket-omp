@@ -9,6 +9,7 @@ import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
 import java.time.Instant
+import java.time.ZoneId
 import java.time.format.DateTimeParseException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -19,10 +20,10 @@ data class Spent(val tokens: Long = 0, val cost: Double = 0.0) {
     val none get() = tokens == 0L && cost == 0.0
 }
 
-/** One conversation, with what its subagents spent, over the last 7 and 30 days. */
-data class SessionUsage(val id: String, val cwd: String, val title: String?, val lastAt: Long, val week: Spent, val month: Spent)
-
-private const val DAY = 24 * 60 * 60 * 1000L
+/** One conversation, with what its subagents spent, over the last 7 and 30 days, today among them. [days] has the month by epoch day. */
+data class SessionUsage(
+    val id: String, val cwd: String, val title: String?, val lastAt: Long, val week: Spent, val month: Spent, val days: Map<Long, Spent> = emptyMap(),
+)
 
 private fun isFolder(file: File) = Files.isDirectory(file.toPath(), LinkOption.NOFOLLOW_LINKS)
 
@@ -48,9 +49,11 @@ internal fun sessionName(session: SessionUsage, assistantHome: String, assistant
  * Sums omp's session files: `<folder>/<time>_<id>.jsonl`, and the files of its subagents under the folder of the same
  * name. Read line by line, as they grow to tens of megabytes. [check] is called per line so a caller can cancel.
  */
-internal fun readUsage(sessions: File, now: Long, check: () -> Unit = {}): List<SessionUsage> {
-    val weekFrom = now - 7 * DAY
-    val monthFrom = now - 30 * DAY
+internal fun readUsage(sessions: File, now: Long, zone: ZoneId = ZoneId.systemDefault(), check: () -> Unit = {}): List<SessionUsage> {
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    fun startOf(daysAgo: Long) = today.minusDays(daysAgo).atStartOfDay(zone).toInstant().toEpochMilli()
+    val weekFrom = startOf(6)
+    val monthFrom = startOf(29)
     // A forked conversation starts as a copy of its parent's lines.
     val seen = HashSet<String>()
     return sessions.listFiles().orEmpty().filter(::isFolder).sorted().flatMap { folder ->
@@ -60,15 +63,16 @@ internal fun readUsage(sessions: File, now: Long, check: () -> Unit = {}): List<
             // A file not written to since then holds nothing recent. The parent is still read, for its name and folder.
             val recent = (listOfNotNull(own) + children).filter { it.lastModified() >= monthFrom }
             if (recent.isEmpty()) return@mapNotNull null
-            val tally = SessionTally(weekFrom, monthFrom, seen)
+            val tally = SessionTally(weekFrom, monthFrom, zone, seen)
             for (file in listOfNotNull(own) + recent.filter { it != own }) tally.read(file, file == own, check)
             if (tally.month.none) null
-            else SessionUsage(name.substringAfterLast('_'), tally.cwd ?: folder.name, tally.title, tally.lastAt, tally.week, tally.month)
+            else SessionUsage(name.substringAfterLast('_'), tally.cwd ?: folder.name, tally.title, tally.lastAt, tally.week, tally.month, tally.days)
         }
     }
 }
 
-internal class SessionTally(private val weekFrom: Long, private val monthFrom: Long, private val seen: HashSet<String>) {
+internal class SessionTally(private val weekFrom: Long, private val monthFrom: Long, private val zone: ZoneId, private val seen: HashSet<String>) {
+    val days = HashMap<Long, Spent>()
     var cwd: String? = null
         private set
     var title: String? = null
@@ -131,6 +135,7 @@ internal class SessionTally(private val weekFrom: Long, private val monthFrom: L
             ?: (number("input") + number("output") + number("cacheRead") + number("cacheWrite"))
         val spent = Spent(tokens, usage.obj("cost")?.double("total") ?: 0.0)
         month += spent
+        days.merge(Instant.ofEpochMilli(at).atZone(zone).toLocalDate().toEpochDay(), spent, Spent::plus)
         if (at >= weekFrom) week += spent
         if (at > lastAt) lastAt = at
     }

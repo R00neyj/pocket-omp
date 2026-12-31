@@ -1,5 +1,8 @@
 package sh.omp.app
 
+import sh.omp.app.ui.Limits
+import sh.omp.app.acp.Limit
+import sh.omp.app.acp.AccountLimits
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,9 +75,17 @@ fun TaskSample(name: String) {
         }
     }
     TaskScreen(
-        TaskView(transcript, running, System.currentTimeMillis() - 72_000, prompts, draft.takeIf { name != "task-new" }),
+        TaskView(transcript, running, System.currentTimeMillis() - 72_000, prompts, draft.takeIf { name != "task-new" }, limits = { delay(500); LIMITS }),
         TaskActions({}, { draft = it }, { text, _ -> transcript.entries += Entry.User(text) }, {}, { _, _ -> }, {}),
     )
+}
+
+internal val LIMITS = (System.currentTimeMillis() + 7_500_000).let { soon ->
+    Limits(listOf(AccountLimits("anthropic", "me@example.com", listOf(
+        Limit("Claude 5 Hour", null, 0.62, null, null, "percent", soon),
+        Limit("Claude 7 Day", null, 0.07, null, null, "percent", soon + 300_000_000),
+        Limit("Extra usage", null, null, 4.5, null, "usd", null),
+    ))))
 }
 
 /** The hub of the README's picture. */
