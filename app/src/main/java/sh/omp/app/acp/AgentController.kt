@@ -381,6 +381,8 @@ class AgentController(
                     if (method == "session/update") params.obj("update")?.let { update ->
                         val target = task(id, if (id == settings.companion) companionHome.path else project.path)
                         target.transcript.apply(update)
+                        // The name the user gave outlasts the engine's own.
+                        if (!engine.extras && update.string("sessionUpdate") == "session_info_update") settings.name(id)?.let { target.transcript.title = it }
                         if (update.string("status") == "completed") leaveScreen(target)
                     }
                     else if (engine.extras) tasks[id]?.transcript?.let { chore(it, method, params) }
@@ -538,6 +540,24 @@ class AgentController(
         settings.setUnread(session, 0)
         refreshSessions()
         if (!deleted || sessions.any { it.id == session }) tell(null, say("session.delete_failed"))
+    }
+
+    /** Gives a conversation the name the user chose. omp writes it into the session, open or not; agy has no way to, so the app keeps it. */
+    fun rename(session: String, name: String) = act {
+        if (isShared(tasks[session])) return@act tell(null, say("session.rename_busy"))
+        var kept = name
+        if (engine.extras) {
+            try {
+                // omp tidies what it is given, and answers with what it kept.
+                kept = request("session/set_title") { put("sessionId", session); put("title", name) }.string("title") ?: name
+            } catch (_: RpcException) {
+                return@act tell(null, say("session.rename_failed"))
+            } catch (_: IOException) {
+                return@act tell(null, say("session.rename_failed"))
+            }
+        } else settings.setName(session, name)
+        tasks[session]?.transcript?.title = kept
+        refreshSessions()
     }
 
     /** An empty conversation kept ready for the hub's composer, so its model can be seen and chosen before sending. */
@@ -736,7 +756,7 @@ class AgentController(
             SessionInfo(
                 id = id,
                 cwd = it.string("cwd").orEmpty(),
-                title = it.string("title")?.ifBlank { null } ?: settings.title(id) ?: say("hub.untitled"),
+                title = settings.name(id) ?: it.string("title")?.ifBlank { null } ?: settings.title(id) ?: say("hub.untitled"),
                 updatedAt = it.string("updatedAt").orEmpty(),
             )
         }

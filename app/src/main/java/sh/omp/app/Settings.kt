@@ -146,6 +146,10 @@ class Settings(context: Context) {
     fun title(session: String): String? = store.getString("title.$session", null)
     fun setTitle(session: String, title: String?) = store.edit().putString("title.$session", title).apply()
 
+    /** Names the user gave to conversations of an engine that cannot keep them itself. They stand over the engine's own. */
+    fun name(session: String): String? = store.getString("name.$session", null)
+    fun setName(session: String, name: String) = store.edit().putString("name.$session", name).apply()
+
     /** Environment variables for the agent, such as provider API keys. */
     private val _variables = MutableStateFlow(
         store.getString("variables", null)

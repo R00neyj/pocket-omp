@@ -99,7 +99,7 @@ class HubState(val waiting: List<Waiting>, val running: List<Running>, val done:
         override val id get() = key.substringBefore(' ')
     }
     class Running(override val key: String, override val title: String, val activity: String?, val startedAt: Long, val done: Int, val total: Int, val agents: List<SubAgent> = emptyList(), override val project: String? = null, override val open: () -> Unit) : Session
-    class Done(override val key: String, override val title: String, val result: String?, val time: String, val delete: (() -> Unit)? = null, /** Replies not seen yet. */ val unread: Int = 0, override val project: String? = null, override val open: () -> Unit) : Session
+    class Done(override val key: String, override val title: String, val result: String?, val time: String, val delete: (() -> Unit)? = null, /** Replies not seen yet. */ val unread: Int = 0, override val project: String? = null, val rename: ((String) -> Unit)? = null, override val open: () -> Unit) : Session
 
     val sessions: List<Session> get() = waiting + running + done + listOfNotNull(assistant?.takeIf { it.id.isNotEmpty() })
     val planet = if (waiting.isNotEmpty()) PlanetState.Wait else if (running.isNotEmpty()) PlanetState.Run else PlanetState.Idle
@@ -122,6 +122,8 @@ internal fun Hub(
     var allWaiting by rememberSaveable { mutableStateOf(false) }
     var allDone by rememberSaveable { mutableStateOf(false) }
     var searching by rememberSaveable { mutableStateOf(false) }
+    // The session a long press picked. Kept here: the keyboard can push its row off the list, and the sheet must stay.
+    var held by rememberSaveable { mutableStateOf<String?>(null) }
     val pane = colors.pane
     val bar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
     Column(Modifier.fillMaxSize().background(pane).navigationBarsPadding().imePadding()) {
@@ -189,9 +191,7 @@ internal fun Hub(
                     section("done") { t("hub.section.done") }
                     val shown = if (allDone) state.done else state.done.take(DONE_SHOWN)
                     rows(shown, { it.key }) { row ->
-                        var asking by remember { mutableStateOf(false) }
-                        TaskRow(row.title, row.time, row.open, row.delete?.let { { asking = true } }, row.unread) { row.result?.let { result -> OneLine(result) } }
-                        if (asking) DeleteSession(row.title, { asking = false }) { row.delete?.invoke() }
+                        TaskRow(row.title, row.time, row.open, { held = row.key }, row.unread) { row.result?.let { result -> OneLine(result) } }
                     }
                     if (shown.size < state.done.size) item(key = "all") { OmpButton(t("hub.see_all"), { allDone = true }, Modifier.section(space4), ButtonKind.Text) }
                 }
@@ -203,6 +203,7 @@ internal fun Hub(
         composer()
     }
     if (searching) SessionSearch(state.sessions, texts, onFind) { searching = false }
+    held?.let { key -> state.done.firstOrNull { it.key == key }?.let { SessionSheets(it) { held = null } } }
 }
 
 /** The planet and the title show how far it is and what goes on; there is no spinner. */

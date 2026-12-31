@@ -391,6 +391,7 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
         HubState.Done(
             session.id, session.title, labelled(owner, changed?.let { if (it > 0) language.text("hub.done.changed", "count" to it) else answered }),
             Format.moment(session.updatedAt, language), if (owner.engine.extras) ({ owner.delete(session.id) }) else null, unread[session.id] ?: 0, project(session.cwd),
+            rename = { owner.rename(session.id, it) },
         ) { owner.openSession(session); onOpen(owner) }
     }
     val news by app.news.all.collectAsState()
