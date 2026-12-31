@@ -466,8 +466,8 @@ private fun BlockView(block: Block, previous: Block?, fading: Int) {
     }
     val spaced = Modifier.padding(top = top)
     when (block) {
-        is Block.Paragraph -> Text(remember(block, colors, fading) { inline(block.text, colors, fading) }, spaced, style = Type.body)
-        is Block.Header -> Text(remember(block, colors, fading) { inline(block.text, colors, fading) }, spaced, style = Type.bodyStrong)
+        is Block.Paragraph -> TalkText(remember(block, colors, fading) { inline(block.text, colors, fading) }, spaced, style = Type.body)
+        is Block.Header -> TalkText(remember(block, colors, fading) { inline(block.text, colors, fading) }, spaced, style = Type.bodyStrong)
         is Block.Item -> Row(Modifier.padding(start = space16 * block.indent, top = top)) {
             // Bullets sit in the 16dp list indent; a longer number widens it.
             if (block.done == null) Text(block.marker, Modifier.widthIn(min = space16).padding(end = space4), color = colors.ink3, style = Type.body)
@@ -475,13 +475,13 @@ private fun BlockView(block: Block, previous: Block?, fading: Int) {
                 if (block.done) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, t(if (block.done) "markdown.done" else "markdown.open"),
                 Modifier.padding(top = 3.dp, end = space8).size(16.dp), tint = colors.ink3,
             )
-            Text(remember(block, colors, fading) { inline(block.text, colors, fading) }, style = Type.body)
+            TalkText(remember(block, colors, fading) { inline(block.text, colors, fading) }, style = Type.body)
         }
         is Block.Code -> CodeBlock(block, spaced)
         is Block.Quote -> Quote(block, spaced, fading)
         is Block.Details -> Details(block, spaced, fading)
         is Block.Rule -> HorizontalDivider(Modifier.padding(top = top + space4, bottom = space4), color = colors.line)
-        is Block.Footnote -> Text(
+        is Block.Footnote -> TalkText(
             remember(block, colors) { inline("[^${block.name}] ${block.text}", colors, 0, colors.ink3) }, spaced, style = Type.caption, color = colors.ink3,
         )
         is Block.Picture -> Picture(block.path, block.alt, spaced)
@@ -497,7 +497,7 @@ private fun CodeBlock(code: Block.Code, modifier: Modifier) = Column(modifier.fi
         Text(code.language, Modifier.weight(1f), style = Type.caption, color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
         CompositionLocalProvider(LocalContentColor provides colors.ink3) { OmpIconButton(Icons.Outlined.ContentCopy, t("markdown.copy_code"), { copy(context, code.text) }) }
     }
-    Text(
+    TalkText(
         remember(code, colors) { highlight(code.text, code.language, colors) },
         Modifier.fillMaxWidth().sideScroll().padding(start = space12, end = space12, bottom = space12), style = Type.code, softWrap = false,
     )
@@ -530,9 +530,9 @@ private fun Details(details: Block.Details, modifier: Modifier, fresh: Int) = Co
     ) {
         Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(16.dp), tint = colors.ink3)
         val summary = details.summary.ifEmpty { t("markdown.details") }
-        Text(remember(summary, colors) { inline(summary, colors) }, Modifier.weight(1f), style = Type.bodyStrong)
+        TalkText(remember(summary, colors) { inline(summary, colors) }, Modifier.weight(1f), style = Type.bodyStrong)
     }
-    if (open) Blocks(details.blocks, Modifier.padding(start = space24), fresh)
+    if (open || LocalFind.current != null) Blocks(details.blocks, Modifier.padding(start = space24), fresh)
 }
 
 internal fun copy(context: Context, text: String) {
@@ -581,7 +581,7 @@ private fun Table(table: Block.Table, modifier: Modifier, fresh: Int) {
                 val column = i % columns
                 // The row already speaks the text; a link stays reachable on its own.
                 val semantics = if (text.hasLinkAnnotations(0, text.length)) Modifier else Modifier.clearAndSetSemantics {}
-                Text(
+                TalkText(
                     text,
                     semantics.padding(
                         start = if (column == 0) 0.dp else space8,
@@ -590,12 +590,13 @@ private fun Table(table: Block.Table, modifier: Modifier, fresh: Int) {
                         bottom = space8,
                     ),
                     color = if (i < columns) colors.ink2 else colors.ink,
-                    textAlign = when (table.aligns[column]) {
-                        Block.Align.Start -> TextAlign.Start
-                        Block.Align.Center -> TextAlign.Center
-                        Block.Align.End -> TextAlign.End
-                    },
-                    style = if (i < columns) Type.captionStrong else Type.body,
+                    style = (if (i < columns) Type.captionStrong else Type.body).copy(
+                        textAlign = when (table.aligns[column]) {
+                            Block.Align.Start -> TextAlign.Start
+                            Block.Align.Center -> TextAlign.Center
+                            Block.Align.End -> TextAlign.End
+                        },
+                    ),
                 )
             }
         },

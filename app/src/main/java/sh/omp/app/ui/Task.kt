@@ -107,6 +107,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -117,6 +118,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -188,7 +190,7 @@ private fun lines(entries: List<Entry>): List<Line> {
 }
 
 /** What the conversation screen shows, free of the agent so that extreme values can be tried. */
-class TaskView(
+internal class TaskView(
     val transcript: Transcript,
     val running: Boolean,
     val startedAt: Long,
@@ -208,6 +210,8 @@ class TaskView(
     /** How many replies, and since when news, had not been seen as this page opened. */
     val unread: Int = 0,
     val newsSince: Long = Long.MAX_VALUE,
+    /** The search this conversation was opened with. */
+    val find: Find? = null,
 )
 
 class TaskActions(
@@ -217,6 +221,7 @@ class TaskActions(
     val stop: () -> Unit,
     val option: (ConfigOption, String) -> Unit,
     val files: () -> Unit,
+    val endFind: () -> Unit = {},
     val openShare: (String) -> Unit = {},
     val endShare: () -> Unit = {},
     /** Null while the conversation cannot be deleted. */
@@ -224,11 +229,13 @@ class TaskActions(
 )
 
 @Composable
-fun TaskScreen(view: TaskView, actions: TaskActions) {
+internal fun TaskScreen(view: TaskView, actions: TaskActions) {
     val typing = remember { FocusRequester() }
     Box(Modifier.fillMaxSize().background(colors.pane)) {
         Column(Modifier.systemBarsPadding().imePadding()) {
             if (view.assistant != null) AssistantTop(view.assistant, view.running, actions.back) else Top(view.transcript.title, actions)
+            // A title found by itself leaves nothing to show in here.
+            view.find?.let { if (it.found?.isEmpty() != true) FindBar(it, actions.endFind) }
             if (view.running && view.resume != null) Banner(t("screen_control.paused_here"), t("screen_control.resume"), view.resume)
             Talk(view, actions, Modifier.weight(1f))
             if (view.running) Live(view)
@@ -291,7 +298,7 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
     // Where the first thing not seen yet stands; it stays there while the page is open.
     var newFrom by remember(transcript) { mutableStateOf<Int?>(null) }
     LaunchedEffect(transcript, transcript.live, view.unread, view.newsSince) {
-        if (!transcript.live) return@LaunchedEffect
+        if (!transcript.live || view.find != null) return@LaunchedEffect
         val at = firstUnread(lines, view.unread, view.newsSince) ?: return@LaunchedEffect
         newFrom = lines[at].start
         snapshotFlow { list.layoutInfo.totalItemsCount > at }.first { it }
@@ -303,13 +310,39 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
         info.visibleItemsInfo.firstOrNull { it.index == at }?.let { list.scrollToItem(at, it.size - info.viewportSize.height + near * 2) }
         following = !list.canScrollBackward
     }
-    Box(modifier.fillMaxWidth()) {
+    val find = view.find
+    val listTop = remember { floatArrayOf(0f) }
+    if (find != null) {
+        LaunchedEffect(find, transcript.live, lines.size) {
+            if (!transcript.live) return@LaunchedEffect
+            val all = lines
+            val found = withContext(Dispatchers.Default) {
+                all.filter { line -> when (val entry = line.entries.first()) { is Entry.User -> find.words.inTalk(entry.text); is Entry.Agent -> find.words.inTalk(plainText(entry.text)); else -> false } }.map { it.start }
+            }
+            // The one being looked at stays so when more is said.
+            val shown = find.line
+            find.found = found
+            find.at = found.indexOf(shown).coerceAtLeast(0)
+        }
+        LaunchedEffect(find, find.line) {
+            val at = lines.indexOfFirst { it.start == (find.line ?: return@LaunchedEffect) }
+            if (at < 0) return@LaunchedEffect
+            snapshotFlow { list.layoutInfo.totalItemsCount > at }.first { it }
+            following = false
+            list.scrollToItem(at)
+            // Its texts say where they are once they are laid out.
+            withFrameNanos {}
+            withFrameNanos {}
+            find.reach(list, listTop[0])
+        }
+    }
+    CompositionLocalProvider(LocalFind provides find) { Box(modifier.fillMaxWidth()) {
         if (lines.isEmpty() && view.draft != null && view.assistant != null) Text(
             t("omp.welcome"), Modifier.align(Alignment.Center).padding(horizontal = space32), style = Type.body, color = colors.ink3, textAlign = TextAlign.Center,
         )
         if (lines.isEmpty() && view.draft == null) Text(t("conversation.preparing"), Modifier.align(Alignment.Center), style = Type.body, color = colors.ink3)
         LazyColumn(
-            Modifier.fillMaxSize().fadingEdges(), list, reverseLayout = true, contentPadding = PaddingValues(start = space16, end = space16, top = space12, bottom = space24),
+            Modifier.fillMaxSize().onGloballyPositioned { listTop[0] = it.positionInRoot().y }.fadingEdges(), list, reverseLayout = true, contentPadding = PaddingValues(start = space16, end = space16, top = space12, bottom = space24),
             verticalArrangement = Arrangement.spacedBy(space12, Alignment.Bottom),
         ) {
             itemsIndexed(lines, key = { _, it -> it.start }) { i, line ->
@@ -320,7 +353,7 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
                     if (height[0] > 0 && grown != 0 && (!following || list.isScrollInProgress) && list.firstVisibleItemIndex == 0) list.dispatchRawDelta(grown.toFloat())
                     height[0] = it.size.height
                 }
-                Column(hold.fillMaxWidth()) {
+                CompositionLocalProvider(LocalFindHere provides (find != null && line.start == find.line)) { Column(hold.fillMaxWidth()) {
                 if (line.start == newFrom) NewFrom()
                 when (val entry = line.entries.first()) {
                     is Entry.User -> Column(verticalArrangement = Arrangement.spacedBy(space12)) {
@@ -344,13 +377,13 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
                         val card = view.assistant?.schedule(line.entries)
                         if (card != null) ScheduleCard(card, view.assistant) else Steps(line.entries, last = i <= 1)
                     }
-                } }
+                } } }
             }
         }
         if (!following && list.canScrollBackward) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = space8).background(colors.raised, CircleShape)) {
             OmpIconButton(Icons.Outlined.ArrowDownward, t("conversation.scroll_down"), { following = true })
         }
-    }
+    } }
 }
 
 /** The index in [lines], newest first, of the oldest line not seen: [unread] turns back, or the oldest news after [since]. */
@@ -431,9 +464,10 @@ private fun Mine(entry: Entry.User) = BoxWithConstraints(Modifier.fillMaxWidth()
             .clickable(enabled = long || open, onClick = withHaptic { open = !open }).padding(horizontal = space12, vertical = space8),
     ) {
         if (entry.text.isNotEmpty()) SelectionContainer {
-            Text(
-                entry.text, style = Type.body, color = colors.ink, maxLines = if (open) Int.MAX_VALUE else MINE_LINES,
-                overflow = TextOverflow.Ellipsis, onTextLayout = { long = it.hasVisualOverflow },
+            // What a search found may be further down than the lines shown.
+            TalkText(
+                remember(entry.text) { AnnotatedString(entry.text) }, style = Type.body, color = colors.ink,
+                maxLines = if (open || LocalFind.current != null) Int.MAX_VALUE else MINE_LINES, onTextLayout = { long = it.hasVisualOverflow },
             )
         }
         if (entry.images > 0) Text(t("conversation.images", "count" to entry.images), style = Type.caption, color = colors.ink3)

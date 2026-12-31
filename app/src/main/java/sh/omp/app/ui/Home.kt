@@ -167,6 +167,10 @@ fun Home(app: App) {
     var draft by rememberSaveable { mutableStateOf("") }
     val pictures = remember { mutableStateListOf<Attachment>() }
     val hubNotices = remember { Notices() }
+    val texts = remember { SessionTexts(app.environment.sessions) }
+    // The conversation a search was opened in, and the search.
+    var sought by rememberSaveable { mutableStateOf<kotlin.Pair<String, String>?>(null) }
+    LaunchedEffect(page) { if (page == Page.Hub) sought = null }
     val language = LocalLanguage.current
     val syncing = app.sync.view.collectAsState().value.state.connected
     val show: @Composable (Page) -> Unit = { shown ->
@@ -174,6 +178,7 @@ fun Home(app: App) {
             Page.Hub -> Hub(
                 hubState(app, if (agyVersion != null) listOf(omp, app.agy) else listOf(omp), ::openOn), onSettings = { openSettings(Sub.List) },
                 onRetry = { omp.restart() }, pull = if (syncing) ({ synced(app.sync.pull(), hubNotices, language) { openSettings(Sub.Sync) } }) else null, notices = hubNotices,
+                texts = texts, onFind = { id, query -> sought = id to query },
             ) {
                 val agent = controller(engine)
                 val projects = Projects(app.environment.projects, agent.project, agent::chooseProject)
@@ -242,9 +247,10 @@ fun Home(app: App) {
                 if (assistant != null && !introduced && remember { introNeeded(app) }) AssistantIntro(app, assistant.name, app.settings::introduceCompanion)
                 else key(task) {
                     CompositionLocalProvider(LocalFolder provides task?.let { File(it.cwd) }) { TaskScreen(
-                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }, agent.models, assistant, agent.engine.extras, agent.sharedLink.takeIf { agent.isShared(task) }, task?.images ?: pictures, unread, if (assistant != null) newsSince else Long.MAX_VALUE),
+                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }, agent.models, assistant, agent.engine.extras, agent.sharedLink.takeIf { agent.isShared(task) }, task?.images ?: pictures, unread, if (assistant != null) newsSince else Long.MAX_VALUE,
+                            remember(task, sought) { sought?.takeIf { it.first == task?.id }?.let { Find(it.second) } }),
                         TaskActions(
-                            { page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, { option, value -> agent.setOption(task, option, value) }, { page = Page.Files },
+                            { page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, { option, value -> agent.setOption(task, option, value) }, { page = Page.Files }, endFind = { sought = null },
                             openShare = { sharedLink = it; page = Page.Shared }, endShare = { agent.endSharing() },
                             delete = task?.takeIf { agent.engine.extras && !it.companion && !agent.running && !agent.isShared(it) }?.let { open -> { page = Page.Hub; agent.delete(open.id) } },
                         ),
@@ -398,7 +404,7 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
         name = name ?: t("omp.name"),
         last = if (freshNews) newest!!.title else ((said as? Entry.Agent)?.text?.let(::plainText) ?: (said as? Entry.User)?.text)?.let { Format.title(it) },
         time = (if (freshNews) newest!!.at else at?.let(Instant::ofEpochMilli))?.let { Format.moment(it.toString(), language) },
-        news = news.count { it.at.toEpochMilli() > seen } + (chat?.let { unread[it.id] } ?: 0), running = chat?.running == true,
+        news = news.count { it.at.toEpochMilli() > seen } + (chat?.let { unread[it.id] } ?: 0), running = chat?.running == true, id = chat?.id.orEmpty(),
     ) { agent.openCompanion(); onOpen(agent) }
     return HubState(waiting, running, done, (agent.status as? AgentStatus.Failed)?.message, assistant, rememberNotificationFix())
 }

@@ -79,22 +79,30 @@ import sh.omp.app.i18n.t
 @Immutable
 class HubState(val waiting: List<Waiting>, val running: List<Running>, val done: List<Done>, val problem: String? = null, val assistant: Assistant? = null, /** Set while the phone shows none of the app's notifications: turns them on. */ val notifications: (() -> Unit)? = null) {
     /** The lasting chat. [news] counts cards the user has not seen. */
-    class Assistant(val name: String, val last: String?, val time: String?, val news: Int, val running: Boolean, val open: () -> Unit)
+    class Assistant(val name: String, val last: String?, val time: String?, val news: Int, val running: Boolean, override val id: String = "", override val open: () -> Unit) : Session {
+        override val key get() = id
+        override val title get() = name
+        override val project: String? get() = null
+    }
 
     /** What the search finds it by. */
     interface Session {
         val key: String
+        /** The conversation's own id. */
+        val id: String get() = key
         val title: String
         val project: String?
         val open: () -> Unit
     }
 
     /** [approve] is null when the request needs more than a yes. */
-    class Waiting(override val key: String, override val title: String, val command: String, val approve: (() -> Unit)?, /** What the command does, instead of the command. */ val question: Question? = null, override val project: String? = null, override val open: () -> Unit) : Session
+    class Waiting(override val key: String, override val title: String, val command: String, val approve: (() -> Unit)?, /** What the command does, instead of the command. */ val question: Question? = null, override val project: String? = null, override val open: () -> Unit) : Session {
+        override val id get() = key.substringBefore(' ')
+    }
     class Running(override val key: String, override val title: String, val activity: String?, val startedAt: Long, val done: Int, val total: Int, val agents: List<SubAgent> = emptyList(), override val project: String? = null, override val open: () -> Unit) : Session
     class Done(override val key: String, override val title: String, val result: String?, val time: String, val delete: (() -> Unit)? = null, /** Replies not seen yet. */ val unread: Int = 0, override val project: String? = null, override val open: () -> Unit) : Session
 
-    val sessions: List<Session> get() = waiting + running + done
+    val sessions: List<Session> get() = waiting + running + done + listOfNotNull(assistant?.takeIf { it.id.isNotEmpty() })
     val planet = if (waiting.isNotEmpty()) PlanetState.Wait else if (running.isNotEmpty()) PlanetState.Run else PlanetState.Idle
 }
 
@@ -108,9 +116,9 @@ const val APPROVE_DELAY_MS = 500L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Hub(
+internal fun Hub(
     state: HubState, onSettings: () -> Unit, onRetry: () -> Unit, /** Syncs when the list is pulled down, and says whether it went well; null while sync is off. */ pull: (suspend () -> Boolean)? = null,
-    notices: Notices? = null, composer: @Composable () -> Unit,
+    notices: Notices? = null, texts: SessionTexts? = null, onFind: (id: String, query: String) -> Unit = { _, _ -> }, composer: @Composable () -> Unit,
 ) {
     var allWaiting by rememberSaveable { mutableStateOf(false) }
     var allDone by rememberSaveable { mutableStateOf(false) }
@@ -195,7 +203,7 @@ fun Hub(
         notices?.let { Notice(it, Modifier.padding(start = space16, end = space16, bottom = space8)) }
         composer()
     }
-    if (searching) SessionSearch(state.sessions) { searching = false }
+    if (searching) SessionSearch(state.sessions, texts, onFind) { searching = false }
 }
 
 /** The planet and the title show how far it is and what goes on; there is no spinner. */

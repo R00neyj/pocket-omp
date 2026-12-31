@@ -42,3 +42,11 @@
 ## 필요한 부품
 
 [sheet](../components/sheet.md), [progress](../components/progress.md), [input](../components/input.md), [button](../components/button.md), [planet](../components/planet.md)
+
+## 검색에서 열기
+
+[허브의 검색](hub.md)에서 대화를 열면 맞은 글이 있는 메시지로 바로 간다. 맞은 글이 화면 위에서 3분의 1쯤에 오고, 대화의 맞은 글은 모두 `mark` 바탕으로 칠한다.
+
+- 제목 아래에 찾은 말, 몇 번째인지(3/5, 메시지 단위), 이전·다음 위치, 닫기를 둔다. 처음에는 가장 최근 메시지를 보인다.
+- 내 메시지는 접지 않고, 접힌 블록은 편다.
+- 닫거나 허브로 나가면 표시가 사라진다. 제목만 맞았으면 표시 없이 연다.
