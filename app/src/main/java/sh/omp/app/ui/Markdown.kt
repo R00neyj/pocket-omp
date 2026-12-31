@@ -200,10 +200,17 @@ private fun alignments(line: String): List<Block.Align>? {
 private fun startsBlock(line: String) = line.trimStart().startsWith("```") || line.trimStart().startsWith(">") || HEADER.containsMatchIn(line) || ITEM.containsMatchIn(line)
 
 /** For one line in a list, where the marks would only be noise. */
-internal fun plainText(source: String): String = INLINE.replace(source.lineSequence().joinToString("\n") { it.replace(LEADING, "") }) { match ->
+internal fun plainText(source: String): String = INLINE.replace(source.lineSequence().mapNotNull(::unmarked).joinToString("\n")) { match ->
     val (code, bold, label, _, italic, _, struck, note, alt, picture) = match.destructured
     if (note.isNotEmpty()) "" else if (picture.isNotEmpty()) alt
     else code.ifEmpty { bold.ifEmpty { label.ifEmpty { italic.ifEmpty { struck.ifEmpty { match.value } } } } }
+}
+
+/** Null for a line that only draws something. */
+private fun unmarked(line: String): String? {
+    if (RULE.matches(line)) return null
+    val row = (if (line.trimStart().startsWith("|")) cells(line) else null) ?: return line.replace(LEADING, "")
+    return if (row.all(DELIMITER::matches)) null else row.filter(String::isNotBlank).joinToString(" · ")
 }
 
 private val LEADING = Regex("^\\s*(#{1,6}\\s+|[-*+]\\s+|>\\s?)")
@@ -486,17 +493,20 @@ private fun Blocks(blocks: List<Block>, modifier: Modifier, fresh: Int) {
 @Composable
 private fun BlockView(block: Block, previous: Block?, fading: Int) {
     val colors = colors
-    // 8 between paragraphs, 4 between list lines, and 8 more above a heading.
+    // 8 between paragraphs, 4 between list lines, and 8 more above a heading; less above one within a part.
     val top = when {
         previous == null -> 0.dp
         block is Block.Item && previous is Block.Item -> space4
-        block is Block.Header -> space16
+        block is Block.Header -> if (block.level < 3) space16 else space12
         else -> space8
     }
     val spaced = Modifier.padding(top = top)
     when (block) {
         is Block.Paragraph -> TalkText(remember(block, colors, fading) { inline(block.text, colors, fading) }, spaced, style = Type.body)
-        is Block.Header -> TalkText(remember(block, colors, fading) { inline(block.text, colors, fading) }, spaced, style = Type.bodyStrong)
+        is Block.Header -> TalkText(
+            remember(block, colors, fading) { inline(block.text, colors, fading) }, spaced, style = Type.bodyStrong,
+            color = if (block.level < 3) Color.Unspecified else colors.ink2,
+        )
         is Block.Item -> Row(Modifier.padding(start = space16 * block.indent, top = top)) {
             // Bullets sit in the 16dp list indent; a longer number widens it.
             if (block.done == null) Text(block.marker, Modifier.widthIn(min = space16).padding(end = space4), color = colors.ink3, style = Type.body)

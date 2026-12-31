@@ -193,5 +193,6 @@ class MarkdownTest {
     @Test fun previewsHaveNoMarks() {
         assertEquals("docs and code, bold 2 * 3 * 4", plainText("[docs](https://omp.sh/?a=1) and `code`, **bold** 2 * 3 * 4"))
         assertEquals("Title\nfirst\n-5 degrees", plainText("## Title\n- first\n-5 degrees"))
+        assertEquals("a\n지수 · 값\n나스닥 · +1.2%\nb | c", plainText("a\n---\n| 지수 | 값 |\n|:--|--:|\n| **나스닥** | +1.2% |\nb | c"))
     }
 }
