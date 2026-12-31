@@ -116,6 +116,17 @@ class ScreenService : AccessibilityService() {
         }
     }
 
+    /**
+     * The same for a window that slides in, which tells nobody. Until it is there, the system says it is still where it
+     * started, partly or wholly off the screen, and everything in it with it.
+     */
+    private suspend fun settleWindow(end: Long) {
+        settle(end)
+        val screen = windowManager.maximumWindowMetrics.bounds
+        while (SystemClock.uptimeMillis() < end && !screen.contains(Rect().also(root()::getBoundsInScreen))) delay(50)
+        settle(end)
+    }
+
     override fun onInterrupt() = Unit
 
     private val language get() = (application as App).languages.select(null)
@@ -827,8 +838,8 @@ class ScreenService : AccessibilityService() {
     private suspend fun after(brief: Boolean = true): Seen {
         val began = SystemClock.uptimeMillis()
         delay(FIRST_MS)
-        settle(began + MOST_MS)
         return try {
+            settleWindow(began + MOST_MS)
             var root = step(text("reading"), looks = true)
             // Taken after step, which may wait through a pause that forgets it.
             val before = lastRead
@@ -839,7 +850,7 @@ class ScreenService : AccessibilityService() {
                 val seen = changedAt
                 val end = began + if (hollow) MOST_MS else LATE_MS
                 while (changedAt == seen && SystemClock.uptimeMillis() < end) delay(50)
-                settle(began + MOST_MS)
+                settleWindow(began + MOST_MS)
                 root = step(text("reading"), looks = true)
                 now = describe(root)
             }

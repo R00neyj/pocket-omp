@@ -50,7 +50,7 @@ class DeviceTools(private val context: Context, private val environment: Environ
             val service = ScreenService.active()
             seen(if (ids.isNotEmpty()) service.tapAll(ids) else service.tap(it.int("id"), it.int("x"), it.int("y"), it.bool("long") == true))
         },
-        tool("screen_scroll", "Scroll a list or page by itself and return everything it passed, then the screen it stopped on. Use this to read or search anything longer than the screen: one call replaces many swipes.", {
+        tool("screen_scroll", "Scroll a list or page by itself and return everything it passed, then the screen it stopped on. Use this to read or search anything longer than the screen: one call replaces many swipes. When you know what you look for, give until and leave screens out.", {
             field("id", "integer", "An element in the list to scroll; the largest one when omitted")
             field("until", "string", "Stop as soon as this text shows")
             putJsonObject("direction") {
