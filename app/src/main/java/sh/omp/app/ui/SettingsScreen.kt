@@ -64,11 +64,11 @@ internal val SETTINGS_INDEX: List<PageRows> by lazy {
         PageRows(
             Sub.Companion,
             listOf(
-                "settings.companion", "companion.name", "companion.morning", "companion.morning_time", "companion.care",
+                "settings.companion", "companion.name", "companion.morning", "companion.morning_time", "companion.care", "dream.switch",
                 "reach.widget", "reach.tile", "reach.assist",
             ),
         ),
-        PageRows(Sub.Notes, listOf("settings.notes", "companion.planned", "companion.todos", "companion.memories", "skills.title")),
+        PageRows(Sub.Notes, listOf("settings.notes", "companion.planned", "companion.todos", "companion.memories", "dream.outline", "skills.title")),
         PageRows(Sub.Access, listOf("settings.access", "companion.calendar", "companion.notices", "companion.apps", "companion.notices_forget", "tools.storage")),
         PageRows(Sub.Commands, listOf("settings.commands") + Approval.entries.map { it.title } + "standing.title", under = "settings.access"),
         PageRows(Sub.Screen, listOf("settings.screen", "screen_control.access_title", "screen_control.allowed", "screen_control.notes"), under = "settings.access"),

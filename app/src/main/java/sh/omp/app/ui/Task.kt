@@ -1143,7 +1143,8 @@ private const val PHONE_TOOL = "mcp__phone_"
 /** What a step does, in the user's words: the agent's own, else ours for this phone's tools, else the tool's title. */
 internal fun Language.toolName(tool: Entry.Tool): String = tool.intent?.ifBlank { null }
     ?: tool.service?.let { service -> productName(service, tool.action) + " · " + serviceAction(service, tool) }
-    ?: PHONE_TOOLS[tool.title.removePrefix(PHONE_TOOL)]?.let { text(it) }
+    // omp puts what is searched for behind the name: "mcp__phone_chat_search: mango".
+    ?: PHONE_TOOLS[tool.title.removePrefix(PHONE_TOOL).substringBefore(':')]?.let { text(it) }
     ?: OMP_TOOLS[tool.title.trim()]?.let { text(it) }
     ?: text("tool.eval").takeIf { tool.title.trim() == "[py]" || tool.title.trim() == "[js]" }
     ?: tool.title.lineSequence().first().ifBlank { tool.kind }
@@ -1157,7 +1158,7 @@ private val OMP_TOOLS = listOf("todo", "task", "wait").associateWith { "tool.$it
 
 private val PHONE_TOOLS = listOf(
     "screen_read", "screen_shot", "screen_tap", "screen_scroll", "screen_swipe", "screen_type", "screen_key", "screen_done", "screen_handover", "app_list", "app_open", "url_open", "package_install", "package_search",
-    "time_now", "calendar_read", "calendar_add", "schedule_create", "schedule_update", "watch_create", "schedule_list", "schedule_remove", "news_read", "news_done", "notifications_read", "task_create", "remember", "forget",
+    "time_now", "calendar_read", "calendar_add", "schedule_create", "schedule_update", "watch_create", "schedule_list", "schedule_remove", "news_read", "news_done", "notifications_read", "task_create", "remember", "memory_update", "forget", "chat_search", "chat_erase",
     "skill_save", "skill_list", "skill_remove", "todo_add", "todo_done", "todo_list",
     "sync_status", "sync_prepare", "sync_connect", "sync_now",
     "service_tools", "service_call", "service_connect",

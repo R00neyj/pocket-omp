@@ -52,6 +52,7 @@ internal fun AssistantIntro(app: App, name: String, onDone: () -> Unit) {
             ) else Text(t("intro.restricted"), style = Type.caption, color = colors.ink3)
         }
         Morning(app)
+        NightTidying(app)
         Text(t("companion.sent_to_ai"), style = Type.caption, color = colors.ink3)
     }
 }

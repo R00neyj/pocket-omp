@@ -71,7 +71,7 @@ class Briefing(private val app: App) {
         )
 
         // The check has no web run: nothing it may tell needs one.
-        val findings = if (care) emptyList() else ask(webPrompt(input), WEB_SYSTEM, WEB_SCHEMA, WEB_TOOLS, WEB_TIMEOUT, ::parseFindings)
+        val findings = if (care) emptyList() else askOmp(app, webPrompt(input), WEB_SYSTEM, WEB_SCHEMA, WEB_TOOLS, WEB_TIMEOUT, ::parseFindings)
         val prompt = writePrompt(input, findings, UUID.randomUUID().toString().take(8))
         if (care) {
             // It may have been turned off while the data was read. Counted before the model starts, so that dying does not give it back.
@@ -79,7 +79,7 @@ class Briefing(private val app: App) {
             lookAfter.update { it.ran(now, zone) }
         }
         val links = findings.orEmpty().flatMapTo(HashSet(), ::addresses)
-        val answer = ask(prompt, SYSTEM, SCHEMA, emptyList(), WRITE_TIMEOUT) { parseAnswer(it, links) } ?: return Outcome.Failed
+        val answer = askOmp(app, prompt, SYSTEM, SCHEMA, emptyList(), WRITE_TIMEOUT) { parseAnswer(it, links) } ?: return Outcome.Failed
         // A watch saw only what set it off; the next planned news still tells the rest.
         if (schedule.given == null) {
             // The check leaves the morning news its own window.
@@ -106,31 +106,6 @@ class Briefing(private val app: App) {
             withTimeoutOrNull(SERVICE_TIMEOUT.toMillis()) { services(since) },
             app.settings.companion?.let { withContext(Dispatchers.IO) { recentChat(app.environment.sessions, it, now, zone) } }.orEmpty(),
         )
-    }
-
-    /** Null when omp failed or did not answer in the asked form. [tools] is all it may use. */
-    private suspend fun <T : Any> ask(
-        prompt: String, system: String, schema: String, tools: List<String>, limit: Duration, parse: (String) -> T?,
-    ): T? = withContext(Dispatchers.IO) {
-        // An empty folder, so that no project file joins the prompt.
-        val folder = File(app.filesDir, "companion/brief").apply { mkdirs() }
-        val output = File(folder, "answer.json")
-        val command = briefCommand(app.environment.binary("omp").path, system, schema, tools, limit)
-        try {
-            val process = app.environment.process(command, folder, app.settings.variables.value)
-                .redirectOutput(output).redirectError(File("/dev/null")).start()
-            try {
-                process.outputStream.use { it.write(prompt.toByteArray()) }
-                // A little past omp's own limit, for when omp hangs.
-                val ended = runInterruptible { process.waitFor(limit.seconds + 30, TimeUnit.SECONDS) }
-                if (ended && process.exitValue() == 0 && output.length() <= MAX_OUTPUT) parse(output.readText()) else null
-            } finally {
-                process.destroyForcibly()
-                output.delete()
-            }
-        } catch (_: IOException) {
-            null
-        }
     }
 
     /** Carries no action: an agent driving the screen could press it. */
@@ -183,7 +158,6 @@ class Briefing(private val app: App) {
         private const val ID_NEWS = 11
         private const val REQUEST_OPEN = 2
         private const val LAST = "last_brief"
-        private const val MAX_OUTPUT = 64 * 1024L
         // Together they stay well inside the wake lock of BriefService.
         private val SERVICE_TIMEOUT: Duration = Duration.ofMinutes(1)
         private val WEB_TIMEOUT: Duration = Duration.ofMinutes(2)
@@ -191,6 +165,33 @@ class Briefing(private val app: App) {
         private val WEB_TOOLS = listOf("--tools", "web_search")
         private val FIRST_WINDOW: Duration = Duration.ofDays(1)
         private val MAX_WINDOW: Duration = Duration.ofDays(7)
+    }
+}
+
+private const val MAX_OUTPUT = 64 * 1024L
+
+/** One run of omp apart from every conversation. Null when it failed or did not answer in the asked form. [tools] is all it may use. */
+internal suspend fun <T : Any> askOmp(
+    app: App, prompt: String, system: String, schema: String, tools: List<String>, limit: Duration, parse: (String) -> T?,
+): T? = withContext(Dispatchers.IO) {
+    // An empty folder, so that no project file joins the prompt.
+    val folder = File(app.filesDir, "companion/brief").apply { mkdirs() }
+    val output = File(folder, "answer.json")
+    val command = briefCommand(app.environment.binary("omp").path, system, schema, tools, limit)
+    try {
+        val process = app.environment.process(command, folder, app.settings.variables.value)
+            .redirectOutput(output).redirectError(File("/dev/null")).start()
+        try {
+            process.outputStream.use { it.write(prompt.toByteArray()) }
+            // A little past omp's own limit, for when omp hangs.
+            val ended = runInterruptible { process.waitFor(limit.seconds + 30, TimeUnit.SECONDS) }
+            if (ended && process.exitValue() == 0 && output.length() <= MAX_OUTPUT) parse(output.readText()) else null
+        } finally {
+            process.destroyForcibly()
+            output.delete()
+        }
+    } catch (_: IOException) {
+        null
     }
 }
 
@@ -359,7 +360,8 @@ internal fun writePrompt(input: BriefInput, findings: List<String>?, fence: Stri
 
 /** What was told lately, so that it is not told again. The state comes first: long lines are cut. */
 internal fun told(news: List<News>, now: Instant, zone: ZoneId): List<String> =
-    news.filter { it.at > now - TOLD_WINDOW }.sortedBy { it.at }.takeLast(MAX_TOLD).map { n ->
+    // A dream tells of notes, which every run gets as they are.
+    news.filter { it.at > now - TOLD_WINDOW && !it.isDream() }.sortedBy { it.at }.takeLast(MAX_TOLD).map { n ->
         val state = if (n.handled) "[done] " else if (n.proposals.any { it.done }) "[handed to omp] " else ""
         "${MINUTE.format(n.at.atZone(zone))} $state${n.title}: ${plainText(n.body)}"
     }
@@ -376,7 +378,7 @@ internal fun addresses(text: String): List<String> = ADDRESS.findAll(text).map {
  * The writer has read messages and mails, and an address it makes up could carry them away when opened. So only
  * [allowed] ones, found by the run that read none of that, stay links; of the others the text is left.
  */
-private fun keepLinks(text: String, allowed: Set<String>): String {
+internal fun keepLinks(text: String, allowed: Set<String>): String {
     var kept = LINK.replace(text) { if (it.groupValues[2] in allowed) it.value else it.groupValues[1] }
     // Again until none is left: taking one apart can bring out another written around it.
     while (true) {
@@ -386,7 +388,7 @@ private fun keepLinks(text: String, allowed: Set<String>): String {
     }
 }
 
-private fun jsonObjectOf(text: String): JsonObject? = try {
+internal fun jsonObjectOf(text: String): JsonObject? = try {
     Json.parseToJsonElement(text.trim()) as? JsonObject
 } catch (_: IllegalArgumentException) {
     null

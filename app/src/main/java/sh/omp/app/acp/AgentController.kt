@@ -50,12 +50,17 @@ import sh.omp.app.QuickWidget
 import sh.omp.app.Settings
 import sh.omp.app.companion.AppContext
 import sh.omp.app.companion.COMPANION
+import sh.omp.app.companion.DreamStore
 import sh.omp.app.companion.Memories
+import sh.omp.app.companion.Memory
 import sh.omp.app.companion.News
 import sh.omp.app.companion.NewsStore
+import sh.omp.app.companion.weekOf
 import sh.omp.app.companion.writeInstructions
 import sh.omp.app.companion.Skills
+import sh.omp.app.companion.chatFiles
 import sh.omp.app.companion.companionFolder
+import sh.omp.app.companion.eraseFiles
 import sh.omp.app.env.Environment
 import sh.omp.app.mcp.McpServer
 import sh.omp.app.screen.ScreenService
@@ -658,18 +663,70 @@ class AgentController(
         if (show) current = task
     }
 
-    private suspend fun companionTask(): AgentTask = opening.withLock {
-        companion?.let { return it }
+    /** The notes as the open chat with the assistant was last told them. */
+    @Volatile
+    private var knownNotes: List<Memory> = emptyList()
+
+    private suspend fun companionTask(): AgentTask = opening.withLock { companion ?: openChat() }
+
+    /** The chat something is being deleted from; it takes no messages meanwhile. */
+    private var erasing: AgentTask? = null
+
+    /**
+     * Deletes the messages [ids] from the assistant's chat once it has answered. omp writes the file while the chat is
+     * open, so it is closed, changed and opened again. If the app or omp ends before, it is done as the chat next opens.
+     */
+    fun eraseFromChat(ids: Set<String>) {
+        settings.toErase += ids
+        val target = companion ?: return
+        act(target) {
+            snapshotFlow { target.running }.first { !it }
+            opening.withLock {
+                if (tasks[target.id] !== target || settings.toErase.isEmpty()) return@act
+                erasing = target
+                try {
+                    discard(target.id)
+                    val next = openChat()
+                    next.draft = target.draft
+                    next.images += target.images
+                    if (current === target) current = next
+                    tell(next, say("erase.done"))
+                } finally {
+                    erasing = null
+                }
+            }
+        }
+    }
+
+    /** Only while the chat is closed. */
+    private suspend fun erase(chat: String) {
+        val ids = settings.toErase
+        if (ids.isEmpty()) return
+        val times = withContext(Dispatchers.IO) { eraseFiles(chatFiles(environment.sessions, chat), ids) }
+        val dreams = DreamStore(context)
+        // The outline may name what was erased.
+        times.map { weekOf(it, ZoneId.systemDefault()) }.toSet().forEach { week ->
+            dreams.forget(week)
+            dreams.forget(week.take(7))
+        }
+        settings.toErase -= ids
+    }
+
+    /** Holding [opening]. */
+    private suspend fun openChat(): AgentTask {
+        settings.companion?.let { erase(it) }
+        val outline = DreamStore(context).state.value.outline
         withContext(Dispatchers.IO) {
             // First, as it unlinks a folder that was replaced by a link.
             skills.write()
-            writeInstructions(companionHome, settings.companionName.value ?: say("omp.name"), memories.all.value)
+            knownNotes = memories.all.value
+            writeInstructions(companionHome, settings.companionName.value ?: say("omp.name"), knownNotes, outline)
         }
         val task = settings.companion?.let { reopen(it, companionHome) } ?: create(companionHome)
         settings.companion = task.id
         task.transcript.title = settings.companionName.value ?: say("omp.name")
         news.all.value.sortedBy { it.at }.forEach { place(task.transcript, it) }
-        task
+        return task
     }
 
     /** News stands where the user was in the chat when it arrived: after as many of their messages as there were. */
@@ -699,7 +756,10 @@ class AgentController(
         if (!target.companion) return text
         val last = target.transcript.entries.dropLast(1).filterIsInstance<Entry.User>().lastOrNull()?.at?.let(Instant::ofEpochMilli)
         val shown = news.all.value.count { last == null || it.at.isAfter(last) }
-        return AppContext.attach(text, Instant.now(), last, ZoneId.systemDefault(), shown)
+        val notes = memories.all.value
+        val changed = AppContext.noteChanges(knownNotes, notes)
+        knownNotes = notes
+        return AppContext.attach(text, Instant.now(), last, ZoneId.systemDefault(), shown, changed)
     }
 
     fun show(task: AgentTask) {
@@ -778,6 +838,7 @@ class AgentController(
     }
 
     private fun send(target: AgentTask, text: String, images: List<Attachment> = emptyList()) {
+        if (erasing === target) return refuse(target, text, images, say("erase.busy"))
         if (!engine.extras || !isCommand(text)) return if (isShared(target)) refuse(target, text, images, say("collab.elsewhere")) else deliver(target, text, images)
         act(target) {
             // A conversation just opened has not been told its commands yet.

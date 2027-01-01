@@ -60,6 +60,7 @@ class BriefService : Service() {
         if (!app.settings.noticeAgreed.value) return
         val schedules = Schedules(app)
         val briefing = Briefing(app)
+        val dreaming = Dreaming(app)
         val tried = HashSet<String>()
         while (true) {
             val run = schedules.claim(Instant.now()).firstOrNull { it.schedule.id !in tried } ?: break
@@ -69,7 +70,7 @@ class BriefService : Service() {
             // Without a network the run waits for the next alarm or start of the app, and that does not count as a try.
             if (!online()) continue
             schedules.started(run)
-            val outcome = briefing.run(run.schedule, lateness(run.due, Instant.now()))
+            val outcome = if (run.schedule.id.startsWith(DREAM_RUN)) dreaming.run() else briefing.run(run.schedule, lateness(run.due, Instant.now()))
             outcome?.let { schedules.record(run.schedule.id, it) }
             val done = outcome != Outcome.Failed
             // One more try later, then it is dropped.
