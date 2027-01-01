@@ -23,6 +23,7 @@ import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.util.DisplayMetrics;
 import android.util.Rational;
 import android.view.Display;
 
@@ -52,6 +53,7 @@ final class VirtualScreen {
     private static final int DISPLAY_IME_POLICY_HIDE = 2;
     private static final int RECENT_WITH_EXCLUDED = 1;
     private static final int MOST_TASKS = 200;
+    private static final long RESTART_MS = 1500;
 
     /** The activity that shows this screen to the user in a small window. */
     private static String watcher;
@@ -148,6 +150,24 @@ final class VirtualScreen {
         if (front != null) {
             Reflect.call(atm, "setFocusedTask", new Class<?>[]{int.class}, front);
         }
+    }
+
+    /**
+     * Takes the size and density of the phone's own screen while the user's app still shows here. Android restarts an
+     * app's page when they change. Moved behind another app, the page is hidden before its first frame, and Chrome
+     * before 160 then draws nothing until it is ended.
+     */
+    private void resizeToPhone() throws Exception {
+        DisplayMetrics phone = new DisplayMetrics();
+        displays().getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(phone);
+        display.resize(phone.widthPixels, phone.heightPixels, phone.densityDpi);
+        SystemClock.sleep(RESTART_MS);
+    }
+
+    private static DisplayManager displays() throws Exception {
+        Constructor<DisplayManager> constructor = DisplayManager.class.getDeclaredConstructor(Context.class);
+        constructor.setAccessible(true);
+        return constructor.newInstance(FakeContext.get());
     }
 
     private static Intent launcher(String packageName) {
@@ -268,10 +288,7 @@ final class VirtualScreen {
             }
         }, new Handler(frames.getLooper()));
         try {
-            Constructor<DisplayManager> constructor = DisplayManager.class.getDeclaredConstructor(Context.class);
-            constructor.setAccessible(true);
-            display = constructor.newInstance(FakeContext.get())
-                    .createVirtualDisplay("omp-helper", width, height, dpi, reader.getSurface(), requestedFlags());
+            display = displays().createVirtualDisplay("omp-helper", width, height, dpi, reader.getSurface(), requestedFlags());
             if (display == null) {
                 throw new IllegalStateException("createVirtualDisplay returned null");
             }
@@ -377,6 +394,13 @@ final class VirtualScreen {
             return;
         }
         if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                if (unsure || borrowed()) {
+                    resizeToPhone();
+                }
+            } catch (Exception e) {
+                System.err.println("resize: " + Main.describe(e));
+            }
             try {
                 Object atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
                 for (Object task : tasks(id())) {
