@@ -187,12 +187,35 @@ final class VirtualScreen {
         if (app == null) {
             throw new Refused("NO_APP", "NO_APP");
         }
-        start(launcher(app), Display.DEFAULT_DISPLAY);
-        if (!waitForTop(app, Display.DEFAULT_DISPLAY)) {
-            throw new Refused("ELSEWHERE", "ELSEWHERE");
+        if (Build.VERSION.SDK_INT >= 31) {
+            moveToPhone();
+        } else {
+            start(launcher(app), Display.DEFAULT_DISPLAY);
+            if (!waitForTop(app, Display.DEFAULT_DISPLAY)) {
+                throw new Refused("ELSEWHERE", "ELSEWHERE");
+            }
         }
         close();
         return app;
+    }
+
+    /**
+     * Moves everything here as it is. Started from its icon instead, an app may come back without the page omp prepared,
+     * and a page of another app on top, such as a sign-in in the browser, would bring that app and leave this one behind.
+     */
+    private void moveToPhone() throws Exception {
+        Object atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
+        List<Integer> ids = new ArrayList<>();
+        for (Object task : tasks(id())) {
+            if (Reflect.field(task, "topActivity") != null) {
+                ids.add((Integer) Reflect.field(task, "taskId"));
+            }
+        }
+        // Each goes on top, so the lowest is first and their order stays.
+        for (int i = ids.size() - 1; i >= 0; i--) {
+            Reflect.call(atm, "moveRootTaskToDisplay", new Class<?>[]{int.class, int.class}, ids.get(i), Display.DEFAULT_DISPLAY);
+        }
+        Reflect.call(atm, "setFocusedTask", new Class<?>[]{int.class}, ids.get(0));
     }
 
     private static int requestedFlags() {
