@@ -15,7 +15,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -40,6 +43,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -84,6 +88,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.material3.LocalContentColor
@@ -97,6 +102,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.layout.onSizeChanged
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -368,7 +375,9 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
                     if (height[0] > 0 && grown != 0 && (!following || list.isScrollInProgress) && list.firstVisibleItemIndex == 0) list.dispatchRawDelta(grown.toFloat())
                     height[0] = it.size.height
                 }
-                val rail = if (i < turn) Modifier.rail(first = i == turn - 1, head = i == 0, waits = view.prompts.isNotEmpty()) else Modifier
+                // The heading of the first steps stands over the line.
+                val heads = i == turn - 1 && line.entries.first().let { it is Entry.Tool || it is Entry.Thought }
+                val rail = if (i < turn) Modifier.rail(if (heads) STEPS_HEADING else if (i == turn - 1) 0.dp else -space12, head = i == 0, waits = view.prompts.isNotEmpty()) else Modifier
                 CompositionLocalProvider(LocalFindHere provides (find != null && line.start == find.line)) { Column(hold.fillMaxWidth().then(rail)) {
                 if (line.start == newFrom) NewFrom()
                 when (val entry = line.entries.first()) {
@@ -391,7 +400,7 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
                     is Entry.Card -> NewsCard(entry.news, view.assistant)
                     else -> {
                         val card = view.assistant?.schedule(line.entries)
-                        if (card != null) ScheduleCard(card, view.assistant) else Steps(line.entries, working = view.running && i <= 1)
+                        if (card != null) ScheduleCard(card, view.assistant) else Steps(line.entries, working = view.running && i <= 1, heads)
                     }
                 } } }
             }
@@ -491,32 +500,47 @@ private fun Mine(entry: Entry.User) = BoxWithConstraints(Modifier.fillMaxWidth()
 }
 
 /**
- * Joins the rows of the turn being worked on with a line in the margin, where it moves no text. Its [head] beats once a
- * second, or stands still while something [waits] for the user.
+ * Joins the rows of the turn being worked on with a line where their text would begin, and moves the text aside. Its
+ * [head] beats once a second, or stands still while something [waits] for the user. The line is a gray track that fills
+ * down to what was reached. It begins at [from], above the row to cover the gap to the one before.
  */
 @Composable
-private fun Modifier.rail(first: Boolean, head: Boolean, waits: Boolean): Modifier {
+private fun Modifier.rail(from: Dp, head: Boolean, waits: Boolean): Modifier {
     val color = if (waits) colors.ompfill else colors.run
+    val track = colors.ink3.copy(alpha = .4f)
     val beat = if (head && !waits) rememberTurn(1_000) else null
-    return drawBehind {
-        val x = -space8.toPx()
-        val end = if (head) size.height - space4.toPx() else size.height
-        // Over the gap to the row above.
-        drawLine(color, Offset(x, if (first) 0f else -space12.toPx()), Offset(x, end), 2.dp.toPx(), StrokeCap.Round)
+    val height = remember { mutableFloatStateOf(0f) }
+    val filled = remember { Animatable(0f) }
+    // A spring keeps its speed while a reply goes on growing.
+    LaunchedEffect(head) { if (head) snapshotFlow { height.floatValue }.collectLatest { filled.animateTo(it, spring(stiffness = Spring.StiffnessVeryLow)) } }
+    return onSizeChanged { height.floatValue = it.height.toFloat() }.drawBehind {
+        val x = space4.toPx()
+        val bottom = if (head) size.height - space4.toPx() else size.height
+        val top = from.toPx()
+        // Only the heading is there: the steps are folded.
+        if (bottom <= top) return@drawBehind
+        drawLine(track, Offset(x, top), Offset(x, bottom), 2.dp.toPx(), StrokeCap.Round)
+        val end = if (head) filled.value.coerceIn(top, bottom) else bottom
+        val glow = 12.dp.toPx()
+        drawRect(Brush.horizontalGradient(listOf(Color.Transparent, color.copy(alpha = .12f), Color.Transparent), x - glow, x + glow), Offset(x - glow, top), Size(2 * glow, end - top))
+        drawLine(color, Offset(x, top), Offset(x, end), 2.dp.toPx(), StrokeCap.Round)
         if (!head) return@drawBehind
         beat?.floatValue?.let { drawCircle(color.copy(alpha = .5f * (1 - it)), (4 + 4 * it).dp.toPx(), Offset(x, end)) }
         drawCircle(color, 4.dp.toPx(), Offset(x, end))
-    }
+    }.padding(start = RAIL_INDENT)
 }
+
+private val RAIL_INDENT = space16
+private val STEPS_HEADING = 32.dp
 
 /** The step that says best what a run of them was for: what changed most, else what took longest. */
 internal fun mainStep(tools: List<Entry.Tool>): Entry.Tool? = tools.filter { it.status != "failed" }.ifEmpty { tools }.maxWithOrNull(
     compareBy<Entry.Tool>({ tool -> tool.diffs.sumOf { diff -> changesOf(diff).let { it.added + it.removed } } }, { if (it.startedAt != null && it.endedAt != null) it.endedAt - it.startedAt else 0 }),
 )
 
-/** What the agent did, one line a step. Done, it folds to one line that says what it was. */
+/** What the agent did, one line a step. Done, it folds to one line that says what it was. Where it [heads] the line, its own heading is not moved aside. */
 @Composable
-private fun Steps(entries: List<Entry>, working: Boolean) {
+private fun Steps(entries: List<Entry>, working: Boolean, heads: Boolean) {
     val tools = entries.filterIsInstance<Entry.Tool>()
     var choice by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val open = choice ?: (tools.isNotEmpty() && working)
@@ -526,7 +550,7 @@ private fun Steps(entries: List<Entry>, working: Boolean) {
     val failed = tools.count { it.status == "failed" }
     Column {
         Row(
-            Modifier.pressable({ choice = !open }, shape = RoundedCornerShape(8.dp), role = Role.Button).heightIn(min = 32.dp),
+            Modifier.offset(x = if (heads) -RAIL_INDENT else 0.dp).pressable({ choice = !open }, shape = RoundedCornerShape(8.dp), role = Role.Button).heightIn(min = STEPS_HEADING),
             Arrangement.spacedBy(space8), Alignment.CenterVertically,
         ) {
             val main = if (open) null else mainStep(tools)
