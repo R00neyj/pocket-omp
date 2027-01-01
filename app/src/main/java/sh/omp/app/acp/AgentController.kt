@@ -7,6 +7,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.runtime.getValue
@@ -65,6 +66,7 @@ import sh.omp.app.companion.eraseFiles
 import sh.omp.app.env.Environment
 import sh.omp.app.mcp.McpServer
 import sh.omp.app.screen.BackScreen
+import sh.omp.app.screen.Draft
 import sh.omp.app.screen.ScreenService
 import sh.omp.app.ui.Format
 import java.io.File
@@ -156,7 +158,8 @@ class PermissionPrompt(
     /** Where it would run, if not in the project. */
     val folder: String? = null,
 ) : Prompt<String?>(null) {
-    enum class Kind { Command, Delete, Other }
+    /** [title] is the key of the question, where the app has no sentence of its own for the request. */
+    enum class Kind(val title: String) { Command("approval.other_title"), Delete("approval.delete_title"), Send("approval.send_title"), Other("approval.other_title") }
     data class Option(val id: String, val name: String, val kind: String)
 
     fun allowAlways() {
@@ -227,6 +230,7 @@ class AgentTask(val id: String, val cwd: String, /** The one lasting chat with t
 }
 
 private const val SCREEN_DONE = "screen_done"
+private const val SCREEN_SEND = "screen_send"
 
 /**
  * Runs one engine's process and holds its conversations. State is confined to the main thread.
@@ -1213,6 +1217,23 @@ class AgentController(
             }
         }
         else -> throw RpcException(-32601, "Method not found: $method")
+    }
+
+    /** Whether the user lets [draft] be sent; null when no conversation here is sending anything. */
+    suspend fun askToSend(draft: Draft): Boolean? = withContext(Dispatchers.Main) {
+        val asking = tasks.values.firstOrNull { it.running && it.activity?.title?.contains(SCREEN_SEND) == true } ?: return@withContext null
+        val packages = context.packageManager
+        val app = try {
+            packages.getApplicationLabel(packages.getApplicationInfo(draft.app, 0)).toString()
+        } catch (_: PackageManager.NameNotFoundException) {
+            draft.app
+        }
+        val about = listOfNotNull(say("approval.send_to", "to" to draft.to), say("approval.send_app", "app" to app), draft.button.ifEmpty { null }?.let { say("approval.send_button", "button" to it) })
+        val prompt = PermissionPrompt(
+            title = say("approval.send_title"), detail = about.joinToString("\n") + "\n\n" + draft.text.joinToString("\n\n"), kind = PermissionPrompt.Kind.Send, why = say("approval.send_why"),
+            options = listOf("allow_once", "reject_once").map { PermissionPrompt.Option(it, "", it) },
+        )
+        ask(asking, prompt, prompt.title) == "allow_once"
     }
 
     private suspend fun <T> ask(asking: AgentTask, prompt: Prompt<T>, summary: String): T = withContext(Dispatchers.Main) {

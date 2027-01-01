@@ -101,7 +101,7 @@ class HubState(val waiting: List<Waiting>, val running: List<Running>, val done:
     }
 
     /** [approve] is null when the request needs more than a yes. */
-    class Waiting(override val key: String, override val title: String, val command: String, val approve: (() -> Unit)?, /** What the command does, instead of the command. */ val question: Question? = null, override val project: String? = null, override val open: () -> Unit) : Session {
+    class Waiting(override val key: String, override val title: String, val command: String, val approve: (() -> Unit)?, /** What the command does, instead of the command. */ val question: Question? = null, override val project: String? = null, /** The key of what is asked, when it is not about a command. */ val asks: String = "approval.card_title", override val open: () -> Unit) : Session {
         override val id get() = key.substringBefore(' ')
     }
     class Running(override val key: String, override val title: String, val activity: String?, val startedAt: Long, val done: Int, val total: Int, val agents: List<SubAgent> = emptyList(), override val project: String? = null, override val open: () -> Unit) : Session
@@ -303,7 +303,7 @@ private fun Ask(item: HubState.Waiting, modifier: Modifier) = Card(modifier.fill
     var whole by remember(item.command) { mutableStateOf(true) }
     var armed by remember(item.key) { mutableStateOf(false) }
     LaunchedEffect(item.key) { delay(APPROVE_DELAY_MS); armed = true }
-    Text(item.question?.title ?: t("approval.card_title"), style = Type.captionStrong, color = colors.omp)
+    Text(item.question?.title ?: t(item.asks), style = Type.captionStrong, color = colors.omp)
     Text(item.title, style = Type.heading, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Text(
         item.question?.about ?: item.command, Modifier.padding(bottom = space8), style = if (item.question == null) Type.code else Type.body, color = colors.ink2,

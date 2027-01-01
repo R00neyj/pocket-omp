@@ -373,7 +373,8 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
             // A new request must not inherit the state of the one before it.
             key = "${task.id} ${System.identityHashCode(prompt)}", title = labelled(owner, task.transcript.title ?: untitled)!!,
             command = when (prompt) { is PermissionPrompt -> prompt.detail; is FormPrompt -> prompt.message },
-            approve = once?.let { { (prompt as PermissionPrompt).reply(it.id) } }, question = (prompt as? PermissionPrompt)?.let { asked -> asked.command?.let { language.question(it, asked.folder) } }, project = project(task.cwd), open = open(owner, task),
+            approve = once?.let { { (prompt as PermissionPrompt).reply(it.id) } }, question = (prompt as? PermissionPrompt)?.let { asked -> asked.command?.let { language.question(it, asked.folder) } }, project = project(task.cwd),
+            asks = (prompt as? PermissionPrompt)?.kind?.takeIf { it == PermissionPrompt.Kind.Send }?.title ?: "approval.card_title", open = open(owner, task),
         )
     }
     val thinking = t("hub.activity.thinking")

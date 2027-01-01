@@ -35,12 +35,17 @@ import sh.omp.app.i18n.speaking
 import sh.omp.app.sync.Sync
 import sh.omp.app.mcp.DeviceTools
 import sh.omp.app.screen.BackScreen
+import sh.omp.app.screen.Draft
+import sh.omp.app.screen.ScreenException
 import sh.omp.app.mcp.McpServer
 import sh.omp.app.mcp.instructions
 import java.io.File
 import kotlin.concurrent.thread
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+private const val SEND_MS = 2 * 60_000L
 
 class App : Application() {
     lateinit var environment: Environment
@@ -92,6 +97,13 @@ class App : Application() {
         settings.agreeToNotice()
         schedules.arm(retry = true)
         agents.forEach { it.start() }
+    }
+
+    /** Asks in the conversation that is sending [draft], and throws unless the user allows it. */
+    suspend fun approveSend(draft: Draft) {
+        val answer = withTimeoutOrNull(SEND_MS) { agents.firstNotNullOfOrNull { it.askToSend(draft) } ?: throw ScreenException("Nothing was sent: the user cannot be asked from here. Use screen_handover.") }
+            ?: throw ScreenException("Nothing was sent: the user has not answered yet. The message is still in the field. Say in your reply that it waits for them, and call screen_send again when they tell you to.")
+        if (!answer) throw ScreenException("Nothing was sent: the user did not allow it. Do not send it another way; ask what they want changed.")
     }
 
     override fun onCreate() {

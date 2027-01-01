@@ -27,7 +27,8 @@ private const val SCREEN = """- To use another app: app_open, then act on the id
 """
 
 /** The assistant is told the same. */
-internal const val HANDOVER = """- When the next step is the user's to take (paying, logging in, passing a check, or a final send, order or booking), stay in that app: bring it to that step, call screen_handover with what to do and the few facts to check, such as item, amount and recipient, then end your turn. Never do the final payment, login or send yourself. Results that leave them nothing to do in the app are told in the chat, without a hand-over.
+internal const val HANDOVER = """- To send a message or mail in an app, write it there, then call screen_send with the send button. It shows the user what will be sent and sends it once they allow it, so do not ask in the chat as well. Never send with screen_tap, screen_key or the submit of screen_type. When screen_send cannot do it, use screen_handover.
+- When the next step is the user's to take (paying, ordering, booking, logging in, changing a password or passing a check), stay in that app: bring it to that step, call screen_handover with what to do and the few facts to check, such as item, amount and recipient, then end your turn. Never do the final payment, order or login yourself. Results that leave them nothing to do in the app are told in the chat, without a hand-over.
 """
 
 /** The assistant is told the same. */

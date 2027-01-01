@@ -339,14 +339,14 @@ class ScreenService : AccessibilityService() {
         val long = question?.about?.takeIf { it.length > ABOUT_FITS || it.count { c -> c == '\n' } > 2 }
         val sure = question?.known != false
         window.show(
-            question?.title ?: language.text(if (delete) "approval.delete_title" else "approval.other_title"),
+            question?.title ?: language.text(prompt.kind.title),
             if (long != null) "" else question?.about ?: if (delete) language.text("approval.delete_warning") else prompt.why.orEmpty(), PlanetState.Wait,
             listOfNotNull(
                 action("approval.deny", primary = !sure, allows = false) { reply("reject_once") },
                 if (prompt.remember == null) null else action("approval.allow_always", primary = false, allows = true) { prompt.allowAlways() },
                 action("approval.allow_once", primary = sure, allows = true) { reply("allow_once") },
             ),
-            long ?: prompt.detail, unfold = question?.takeIf { long == null }?.let { language.text("approval.details") }, reads = long != null,
+            long ?: prompt.detail, unfold = question?.takeIf { long == null }?.let { language.text("approval.details") }, reads = long != null || prompt.kind == PermissionPrompt.Kind.Send,
         )
     }
 
@@ -632,6 +632,41 @@ class ScreenService : AccessibilityService() {
     suspend fun tap(id: Int?, x: Int?, y: Int?, long: Boolean): Seen {
         press(id, x, y, long)
         return after()
+    }
+
+    /**
+     * Presses the send button [id] once [approve], which shows the user what is in the input fields, says yes, and only
+     * if the screen still holds the same then.
+     */
+    suspend fun send(id: Int, to: String, approve: suspend (Draft) -> Unit): Seen {
+        step(text("checking_send"))
+        val button = element(id)
+        val same = elements[id].signature
+        if (elements.count { it.signature == same } != 1) throw ScreenException(SEND_UNCLEAR)
+        val asked = draft(root(), to, button)
+        approve(asked)
+        // Answered in the omp app, the other one takes a moment to come back.
+        withTimeoutOrNull(START_MS) { while (rootInActiveWindow?.packageName != asked.app) delay(50) }
+        settleWindow(SystemClock.uptimeMillis() + MOST_MS)
+        describe(step(text("checking_send"), looks = true))
+        val now = elements.indices.singleOrNull { elements[it].signature == same } ?: throw ScreenException(SEND_CHANGED)
+        if (draft(root(), to, elements[now].node) != asked) throw ScreenException(SEND_CHANGED)
+        press(now, null, null, long = false)
+        return after()
+    }
+
+    private fun draft(root: AccessibilityNodeInfo, to: String, button: AccessibilityNodeInfo): Draft {
+        val fields = ArrayList<String>()
+        val words = ArrayList<String>()
+        val shown = Shown()
+        fun visit(node: AccessibilityNodeInfo, inPage: Boolean) {
+            if (node.isPassword) throw ScreenException("Nothing was sent: a password field is on screen. Use screen_handover.")
+            if (node.isEditable) fields += if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
+            else listOfNotNull(node.text, node.contentDescription).mapTo(words) { it.toString() }
+            shown.below(node, inPage, act = ::visit)
+        }
+        visit(root, false)
+        return Draft.of(root.packageName.toString(), to, label(button), fields, words)
     }
 
     private suspend fun press(id: Int?, x: Int?, y: Int?, long: Boolean, quick: Boolean = false) {

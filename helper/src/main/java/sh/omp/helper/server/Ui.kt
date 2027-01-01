@@ -159,6 +159,8 @@ internal class Ui {
         if (!node.isEnabled) flags += "disabled"
         return JSONObject().put("class", node.className?.toString()?.substringAfterLast('.') ?: "View").put("label", label).put("depth", depth)
             .put("x", box.centerX()).put("y", box.centerY()).put("area", box.width() * box.height()).put("in", list).put("flags", jsonArray(flags))
+            // Whole, for the user to read before it is sent.
+            .apply { if (node.isEditable && !node.isPassword) put("text", if (node.isShowingHintText) "" else node.text?.toString().orEmpty()) }
     }
 
     /**

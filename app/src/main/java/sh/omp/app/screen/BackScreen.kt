@@ -116,6 +116,21 @@ class BackScreen(private val app: App) {
         return Seen("Tapped: ${names.joinToString()}\n${after.text}", after.jpeg)
     }
 
+    /** As [ScreenService.send]. */
+    suspend fun send(id: Int, to: String, approve: suspend (Draft) -> Unit): Seen {
+        val button = last?.elements?.getOrNull(id) ?: throw ScreenException("No element $id. Call screen_read again.")
+        suspend fun find(otherwise: String): Pair<View, Int> {
+            val view = View.of(look("see").first)
+            return view to (view.elements.indices.singleOrNull { view.elements[it].sameAs(button) } ?: throw ScreenException(otherwise))
+        }
+        val (before, at) = find(SEND_UNCLEAR)
+        val asked = before.draft(to, at)
+        approve(asked)
+        val (after, now) = find(SEND_CHANGED)
+        if (after.draft(to, now) != asked) throw ScreenException(SEND_CHANGED)
+        return seen(look("click") { put("id", now) })
+    }
+
     suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int): Seen = seen(look("swipe") { put("x1", x1); put("y1", y1); put("x2", x2); put("y2", y2) })
 
     suspend fun type(id: Int?, text: String, submit: Boolean): Seen = seen(look("set") {
@@ -282,7 +297,13 @@ class BackScreen(private val app: App) {
         return Seen("$text\nPart of this screen has no elements to list, so a screenshot comes with it. Its pixels are the coordinates screen_tap takes.", picture)
     }
 
-    internal class Element(val kind: String, val label: String, val depth: Int, val x: Int, val y: Int, val area: Int, val list: Int, val flags: List<String>)
+    internal class Element(
+        val kind: String, val label: String, val depth: Int, val x: Int, val y: Int, val area: Int, val list: Int, val flags: List<String>,
+        /** All that is written in an input field. Only for the user's eyes: nothing is cut or hidden from it. */
+        val text: String? = null,
+    ) {
+        fun sameAs(other: Element) = kind == other.kind && label == other.label && x == other.x && y == other.y
+    }
 
     /** One look at the hidden screen. An element's id is its place in [elements]. */
     internal class View(val app: String, val elements: List<Element>) {
@@ -296,6 +317,13 @@ class BackScreen(private val app: App) {
                 e.flags.forEach { append(' ').append(it) }
                 append('\n')
             }
+        }
+
+        fun draft(to: String, button: Int): Draft {
+            if (elements.any { "password" in it.flags }) throw ScreenException("Nothing was sent: a password field is on screen. Use screen_handover.")
+            val (fields, others) = elements.partition { "editable" in it.flags }
+            val written = fields.map { it.text ?: throw ScreenException("Nothing was sent: the omp helper app is too old for this. Use screen_handover, and tell the user to update the helper.") }
+            return Draft.of(app, to, elements[button].label, written, others.flatMap { it.label.split(" | ") })
         }
 
         fun listOf(id: Int): Int? = elements.getOrNull(id)?.let { if ("scrollable" in it.flags) id else it.list.takeIf { list -> list >= 0 } }
@@ -323,7 +351,7 @@ class BackScreen(private val app: App) {
                         // Before the line is flattened and cut, which would hide a key's end from the patterns.
                         e.string("class").orEmpty(), hideSecrets(e.string("label").orEmpty()).replace(CONTROL, " ").take(160),
                         e.int("depth") ?: 0, e.int("x") ?: 0, e.int("y") ?: 0, e.int("area") ?: 0, e.int("in") ?: -1,
-                        e.array("flags").map { (it as JsonPrimitive).content },
+                        e.array("flags").map { (it as JsonPrimitive).content }, e.string("text"),
                     )
                 },
             )

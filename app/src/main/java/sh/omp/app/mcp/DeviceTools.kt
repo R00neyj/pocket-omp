@@ -99,7 +99,16 @@ class DeviceTools(private val context: Context, private val environment: Environ
         tool("screen_done", "Call this when you need no more screen actions but have other work left, such as files, commands, a service or a long answer. Takes the control card away and brings the user back to the conversation. Not needed right before you end your turn, and never after screen_handover. Using the screen again later is fine.") {
             ToolResult("The user has the screen back. Go on with the rest; to use an app again, start with app_open.")
         },
-        tool("screen_handover", "Leave a step only the user may do, such as paying, logging in or a final send, to them in the app it is in. Shows a card over that app; no screen action works afterwards until they come back, so call it last and then end your turn.", {
+        tool("screen_send", "Send the message or mail written in the app on screen: asks the user, showing them what the input fields hold, and presses the send button when they allow it. Write the message first. Do not ask in the chat before. Returns the screen afterwards. Not for payments, orders, bookings or photos and files alone; those are screen_handover.", {
+            field("id", "integer", "The send button's id from the latest screen")
+            field("to", "string", "The recipient exactly as the screen shows it, such as the chat's title or the address")
+        }, listOf("id", "to")) {
+            val id = it.need("id")
+            val to = it.string("to").orEmpty()
+            val app = context.applicationContext as App
+            seen(back?.send(id, to, app::approveSend) ?: ScreenService.active().send(id, to, app::approveSend))
+        },
+        tool("screen_handover", "Leave a step only the user may do, such as paying, ordering or logging in, to them in the app it is in. Shows a card over that app; no screen action works afterwards until they come back, so call it last and then end your turn.", {
             field("what", "string", "What they have to do, one line in their language")
             putJsonObject("facts") {
                 put("type", "array")
