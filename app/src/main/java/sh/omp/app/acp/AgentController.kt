@@ -409,8 +409,11 @@ class AgentController(
                     if (method == "session/update") params.obj("update")?.let { update ->
                         val target = task(id, if (id == settings.companion) companionHome.path else project.path)
                         target.transcript.apply(update)
-                        // The name the user gave outlasts the engine's own.
-                        if (!engine.extras && update.string("sessionUpdate") == "session_info_update") settings.name(id)?.let { target.transcript.title = it }
+                        // The name the user gave outlasts the engine's own, and the assistant's chat is called like the assistant.
+                        if (update.string("sessionUpdate") == "session_info_update") {
+                            if (target.companion) target.transcript.title = companionName
+                            else if (!engine.extras) settings.name(id)?.let { target.transcript.title = it }
+                        }
                         if (update.string("status") == "completed") leaveScreen(target)
                     }
                     else if (engine.extras) tasks[id]?.transcript?.let { chore(it, method, params) }
@@ -708,12 +711,13 @@ class AgentController(
     fun renameCompanion(name: String?) {
         settings.setCompanionName(name)
         QuickWidget.refresh(context)
-        companion?.transcript?.title = name ?: say("omp.name")
+        companion?.transcript?.title = companionName
         reload()
     }
 
     fun hand(prompt: String) = act { delegate(prompt) }
 
+    private val companionName get() = settings.companionName.value ?: say("omp.name")
     val companionHome = companionFolder(environment.home)
     val companion: AgentTask? get() = tasks.values.firstOrNull { it.companion }
     private val opening = Mutex()
@@ -784,11 +788,17 @@ class AgentController(
             // First, as it unlinks a folder that was replaced by a link.
             skills.write()
             knownNotes = memories.all.value
-            writeInstructions(companionHome, settings.companionName.value ?: say("omp.name"), knownNotes, outline)
+            writeInstructions(companionHome, companionName, knownNotes, outline)
         }
         val task = settings.companion?.let { reopen(it, companionHome) } ?: create(companionHome)
         settings.companion = task.id
-        task.transcript.title = settings.companionName.value ?: say("omp.name")
+        task.transcript.title = companionName
+        // Given by the user, as far as omp knows, its own titles no longer replace it, for whoever else lists the sessions too.
+        if (sessions.none { it.id == task.id && it.title == companionName }) try {
+            request("session/set_title") { put("sessionId", task.id); put("title", companionName) }
+        } catch (_: RpcException) {
+            // An older omp does not know the method. Here the name is right anyway.
+        }
         news.all.value.sortedBy { it.at }.forEach { place(task.transcript, it) }
         tellCutOff(task)
         return task
