@@ -71,7 +71,7 @@ internal fun ModelPicker(
     title: String, choices: List<Choice>, catalog: Map<String, ModelInfo>, model: String?, effort: String?, efforts: List<String>,
     onModel: (String?) -> Unit, onEffort: (String) -> Unit, onDismiss: () -> Unit,
     /** The name of the row that leaves the choice to omp, where that is possible. */
-    automatic: String? = null, extra: @Composable () -> Unit = {},
+    automatic: String? = null, /** What a change of the effort costs. */ note: String? = null, extra: @Composable () -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     val opened = remember { model }
@@ -102,7 +102,7 @@ internal fun ModelPicker(
             }
             item(key = "/extra") { extra() }
         }
-        if (efforts.isNotEmpty()) Column(Modifier.background(colors.card).padding(horizontal = 20.dp, vertical = space8)) { EffortSlider(effort, efforts, onEffort) }
+        if (efforts.isNotEmpty()) Column(Modifier.background(colors.card).padding(horizontal = 20.dp, vertical = space8)) { EffortSlider(effort, efforts, note, onEffort) }
     }
 }
 

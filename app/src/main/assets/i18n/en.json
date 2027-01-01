@@ -543,6 +543,7 @@
     "models.chart": "Chart of price and score for {count} models. The highest scoring is {best}",
     "models.chart_title": "Intelligence score by price",
     "models.per_million": "Price per 1M tokens",
+    "models.cache_note": "A change can use more",
     "ai.accounts": "Connected AI",
     "ai.count": "{count, plural, =1 {1 model} other {# models}}",
     "ai.add_ai": "Add an AI",

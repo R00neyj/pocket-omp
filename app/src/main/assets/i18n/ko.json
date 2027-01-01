@@ -543,6 +543,7 @@
     "models.chart": "모델 {count}개의 가격과 점수 그래프. 점수가 가장 높은 모델은 {best}",
     "models.chart_title": "가격 대비 지능 점수",
     "models.per_million": "100만 토큰당 가격",
+    "models.cache_note": "바꾸면 사용량이 늘 수 있어요",
     "ai.accounts": "연결한 AI",
     "ai.count": "모델 {count, plural, other {#개}}",
     "ai.add_ai": "AI 추가하기",

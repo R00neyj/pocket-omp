@@ -861,7 +861,7 @@ internal fun Composer(
     if (choosingEngine && engines != null) PickSheet(t("composer.engine"), { choosingEngine = false }) {
         items(ENGINES) { (id, name) -> Choose(name, null, null, id == engines.current) { engines.choose(id); choosingEngine = false } }
     }
-    if (choosing) OptionSheet(transcript.options, catalog, { choosing = false }, onOption)
+    if (choosing) OptionSheet(transcript.options, catalog, begun = transcript.entries.any { it is Entry.Agent }, { choosing = false }, onOption)
 }
 
 /** Asks the phone's own speech recogniser, which needs no permission of this app. Null when there is none. What was heard is only a draft. */
@@ -1046,13 +1046,14 @@ private fun Commands(commands: List<Command>, typed: String, onPick: (String) ->
 }
 
 @Composable
-private fun OptionSheet(options: List<ConfigOption>, catalog: Map<String, ModelInfo>, onDismiss: () -> Unit, onPick: (ConfigOption, String) -> Unit) {
+private fun OptionSheet(options: List<ConfigOption>, catalog: Map<String, ModelInfo>, /** There is a conversation the provider may have cached. */ begun: Boolean, onDismiss: () -> Unit, onPick: (ConfigOption, String) -> Unit) {
     val model = options.firstOrNull { it.category == "model" }
     val thinking = options.firstOrNull { it.category == "thought_level" }
     val others = options.filter { it !== model && it !== thinking && it.choices.size > 1 }
     ModelPicker(
         t("option.model"), model?.choices.orEmpty(), catalog, model?.current, thinking?.current, thinking?.choices?.map { it.value }.orEmpty(),
         { if (model != null && it != null) onPick(model, it) }, { if (thinking != null) onPick(thinking, it) }, onDismiss,
+        note = if (begun) t("models.cache_note") else null,
     ) {
         Column {
             for (option in others) {

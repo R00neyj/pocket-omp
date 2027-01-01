@@ -140,9 +140,9 @@ internal fun EffortButton(option: String, offered: List<String>, onPick: (String
     }
 }
 
-/** Slides through every offered effort. [onPick] is called when the finger lifts. */
+/** Slides through every offered effort. [onPick] is called when the finger lifts. [note] says what a change costs. */
 @Composable
-internal fun EffortSlider(current: String?, offered: List<String>, onPick: (String) -> Unit) {
+internal fun EffortSlider(current: String?, offered: List<String>, note: String?, onPick: (String) -> Unit) {
     if (offered.isEmpty()) return
     val steps = remember(offered) { listOf("auto", "off").filter { it in offered } + ladder(offered) }
     if (steps.isEmpty()) return
@@ -165,7 +165,8 @@ internal fun EffortSlider(current: String?, offered: List<String>, onPick: (Stri
     }
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(space8)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(space8), Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f), style = Type.captionStrong, color = colors.ink3)
+            Text(label, style = Type.captionStrong, color = colors.ink3)
+            Text(note.orEmpty(), Modifier.weight(1f), style = Type.caption, color = colors.ink3)
             EffortRing(effort)
             Text(name, style = Type.captionStrong, color = colors.ink)
         }
