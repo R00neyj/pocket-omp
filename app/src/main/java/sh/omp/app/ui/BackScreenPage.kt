@@ -21,6 +21,7 @@ import sh.omp.app.i18n.t
 import sh.omp.app.screen.BackScreen
 import sh.omp.app.screen.HelperState
 import sh.omp.app.update.Updates
+import sh.omp.app.update.compareVersions
 
 /** Working on the hidden screen: what it is, the helper app it needs, and the switch. */
 @Composable
@@ -48,15 +49,35 @@ internal fun BackScreenSettings(app: App) {
             NavRow(t("back_screen.helper"), t("back_screen.state.${now.name.lowercase()}"), { app.background.helper()?.let(context::startActivity) })
         }
     }
-    if (now == HelperState.Missing || now == HelperState.Foreign || now == HelperState.Outdated) Card(Modifier.fillMaxWidth()) {
+    val version = helperVersion(app)
+    if (now == HelperState.Missing || now == HelperState.Foreign) Card(Modifier.fillMaxWidth()) {
         Text(t("back_screen.state.${now.name.lowercase()}"), style = Type.bodyStrong, color = colors.ink)
         Text(t(if (now == HelperState.Foreign) "back_screen.foreign_why" else "back_screen.get_why"), style = Type.body, color = colors.ink2)
-        if (now != HelperState.Foreign) GetHelper()
+        if (now != HelperState.Foreign) GetHelper(t("back_screen.get"))
+    } else if (now == HelperState.Outdated || helperBehind(version, appVersion(), Updates.of(app).state.collectAsState().value.app)) Card(Modifier.fillMaxWidth()) {
+        Text(t("back_screen.state.outdated"), style = Type.bodyStrong, color = colors.ink)
+        if (version != null) Text(t("update.installed", "version" to version), style = Type.captionNumber, color = colors.ink3)
+        GetHelper(t("update.update"))
     }
 }
 
+/** The installed helper's version, looked at anew on every return: it is installed outside this app. */
 @Composable
-private fun GetHelper() {
+internal fun helperVersion(app: App): String? {
+    var version by remember { mutableStateOf(app.background.helperVersion()) }
+    LifecycleResumeEffect(Unit) {
+        version = app.background.helperVersion()
+        onPauseOrDispose {}
+    }
+    return version
+}
+
+/** The two apps are released together, so a helper older than this app, or than the newest release, can be updated. */
+internal fun helperBehind(helper: String?, own: String, latest: String?) =
+    helper != null && listOfNotNull(own, latest).any { compareVersions(it, helper) > 0 }
+
+@Composable
+internal fun GetHelper(label: String) {
     val context = LocalContext.current
     val updates = remember { Updates.of(context) }
     val state by updates.state.collectAsState()
@@ -66,7 +87,7 @@ private fun GetHelper() {
     when {
         progress != null -> ProgressBar(progress, t("update.downloading"))
         apk != null -> InstallApk(updates, apk, helper.handedOff) { updates.handOff(Updates.Target.Helper) }
-        else -> OmpButton(t("back_screen.get"), { updates.download(Updates.Target.Helper) }, icon = Icons.Outlined.Download)
+        else -> OmpButton(label, { updates.download(Updates.Target.Helper) }, icon = Icons.Outlined.Download)
     }
     helper.problem?.let { Text(t(it), style = Type.caption, color = colors.red) }
 }

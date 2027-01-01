@@ -110,6 +110,11 @@ private fun UpdateCards(app: String, omp: String?) {
         }
         state.own.problem?.let { Text(t(it), style = Type.caption, color = colors.red) }
     }
+    val helper = helperVersion(application)
+    if (helper != null) Card(Modifier.fillMaxWidth()) {
+        Version(t("back_screen.helper"), helper, state.app, state.checking, state.appProblem)
+        if (helperBehind(helper, app, state.app)) GetHelper(t("update.update"))
+    }
     Card(Modifier.fillMaxWidth()) {
         Version(t("update.omp"), omp, state.omp, state.checking, state.ompProblem)
         val newer = omp != null && state.omp != null && compareVersions(state.omp!!, omp) > 0

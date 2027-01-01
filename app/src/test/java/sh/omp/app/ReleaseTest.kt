@@ -3,12 +3,23 @@ package sh.omp.app
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
+import sh.omp.app.ui.helperBehind
 import sh.omp.app.update.compareVersions
 import sh.omp.app.update.parseChecksum
 import sh.omp.app.update.parseRelease
 
 class ReleaseTest {
+    @Test
+    fun theHelperIsBehindAnOlderReleaseOrThisApp() {
+        assertTrue(helperBehind("0.1.10", "0.1.11", null))
+        assertTrue(helperBehind("0.1.10", "0.1.10", "0.1.11"))
+        // What was found yesterday may be older than what is installed today.
+        assertFalse(helperBehind("0.1.11", "0.1.11", "0.1.10"))
+        assertFalse(helperBehind(null, "0.1.11", "0.1.11"))
+    }
+
     private val hash = "a".repeat(64)
 
     private fun asset(name: String, digest: String? = null) =

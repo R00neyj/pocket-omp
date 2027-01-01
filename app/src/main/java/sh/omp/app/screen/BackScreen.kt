@@ -81,6 +81,13 @@ class BackScreen(private val app: App) {
         }
     }
 
+    /** The version of the helper that is installed; null when there is none of ours. */
+    fun helperVersion(): String? = try {
+        app.packageManager.getPackageInfo(HELPER, 0).versionName.takeIf { genuine() }
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    }
+
     fun helper(): Intent? = app.packageManager.getLaunchIntentForPackage(HELPER)
 
     suspend fun read(): Seen = seen(look("see"), brief = false)

@@ -132,6 +132,7 @@ internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSear
     val found by updates.state.collectAsState()
     LaunchedEffect(Unit) { updates.check(force = false) }
     val newer = found.app?.takeIf { compareVersions(it, version) > 0 }
+    val helperBehind = helperBehind(helperVersion(app), version, found.app)
     val appearance = remember { Appearance.of(app) }
     var query by rememberSaveable { mutableStateOf("") }
     var advancedQuery by rememberSaveable { mutableStateOf("") }
@@ -145,7 +146,7 @@ internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSear
                 SettingsValues(
                     ai = choices.map { it.value.substringBefore('/') }.distinct().joinToString { providerName(it) }.ifEmpty { t("settings.ai.none") },
                     model = models.roles?.let { modelLabel(it.selector("default"), choices) },
-                    version = newer?.let { t("update.new_version", "version" to it) } ?: version,
+                    version = newer?.let { t("update.new_version", "version" to it) } ?: if (helperBehind) t("back_screen.state.outdated") else version,
                     companion = name ?: t("omp.name"),
                     connections = services.filter { it.id in accounts }.joinToString { it.name }.ifEmpty { t("settings.ai.none") },
                     sync = t(if (sync.problem != null) "sync.row_failed" else if (sync.state.waiting.isNotEmpty() || sync.emptied.isNotEmpty()) "sync.row_waiting" else if (sync.state.connected) "sync.row_on" else "sync.row_off"),
