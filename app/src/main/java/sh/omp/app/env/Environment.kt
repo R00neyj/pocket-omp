@@ -2,7 +2,9 @@ package sh.omp.app.env
 
 import sh.omp.app.i18n.say
 import sh.omp.app.Settings
+import sh.omp.app.companion.replaceWith
 import android.content.Context
+import android.system.ErrnoException
 import android.system.Os
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -26,6 +28,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.format.DateTimeParseException
 import java.util.concurrent.TimeUnit
 
 /** [title] and [detail] are keys of the language files. */
@@ -204,7 +207,11 @@ class Environment(context: Context) {
     /** Termux's package list, checked against the InRelease file its build key signs. */
     private fun termuxIndex(): PackageIndex {
         val keys = listOf(OpenPgp.publicKey(assets.open(TERMUX_KEY).use { it.readBytes() }))
-        val last = if (releaseDate.exists()) Instant.parse(releaseDate.readText()) else Instant.MIN
+        val last = try {
+            if (releaseDate.exists()) Instant.parse(releaseDate.readText()) else Instant.MIN
+        } catch (_: DateTimeParseException) {
+            Instant.MIN // Cut short by a full disk. Without this nothing could be installed any more.
+        }
         val (release, packages) = retry {
             val inRelease = fetch("${TERMUX}dists/stable/InRelease").decodeToString()
             val release = AptRelease.verify(inRelease, keys, "stable", Instant.now(), last)
@@ -212,8 +219,7 @@ class Environment(context: Context) {
             release.check(TERMUX_PACKAGES, packages)
             release to packages
         }
-        releaseDate.parentFile!!.mkdirs()
-        releaseDate.writeText(release.date.toString())
+        releaseDate.replaceWith(release.date.toString())
         return PackageIndex.parse(packages.inputStream().bufferedReader(), TERMUX)
     }
 
@@ -380,8 +386,13 @@ private class PrefixSink(private val prefix: File) : DebSink {
         target.parentFile!!.mkdirs()
         val next = File(target.path + ".omp-new")
         next.delete()
-        write(next)
-        Os.rename(next.path, target.path)
+        try {
+            write(next)
+            Os.rename(next.path, target.path)
+        } catch (e: ErrnoException) {
+            // Such as no space left. It is not an IOException, which is what an install reports as its failure.
+            throw IOException(e.message, e)
+        }
         paths += path
     }
 }
