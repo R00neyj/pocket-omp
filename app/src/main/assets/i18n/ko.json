@@ -476,6 +476,7 @@
     "update.installed": "설치 {version}",
     "update.latest": "최신 {version}",
     "update.new_version": "새 버전 {version}",
+    "update.whats_new": "{version}에서 달라진 점",
     "update.checking": "확인 중",
     "update.check_failed": "확인 실패",
     "update.offline": "인터넷 연결 안 됨",

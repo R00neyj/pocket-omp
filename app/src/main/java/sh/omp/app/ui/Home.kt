@@ -70,6 +70,7 @@ import sh.omp.app.companion.Shared
 import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.t
 import sh.omp.app.screen.ScreenService
+import sh.omp.app.update.Updates
 
 private enum class Page { Hub, Task, Files, Shared, Settings }
 
@@ -275,8 +276,17 @@ fun Home(app: App) {
             Page.Settings -> key(settingsFirst) { SettingsScreen(app, settingsFirst, serviceSearch, { serviceSearch = null }) { serviceSearch = null; page = if (settingsFirst.fromChat) Page.Task else Page.Hub } }
         }
     }
+    val updates = remember { Updates.of(app) }
+    LaunchedEffect(updates) { updates.lookBack() }
+    val arrived by updates.arrived.collectAsState()
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.pane)) {
-        if (maxWidth < TWO_PANES) Readable {
+        val onePane = maxWidth < TWO_PANES
+        if (!onePane || !launching) arrived?.let { notes ->
+            PickSheet(t("update.whats_new", "version" to notes.version), updates::seen) {
+                item { Markdown(notes.text, Modifier.padding(horizontal = space12)) }
+            }
+        }
+        if (onePane) Readable {
             show(page)
             if (launching) Box(Modifier.thinSides()) { LaunchOverlay(heroPlanet, LAUNCH_FROM, colors.isLight, onContent = {}, onDone = { launching = false; launched = true }) }
         } else Row {

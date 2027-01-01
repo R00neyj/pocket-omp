@@ -103,6 +103,7 @@ private fun UpdateCards(app: String, omp: String?) {
         val newer = state.app != null && compareVersions(state.app!!, app) > 0
         val apk = state.own.apk
         val download = state.own.progress
+        if (newer) state.notes?.takeIf { it.version == state.app }?.let { Markdown(it.text, Modifier.padding(bottom = space12)) }
         when {
             download != null -> ProgressBar(download, t("update.downloading"))
             apk != null -> InstallApk(updates, apk, state.own.handedOff) { updates.handOff(Updates.Target.App) }

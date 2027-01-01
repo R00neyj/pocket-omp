@@ -476,6 +476,7 @@
     "update.installed": "Installed {version}",
     "update.latest": "Latest {version}",
     "update.new_version": "New version {version}",
+    "update.whats_new": "What's new in {version}",
     "update.checking": "Checking",
     "update.check_failed": "Check failed",
     "update.offline": "No internet connection",

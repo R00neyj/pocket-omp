@@ -7,6 +7,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 import sh.omp.app.ui.helperBehind
 import sh.omp.app.update.compareVersions
+import sh.omp.app.update.Notes
+import sh.omp.app.update.parseNotes
 import sh.omp.app.update.parseChecksum
 import sh.omp.app.update.parseRelease
 
@@ -59,6 +61,15 @@ class ReleaseTest {
         assertNull(release(asset("pocket-omp-1.2.0.apk")))
         assertNull(release(asset("pocket-omp-nightly.apk", "sha256:$hash"), tag = "nightly"))
         assertNull(parseRelease("""{"message":"Not Found"}"""))
+    }
+
+    @Test
+    fun notesLeaveOutTheLinkToAllCommits() {
+        fun notes(body: String) = parseNotes("""{"tag_name":"v1.2.0","body":$body}""")
+        assertEquals(Notes("1.2.0", "## 새 기능\n\n- a"), notes(""""## 새 기능\r\n\r\n- a\r\n\r\n**전체 변경:** https://example.test/compare\r\n""""))
+        assertNull(notes(""""**Full Changelog**: https://example.test/compare""""))
+        assertNull(notes("null"))
+        assertNull(parseNotes("""{"message":"Not Found"}"""))
     }
 
     @Test

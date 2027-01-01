@@ -33,6 +33,8 @@ import java.security.MessageDigest
 data class UpdateState(
     val app: String? = null,
     val omp: String? = null,
+    /** What is new in a release; it may not be the one in [app]. */
+    val notes: Notes? = null,
     val checking: Boolean = false,
     val appProblem: String? = null,
     val ompProblem: String? = null,
@@ -63,8 +65,38 @@ class Updates private constructor(private val context: App) {
     private var checking: Job? = null
     private val downloading = HashMap<Target, Job>()
 
-    private val _state = MutableStateFlow(UpdateState(preferences.getString("app", null), preferences.getString("omp", null)))
+    private val _state = MutableStateFlow(UpdateState(preferences.getString("app", null), preferences.getString("omp", null), kept()))
     val state: StateFlow<UpdateState> = _state
+
+    private val _arrived = MutableStateFlow<Notes?>(null)
+    /** What came with the update this app was just given, until [seen]. */
+    val arrived: StateFlow<Notes?> = _arrived
+
+    private fun kept(): Notes? = preferences.getString("notesFor", null)?.let { Notes(it, preferences.getString("notes", null) ?: return null) }
+
+    /** Finds what is new when this is the first start of a version that took the place of another. */
+    suspend fun lookBack() {
+        if (_arrived.value != null) return
+        val own = context.packageManager.getPackageInfo(context.packageName, 0)
+        val version = own.versionName ?: return
+        val before = preferences.getString("seen", null)
+        if (before == version) return
+        // Versions before this was added left no mark.
+        if (if (before == null) own.firstInstallTime == own.lastUpdateTime else compareVersions(version, before) < 0) return seen()
+        val notes = kept()?.takeIf { it.version == version } ?: try {
+            withContext(Dispatchers.IO) { answer("$RELEASES/tags/v$version")?.let { json -> network("update.check_failed") { parseNotes(json) } } }
+        } catch (_: Problem) {
+            // The next start tries again.
+            return
+        }
+        if (notes == null) seen() else _arrived.value = notes
+    }
+
+    /** What is new in this version is not shown again. */
+    fun seen() {
+        remember("seen", context.packageManager.getPackageInfo(context.packageName, 0).versionName)
+        _arrived.value = null
+    }
 
     /** Unless [force], at most once a day. */
     fun check(force: Boolean) {
@@ -76,9 +108,14 @@ class Updates private constructor(private val context: App) {
         checking = scope.launch {
             launch {
                 try {
-                    val release = withContext(Dispatchers.IO) { latest(Target.App) }
+                    val (release, notes) = withContext(Dispatchers.IO) {
+                        val json = answer(LATEST)
+                        network("update.check_failed") { json?.let { parseRelease(it) } to json?.let(::parseNotes) }
+                    }
                     remember("app", release?.version)
-                    _state.update { it.copy(app = release?.version, appProblem = if (release == null) "update.no_release" else null) }
+                    remember("notesFor", notes?.version)
+                    remember("notes", notes?.text)
+                    _state.update { it.copy(app = release?.version, notes = notes, appProblem = if (release == null) "update.no_release" else null) }
                 } catch (e: Problem) {
                     _state.update { it.copy(appProblem = e.key) }
                 }
@@ -127,11 +164,14 @@ class Updates private constructor(private val context: App) {
     private fun remember(key: String, value: String?) = preferences.edit().putString(key, value).apply()
 
     /** Null when nothing has been released yet. */
-    private fun latest(target: Target): Release? = network("update.check_failed") {
-        val connection = open(LATEST)
+    private fun latest(target: Target): Release? = answer(LATEST)?.let { network("update.check_failed") { parseRelease(it, target.file) } }
+
+    /** Null when GitHub knows no such release. */
+    private fun answer(url: String): String? = network("update.check_failed") {
+        val connection = open(url)
         try {
             when (connection.responseCode) {
-                200 -> parseRelease(connection.inputStream.use { it.readBytes() }.decodeToString(), target.file)
+                200 -> connection.inputStream.use { it.readBytes() }.decodeToString()
                 404 -> null
                 403, 429 -> throw Problem("update.rate_limited")
                 else -> throw Problem("update.check_failed")
@@ -266,7 +306,8 @@ class Updates private constructor(private val context: App) {
     }
 
     companion object {
-        private const val LATEST = "https://api.github.com/repos/R00neyj/pocket-omp/releases/latest"
+        private const val RELEASES = "https://api.github.com/repos/R00neyj/pocket-omp/releases"
+        private const val LATEST = "$RELEASES/latest"
         private const val DAY = 24 * 60 * 60 * 1000L
         private var instance: Updates? = null
 

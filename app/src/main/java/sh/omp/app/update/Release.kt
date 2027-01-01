@@ -12,12 +12,16 @@ import kotlinx.serialization.json.longOrNull
 /** A published build of this app. [sha256] comes from the asset digest; [checksumUrl] is the `.sha256` file. */
 data class Release(val version: String, val apkUrl: String, val size: Long, val sha256: String?, val checksumUrl: String?)
 
+/** What is new in [version], in Markdown. */
+data class Notes(val version: String, val text: String)
+
 /** What the files of a release are called before the version. Installed apps look for these names. */
 internal const val APP_FILE = "pocket-omp"
 internal const val HELPER_FILE = "pocket-omp-helper"
 
 private val VERSION = Regex("""\d+\.\d+\.\d+""")
 private val SHA256 = Regex("[0-9a-fA-F]{64}")
+private val ALL_COMMITS = Regex("""^\*\*(전체 변경|Full Changelog):?\*\*""")
 
 /** Numbers compare as numbers, a missing part is 0, and a word (`-rc1`) comes before the version without it. */
 fun compareVersions(a: String, b: String): Int {
@@ -57,6 +61,18 @@ fun parseRelease(json: String, file: String = APP_FILE): Release? {
     val checksum = assets["$name.sha256"]?.get("browser_download_url").text()
     if (digest == null && checksum == null) return null
     return Release(version, url, (apk["size"] as? JsonPrimitive)?.longOrNull ?: 0, digest, checksum)
+}
+
+/**
+ * What GitHub's answer about a release says is new, without the closing link to all commits. Null when it says nothing.
+ *
+ * @throws SerializationException when [json] is not JSON.
+ */
+fun parseNotes(json: String): Notes? {
+    val release = Json.parseToJsonElement(json) as? JsonObject ?: return null
+    val version = release["tag_name"].text()?.removePrefix("v")?.takeIf(VERSION::matches) ?: return null
+    val text = release["body"].text().orEmpty().lines().filterNot(ALL_COMMITS::containsMatchIn).joinToString("\n").trim()
+    return if (text.isEmpty()) null else Notes(version, text)
 }
 
 /** The hash at the start of `sha256sum` output. */
