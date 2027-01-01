@@ -1150,7 +1150,9 @@ private fun ColumnScope.Permission(prompt: PermissionPrompt, waiting: Int, onRed
     var read by remember { mutableStateOf(false) }
     val aboutScroll = rememberScrollState()
     val telling = if (question != null) aboutScroll else scroll
-    if (telling.maxValue != Int.MAX_VALUE && !telling.canScrollForward) LaunchedEffect(Unit) { read = true }
+    // For some commands the title says it all, and then nothing is drawn that could be scrolled.
+    val saysAll = question != null && question.about.isBlank()
+    if (saysAll || telling.maxValue != Int.MAX_VALUE && !telling.canScrollForward) LaunchedEffect(Unit) { read = true }
     val line = with(LocalDensity.current) { Type.code.lineHeight.toPx() }
     val haptic = LocalView.current
 
