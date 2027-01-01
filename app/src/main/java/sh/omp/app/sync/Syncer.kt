@@ -72,7 +72,7 @@ internal class Syncer(
             }
             frozen += stores.unusable(theirs.keys)
 
-            val merge = Merge(before.base, mine, theirs, frozen, before.refused, now(), stores.lost())
+            val merge = Merge(before.base, mine, theirs, frozen, before.refused, now(), stores.lost(), stores.crowdedOut())
             val emptied = merge.emptied()
             if (emptied.isNotEmpty() && restore == null) return Outcome.Ask(emptied)
             val merged = merge.merge(if (restore == true) emptied.mapTo(HashSet()) { it.kind } else emptySet())
@@ -97,7 +97,8 @@ internal class Syncer(
                 }
                 if (had == null) fetched -= path else fetched[path] = had
             }
-            stores.apply(mine, merged.local)
+            // The frozen ones are not in the result, which is not a deletion.
+            stores.apply(mine - frozen, merged.local)
             val applied = before.copy(
                 base = fetched,
                 refused = before.refused.filterKeys { it in theirs || it in merged.base },

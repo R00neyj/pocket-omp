@@ -23,6 +23,9 @@ internal class Stores(private val memories: Memories, private val todos: Todos, 
         Kind.Skills.takeUnless { skills.stored() },
     )
 
+    /** The notes that had to make room here; null while that is not known. */
+    fun crowdedOut(): Set<String>? = memories.crowdedOut?.mapTo(HashSet(), ::memoryPath)
+
     private fun item(path: String, value: Item): Pair<String, Item>? =
         if (kindOf(path) == null) null else parse(path, serialize(path, value))?.let { path to it }
 

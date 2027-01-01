@@ -197,6 +197,55 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun aNoteWhoseFileBreaksStaysHereAndComesBack() {
+        val phone = Device("phone")
+        val note = phone.memories.add("one")
+        phone.memories.add("two")
+        phone.todos.add("milk")
+        phone.sync()
+        val path = "memories/${note.id}.json"
+        val whole = show(path) + "\n"
+        plant(path, "{ broken")
+        assertEquals(Outcome.Done, phone.sync())
+        assertEquals(setOf("one", "two"), phone.texts())
+        assertEquals("{ broken", show(path))
+        plant(path, whole)
+        assertEquals(Outcome.Done, phone.sync())
+        assertEquals(setOf("one", "two"), phone.texts())
+        assertTrue(path in files())
+    }
+
+    @Test
+    fun whatHadNoRoomOutlivesALaterDeletion() {
+        val phone = Device("phone")
+        val tablet = Device("tablet")
+        repeat(150) { phone.memories.add("phone $it") }
+        repeat(100) { tablet.memories.add("tablet $it") }
+        phone.sync()
+        tablet.sync()
+        phone.sync()
+        assertEquals(200, phone.memories.all.value.size)
+        val notes = files().count { it.startsWith("memories/") }
+        assertEquals(250, notes)
+
+        // One less here is one less there, also after a restart of the app.
+        phone.memories = Memories(File(phone.root, "memories.json"), ::tick)
+        val gone = phone.memories.all.value.last().id
+        phone.memories.remove(gone)
+        assertEquals(Outcome.Done, phone.sync())
+        assertEquals(notes - 1, files().count { it.startsWith("memories/") })
+        assertFalse("memories/$gone.json" in files())
+
+        // The oldest was deleted by the user, and only then another took the place.
+        val oldest = phone.memories.all.value.first().id
+        phone.memories.remove(oldest)
+        phone.memories.add("new")
+        assertEquals(Outcome.Done, phone.sync())
+        assertFalse("memories/$oldest.json" in files())
+        assertEquals(notes - 1, files().count { it.startsWith("memories/") })
+    }
+
+    @Test
     fun aLinkWhereAFolderBelongsStopsEverything() {
         plant("memories", "/tmp", "120000")
         val phone = Device("phone")

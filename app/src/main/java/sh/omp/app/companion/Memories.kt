@@ -43,9 +43,18 @@ class Memories internal constructor(private val file: File, private val now: () 
     private val list: MutableStateFlow<List<Memory>>
     private val changes: MutableStateFlow<List<MemoryChange>>
 
+    /**
+     * The ids of notes that had to make room, which other devices may still have: nobody forgot them. Null until the
+     * first sync, which finds out.
+     */
+    @Volatile
+    internal var crowdedOut: Set<String>? = null
+        private set
+
     init {
         val root = file.readJson()
         list = MutableStateFlow(root?.get("memories").objects().mapNotNull(::memory))
+        crowdedOut = (root?.get("crowdedOut") as? JsonArray)?.mapNotNullTo(HashSet()) { it.string() }
         changes = MutableStateFlow(recent(root?.get("past").objects().mapNotNull { o ->
             val before = (o["before"] as? JsonObject)?.let(::memory)
             val after = (o["after"] as? JsonObject)?.let(::memory)
@@ -69,18 +78,22 @@ class Memories internal constructor(private val file: File, private val now: () 
         var id: String
         do id = newId() while (list.value.any { it.id == id })
         val memory = Memory(id, text.trim().take(MAX_MEMORY), now())
-        save(newest(list.value, MAX_MEMORIES - 1) + memory)
+        val kept = newest(list.value, MAX_MEMORIES - 1)
+        save(kept + memory, crowdedOut = crowdedOut?.plus(ids(list.value) - ids(kept)))
         return memory
     }
 
     /** Replaces the whole list in one step, ids kept, for sync. Throws [java.io.IOException] when it cannot be saved. */
     @Synchronized
     fun update(change: (List<Memory>) -> List<Memory>) {
-        val next = newest(change(list.value), MAX_MEMORIES)
-        if (next == list.value) return
+        val all = change(list.value)
+        val next = newest(all, MAX_MEMORIES)
+        // Sync brings back all that had to make room, so what does not fit now is all there is.
+        val out = ids(all) - ids(next)
+        if (next == list.value && out == crowdedOut) return
         // Forgotten on another device is forgotten here too.
-        val gone = list.value.mapTo(HashSet()) { it.id } - next.mapTo(HashSet()) { it.id }
-        save(next, changes.value - gone.flatMapTo(HashSet(), ::earlier))
+        val gone = ids(list.value) - ids(next)
+        save(next, changes.value - gone.flatMapTo(HashSet(), ::earlier), out)
     }
 
     /** Puts [text] in place of what the note says and keeps the earlier text. Null when there is no such note. Throws [java.io.IOException]. */
@@ -89,7 +102,7 @@ class Memories internal constructor(private val file: File, private val now: () 
         val old = list.value.firstOrNull { it.id == id } ?: return null
         val new = old.copy(text = text.trim().take(MAX_MEMORY), at = now())
         if (new.text == old.text) return old
-        save(newest(list.value - old + new, MAX_MEMORIES), changes.value + MemoryChange(old, new, new.at, null))
+        fit(list.value - old + new, changes.value + MemoryChange(old, new, new.at, null))
         return new
     }
 
@@ -108,7 +121,7 @@ class Memories internal constructor(private val file: File, private val now: () 
             edits.add.take(MAX_MEMORIES - list.value.size + edits.remove.size).map { MemoryChange(null, Memory(newId(), it, at), at, run) }
         if (made.isEmpty()) return made
         val touched = made.mapTo(HashSet()) { it.id }
-        save(newest(list.value.filterNot { it.id in touched } + made.mapNotNull { it.after }, MAX_MEMORIES), changes.value + made)
+        fit(list.value.filterNot { it.id in touched } + made.mapNotNull { it.after }, changes.value + made)
         return made
     }
 
@@ -116,12 +129,20 @@ class Memories internal constructor(private val file: File, private val now: () 
     @Synchronized
     fun undo(change: MemoryChange): Boolean {
         if (change !in changes.value || !undoable(change, list.value)) return false
-        save(newest(list.value.filterNot { it.id == change.id } + listOfNotNull(change.before), MAX_MEMORIES), changes.value - change)
+        fit(list.value.filterNot { it.id == change.id } + listOfNotNull(change.before), changes.value - change)
         return true
     }
 
     /** By time: what sync brought in does not arrive in order. */
     private fun newest(memories: List<Memory>, limit: Int) = memories.sortedBy { it.at }.takeLast(limit)
+
+    private fun ids(memories: List<Memory>): Set<String> = memories.mapTo(HashSet()) { it.id }
+
+    /** Saves as many of [memories] as there is room for. */
+    private fun fit(memories: List<Memory>, past: List<MemoryChange>) {
+        val next = newest(memories, MAX_MEMORIES)
+        save(next, past, crowdedOut?.plus(ids(memories) - ids(next)))
+    }
 
     /** The changes that still hold what the note [id] said, also of notes merged into it. */
     private fun earlier(id: String): Set<MemoryChange> {
@@ -145,7 +166,7 @@ class Memories internal constructor(private val file: File, private val now: () 
 
     private fun recent(past: List<MemoryChange>) = past.filter { it.at > now() - PAST_AGE }.takeLast(MAX_PAST)
 
-    private fun save(next: List<Memory>, past: List<MemoryChange> = changes.value) {
+    private fun save(next: List<Memory>, past: List<MemoryChange> = changes.value, crowdedOut: Set<String>? = this.crowdedOut) {
         val kept = recent(past)
         val root = mapOf("memories" to JsonArray(next.map(::entry)), "past" to JsonArray(kept.map { change ->
             JsonObject(buildMap {
@@ -155,8 +176,9 @@ class Memories internal constructor(private val file: File, private val now: () 
                 change.run?.let { put("run", JsonPrimitive(it)) }
                 change.into?.let { put("into", JsonPrimitive(it)) }
             })
-        }))
+        })) + listOfNotNull(crowdedOut?.let { out -> "crowdedOut" to JsonArray(out.map(::JsonPrimitive)) })
         file.replaceWith(JsonObject(root).toString())
+        this.crowdedOut = crowdedOut
         list.value = next
         changes.value = kept
     }

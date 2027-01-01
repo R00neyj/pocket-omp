@@ -34,8 +34,8 @@ class SyncMergeTest {
 
     private fun merge(
         base: Map<String, Item>?, mine: Map<String, Item>, theirs: Map<String, Item>,
-        frozen: Set<String> = emptySet(), refused: Map<String, Refusal> = emptyMap(), lost: Set<Kind> = emptySet(),
-    ) = Merge(base, mine, theirs, frozen, refused, NOW, lost)
+        frozen: Set<String> = emptySet(), refused: Map<String, Refusal> = emptyMap(), lost: Set<Kind> = emptySet(), crowdedOut: Set<String>? = null,
+    ) = Merge(base, mine, theirs, frozen, refused, NOW, lost, crowdedOut)
 
     @Test
     fun theSideThatChangedAloneIsTaken() {
@@ -142,6 +142,10 @@ class SyncMergeTest {
         // With room left it is the user's deletion.
         val fewer = full - "memories/n0000.json"
         assertNull(merge(full, fewer, full).merge().remote["memories/n0000.json"])
+        // Once it is known what had to make room, neither room left nor age says otherwise.
+        val known = merge(full + old, fewer, full + old, crowdedOut = setOf(old.first)).merge()
+        assertEquals((fewer + old).keys, known.remote.keys)
+        assertNull(merge(full + old, full, full + old, crowdedOut = emptySet()).merge().remote[old.first])
     }
 
     @Test

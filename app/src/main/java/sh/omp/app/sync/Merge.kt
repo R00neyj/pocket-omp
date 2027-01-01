@@ -46,13 +46,16 @@ private fun winner(path: String, a: Item, b: Item): Item {
     return if (order >= 0) a else b
 }
 
-/** What a device drops by itself, which is not the user deleting it. */
-private fun droppedByItself(base: Map<String, Item>, mine: Map<String, Item>, now: Instant): Map<String, Item> {
+/**
+ * What a device drops by itself, which is not the user deleting it. Where the notes in [crowdedOut] are not known yet,
+ * those older than all of a full list are taken for them.
+ */
+private fun droppedByItself(base: Map<String, Item>, mine: Map<String, Item>, now: Instant, crowdedOut: Set<String>?): Map<String, Item> {
     val memories = mine.values.filterIsInstance<Item.Note>()
     val oldest = if (memories.size >= MAX_MEMORIES) memories.minOf { it.memory.at } else null
     return base.filter { (path, item) ->
         path !in mine && when (item) {
-            is Item.Note -> oldest != null && item.memory.at <= oldest
+            is Item.Note -> if (crowdedOut != null) path in crowdedOut else oldest != null && item.memory.at <= oldest
             is Item.Task -> item.todo.done?.let { it <= now - DONE_AGE } == true
             is Item.Written -> false
         }
@@ -62,7 +65,8 @@ private fun droppedByItself(base: Map<String, Item>, mine: Map<String, Item>, no
 /**
  * Three-way merge per item. A null [base] is a first connection: everything is a union.
  * [frozen] paths hold something this app cannot read, and are left alone on both sides. [lost] kinds are those
- * whose file on this device is missing or unreadable: their absence here is not the user's deletion.
+ * whose file on this device is missing or unreadable: their absence here is not the user's deletion. [crowdedOut] are
+ * the notes this device had no room for.
  */
 internal class Merge(
     base: Map<String, Item>?,
@@ -72,11 +76,12 @@ internal class Merge(
     private val refused: Map<String, Refusal>,
     now: Instant,
     private val lost: Set<Kind> = emptySet(),
+    crowdedOut: Set<String>? = null,
 ) {
     private val kept = base.orEmpty()
     private val base = kept - frozen
     private val present = mine - frozen
-    private val mine = present.let { it + droppedByItself(this.base, it, now) }
+    private val mine = present.let { it + droppedByItself(this.base, it, now, crowdedOut) }
     private val theirs = theirs - frozen
 
     /**
