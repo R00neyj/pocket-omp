@@ -1,6 +1,7 @@
 package sh.omp.app
 
 import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
@@ -13,8 +14,8 @@ import sh.omp.app.acp.Standing
 /** Raise it when the notice changes, to show it again. */
 private const val NOTICE_VERSION = 4
 
-class Settings(context: Context) {
-    private val store = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+class Settings(private val store: SharedPreferences) {
+    constructor(context: Context) : this(context.getSharedPreferences("settings", Context.MODE_PRIVATE))
 
     var project: String?
         get() = store.getString("project", null)
@@ -136,6 +137,40 @@ class Settings(context: Context) {
         if ((_unread.value[session] ?: 0) == count) return
         _unread.value = if (count > 0) _unread.value + (session to count) else _unread.value - session
         store.edit().putStringSet("unread", _unread.value.mapTo(HashSet()) { "${it.key} ${it.value}" }).apply()
+    }
+
+    /** When each conversation now at work began, by session id. What a start of the app finds here was cut off with its last process. */
+    private var working = store.getStringSet("working", null).orEmpty()
+        .mapNotNull { line -> line.substringAfter(' ').toLongOrNull()?.let { line.substringBefore(' ') to it } }.toMap()
+
+    /** Why work in a conversation was cut off, as a string key by session id, until the user goes on with it. */
+    private val _cutOff = MutableStateFlow(
+        store.getStringSet("cut_off", null).orEmpty().associate { it.substringBefore(' ') to it.substringAfter(' ') },
+    )
+    val cutOff: StateFlow<Map<String, String>> = _cutOff
+
+    /** [since] is null once the work ended in a way the user was told of. */
+    fun setWorking(session: String, since: Long?) {
+        working = if (since == null) working - session else working + (session to since)
+        store.edit().putStringSet("working", working.mapTo(HashSet()) { "${it.key} ${it.value}" }).apply()
+        if (since != null) forgetCutOff(session)
+    }
+
+    fun forgetCutOff(session: String) {
+        if (session in _cutOff.value) keepCutOff(_cutOff.value - session)
+    }
+
+    /** Once, as the app starts: [cause] tells why work begun at a time was cut off. */
+    fun findCutOff(cause: (Long) -> String) {
+        if (working.isEmpty()) return
+        keepCutOff(_cutOff.value + working.mapValues { cause(it.value) })
+        working = emptyMap()
+        store.edit().remove("working").apply()
+    }
+
+    private fun keepCutOff(next: Map<String, String>) {
+        _cutOff.value = next
+        store.edit().putStringSet("cut_off", next.mapTo(HashSet()) { "${it.key} ${it.value}" }).apply()
     }
 
     private val _hideKeyboard = MutableStateFlow(store.getBoolean("hide_keyboard", false))

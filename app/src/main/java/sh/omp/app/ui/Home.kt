@@ -359,6 +359,7 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
     minute.let {}
     val untitled = t("hub.untitled")
     val answered = t("hub.done.answered")
+    val stopped = t("hub.done.cut")
     val language = LocalLanguage.current
     fun open(owner: AgentController, task: AgentTask) = { owner.show(task); onOpen(owner) }
     /** The small caption that tells the second engine's work apart. */
@@ -389,11 +390,12 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
     }
     val unread by app.settings.unread.collectAsState()
     val putAway by app.settings.archived.collectAsState()
+    val cutOff by app.settings.cutOff.collectAsState()
     val (archived, done) = mergeSessions(finished).map { (owner, session) ->
         val away = session.id in putAway
         val changed = owner.task(session.id)?.takeIf { it.transcript.entries.isNotEmpty() }?.changedFiles
         HubState.Done(
-            session.id, session.title, labelled(owner, changed?.let { if (it > 0) language.text("hub.done.changed", "count" to it) else answered }),
+            session.id, session.title, labelled(owner, if (session.id in cutOff) stopped else changed?.let { if (it > 0) language.text("hub.done.changed", "count" to it) else answered }),
             Format.moment(session.updatedAt, language), if (owner.engine.extras) ({ owner.delete(session.id) }) else null, unread[session.id] ?: 0, project(session.cwd),
             rename = { owner.rename(session.id, it) }, archive = { app.settings.setArchived(session.id, !away) }, archived = away,
         ) { owner.openSession(session); onOpen(owner) }

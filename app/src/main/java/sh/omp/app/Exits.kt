@@ -27,6 +27,20 @@ internal object Exits {
         if (all != known) file.writeText(all.joinToString("\n", postfix = "\n"))
     }
 
+    /** The sentence, as a string key, that tells what cut off work begun at [since], from how the app's last process ended. */
+    fun cause(context: Context, since: Long): String {
+        val last = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 0).firstOrNull { it.processName == context.packageName }
+        // An older one says nothing about this work: after the phone itself went off, there is no newer one.
+        return cause(last?.takeIf { it.timestamp >= since }?.reason)
+    }
+
+    internal fun cause(reason: Int?) = when (reason) {
+        ApplicationExitInfo.REASON_LOW_MEMORY -> "conversation.cut.memory"
+        ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_ANR -> "conversation.cut.crash"
+        ApplicationExitInfo.REASON_PACKAGE_UPDATED -> "conversation.cut.update"
+        else -> "conversation.cut.other"
+    }
+
     internal fun line(at: Long, reason: String, status: Int, importance: Int, pss: Long, rss: Long, description: String?) =
         "${Instant.ofEpochMilli(at)} $reason status=$status importance=$importance pss=${pss / 1024}MB rss=${rss / 1024}MB ${description.orEmpty().replace(Regex("\\s+"), " ").take(200)}".trimEnd()
 

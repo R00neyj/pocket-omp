@@ -523,7 +523,10 @@ class AgentController(
             shared.job?.cancel()
             shared.omp?.let { closing = scope.launch { it.stop() } }
         }
-        tasks.values.forEach { it.settle() }
+        tasks.values.forEach {
+            if (it.running) settings.setWorking(it.id, null)
+            it.settle()
+        }
         tasks.clear()
         if (engine.extras) Rests.clear(context)
         fresh = null
@@ -547,6 +550,7 @@ class AgentController(
         val deleted = withContext(Dispatchers.IO) { deleteSessionFiles(environment.sessions, session) }
         settings.setTitle(session, null)
         settings.setUnread(session, 0)
+        settings.forgetCutOff(session)
         refreshSessions()
         if (!deleted || sessions.any { it.id == session }) tell(null, say("session.delete_failed")) else settings.setArchived(session, false)
     }
@@ -732,6 +736,7 @@ class AgentController(
         settings.companion = task.id
         task.transcript.title = settings.companionName.value ?: say("omp.name")
         news.all.value.sortedBy { it.at }.forEach { place(task.transcript, it) }
+        tellCutOff(task)
         return task
     }
 
@@ -800,6 +805,12 @@ class AgentController(
         opened.transcript.live = true
         if (opened.transcript.title == null) opened.transcript.title = info.title
         opened.transcript.finishTurn()
+        tellCutOff(opened)
+    }
+
+    /** The history just replayed ends in the middle of the work, without saying so. */
+    private fun tellCutOff(task: AgentTask) {
+        settings.cutOff.value[task.id]?.let { task.transcript.entries += Entry.Notice(say(it), error = true) }
     }
 
     private fun JsonObjectBuilder.session(cwd: String) {
@@ -988,6 +999,8 @@ class AgentController(
                 }
                 task.transcript.live = true
                 task.transcript.finishTurn()
+                // What was said while it was shared went on from there.
+                settings.forgetCutOff(task.id)
                 tell(task, why)
             } finally {
                 sharing = null
@@ -1069,6 +1082,7 @@ class AgentController(
             target.startedAt = System.currentTimeMillis()
             target.transcript.agents.clear()
         }
+        settings.setWorking(target.id, target.startedAt.takeIf { value })
         if (fleet.none { agent -> agent.tasks.values.any { it.running } }) {
             ScreenService.rest()
             background.rest()

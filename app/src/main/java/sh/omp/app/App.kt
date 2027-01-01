@@ -101,6 +101,7 @@ class App : Application() {
         val appearance = Appearance.of(this)
         speaking = { appearance.current.value }
         settings = Settings(this)
+        settings.findCutOff { since -> Exits.cause(this, since) }
         calendar = PhoneCalendar(this)
         schedules = Schedules(this)
         watches = Watches(this)
