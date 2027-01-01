@@ -63,7 +63,7 @@ class Link(private val context: Context, private val store: Store) {
                 attempt()
             } catch (e: IOException) {
                 Log.w(TAG, "connecting", e)
-                throw Trouble(if (debuggingOn()) "NO_CONNECTION" else "DEBUGGING_OFF")
+                throw Trouble(if (debuggingOn()) "NO_CONNECTION" else "DEBUGGING_OFF", e.message ?: e.toString())
             }
         }
         stream = made
@@ -73,6 +73,11 @@ class Link(private val context: Context, private val store: Store) {
         if (!maySwitch) try {
             exchange(JSONObject().put("do", "grant").put("app", context.packageName).put("permission", Manifest.permission.WRITE_SECURE_SETTINGS))
         } catch (e: Trouble) {
+            // Without a server there is nothing to go on with, and the next request would hide why.
+            if (e.code == "STARTUP" || e.code == "LOST") {
+                drop()
+                throw e
+            }
             Log.w(TAG, "granting", e)
         }
     }

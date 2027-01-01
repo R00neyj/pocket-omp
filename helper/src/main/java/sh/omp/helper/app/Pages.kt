@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -300,27 +301,32 @@ private fun Status(helper: Helper, onPair: () -> Unit, onLicenses: () -> Unit) {
         if (question != null) OmpButton(stringResource(R.string.ask_open), { context.startActivity(Intent(context, AskActivity::class.java)) })
         if (now != Now.Idle) Live(screen, now) { context.startActivity(Intent(context, HandActivity::class.java)) }
         var checking by remember { mutableStateOf(false) }
-        var result by remember { mutableStateOf<String?>(null) }
+        var checked by remember { mutableStateOf(false) }
+        var trouble by remember { mutableStateOf<Trouble?>(null) }
         RowCard {
             MarkRow(Mark.Switch, stringResource(R.string.use), stringResource(R.string.use_why), on, screen::setOn)
             NavRow(
                 stringResource(R.string.check),
-                when (val r = result) {
-                    null -> if (checking) stringResource(R.string.checking) else null
-                    "" -> stringResource(R.string.check_ok)
+                when (trouble?.code) {
+                    null -> if (checking) stringResource(R.string.checking) else if (checked) stringResource(R.string.check_ok) else null
                     "NO_WIFI" -> stringResource(R.string.trouble_NO_WIFI)
                     "DEBUGGING_OFF" -> stringResource(R.string.trouble_DEBUGGING_OFF)
                     "NOT_SET_UP" -> stringResource(R.string.trouble_NOT_SET_UP)
                     else -> stringResource(R.string.trouble_other)
                 },
-                wrong = !result.isNullOrEmpty(), enabled = !checking,
+                wrong = trouble != null, enabled = !checking,
             ) {
                 checking = true
-                result = null
+                trouble = null
                 scope.launch {
-                    result = withContext(Dispatchers.IO) { screen.check() }.orEmpty()
+                    trouble = withContext(Dispatchers.IO) { screen.check() }
+                    checked = true
                     checking = false
                 }
+            }
+            // The phone's own words: what to do about them differs from phone to phone.
+            trouble?.takeIf { it.code !in EXPLAINED }?.let {
+                SelectionContainer { Text("${it.code}: ${it.message}", Modifier.fillMaxWidth().padding(bottom = space12), style = Type.code, color = colors.ink2) }
             }
             NavRow(stringResource(R.string.again), onClick = onPair)
         }
@@ -332,6 +338,9 @@ private fun Status(helper: Helper, onPair: () -> Unit, onLicenses: () -> Unit) {
         RowCard { NavRow(stringResource(R.string.licenses), onClick = onLicenses) }
     }
 }
+
+/** Troubles whose sentence says all there is to say. */
+private val EXPLAINED = setOf("NO_WIFI", "DEBUGGING_OFF", "NOT_SET_UP")
 
 private val NOTES = listOf(R.string.note_sent, R.string.note_blocked, R.string.note_password, R.string.note_awake, R.string.note_debugging, R.string.note_key)
 

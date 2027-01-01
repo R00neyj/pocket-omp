@@ -255,14 +255,15 @@ class Screen(private val helper: Helper, private val store: Store, private val l
         idle()
     }
 
-    /** Tries the connection and leaves everything as it was; the trouble's code, or null when it works. */
+    /** Tries the connection and leaves everything as it was; null when it works. */
     @Synchronized
-    fun check(): String? = try {
+    fun check(): Trouble? = try {
         link.open()
         link.send(ask("state"))
         null
     } catch (e: Trouble) {
-        e.code
+        Log.w("helper", "checking", e)
+        e
     } finally {
         if (_now.value == Now.Idle) link.close()
     }
