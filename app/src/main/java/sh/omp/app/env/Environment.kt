@@ -314,7 +314,8 @@ class Environment(context: Context) {
          */
         internal fun policy(approval: Settings.Approval): String = buildString {
             append("mcp:\n  evalNamespaces: false\n  namespaceThreshold: 0\n") // Else a phone tool is called through Python, and the user is asked about code.
-            append("tools:\n  commands: false\n")
+            // Off in omp unless it runs in a terminal. Without it a step is only known by its command.
+            append("tools:\n  commands: false\n  intentTracing: true\n")
             if (approval == Settings.Approval.All) return@buildString
             val usual = if (approval == Settings.Approval.Auto) "allow" else "prompt"
             append("  approval:\n")
