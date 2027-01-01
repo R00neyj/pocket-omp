@@ -73,10 +73,12 @@ private fun RenameSession(title: String, onDismiss: () -> Unit, onRename: (Strin
     var text by rememberSaveable { mutableStateOf(title) }
     val name = text.trim()
     val long = name.length > MAX_SESSION_NAME
-    fun save() {
-        if (name.isEmpty() || long) return
-        onDismiss()
-        if (name != title) onRename(name)
+    // A lambda, not a local function: references to one compare equal whatever it captured, so the button would keep the first name.
+    val save = {
+        if (name.isNotEmpty() && !long) {
+            onDismiss()
+            if (name != title) onRename(name)
+        }
     }
     Column(Modifier.fillMaxWidth().imePadding().padding(start = space16, end = space16, bottom = space12), Arrangement.spacedBy(space12)) {
         Text(t("session.rename_title"), Modifier.semantics { heading() }, style = Type.heading, color = colors.ink)
@@ -85,9 +87,9 @@ private fun RenameSession(title: String, onDismiss: () -> Unit, onRename: (Strin
                 text, { text = it }, t("session.name"),
                 help = "${name.length}/$MAX_SESSION_NAME".takeIf { name.length > MAX_SESSION_NAME * 4 / 5 },
                 error = if (long) t("session.name_too_long", "max" to MAX_SESSION_NAME) else null,
-                onDone = ::save,
+                onDone = save,
             )
         }
-        OmpButton(t("session.save"), ::save, enabled = name.isNotEmpty() && !long)
+        OmpButton(t("session.save"), save, enabled = name.isNotEmpty() && !long)
     }
 }
