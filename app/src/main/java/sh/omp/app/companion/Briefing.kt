@@ -29,7 +29,9 @@ import sh.omp.app.App
 import sh.omp.app.MainActivity
 import sh.omp.app.R
 import sh.omp.app.i18n.Appearance
+import sh.omp.app.ui.URL_PART
 import sh.omp.app.ui.plainText
+import sh.omp.app.ui.trimAddress
 
 /** What omp answered. */
 internal data class Answer(val silent: Boolean, val title: String, val body: String, val proposals: List<Proposal>)
@@ -371,6 +373,9 @@ private val TOLD_WINDOW: Duration = Duration.ofDays(7)
 
 private val LINK = Regex("""\[([^\]]+)]\((https?://[^)\s]+)\)""")
 private val ADDRESS = Regex("""https?://[^\s()<>\[\]]+""")
+/** Whatever the screen may make a link of, down to a lone scheme: what is looked at here and what is opened there must be the same. */
+private val SHOWN_ADDRESS = Regex("""https?://$URL_PART*""")
+private val SHOWN_LINK = Regex("""\[([^\]]+)]\((https?://[^)\s]+)\)|$SHOWN_ADDRESS""")
 
 internal fun addresses(text: String): List<String> = ADDRESS.findAll(text).map { it.value }.toList()
 
@@ -379,10 +384,16 @@ internal fun addresses(text: String): List<String> = ADDRESS.findAll(text).map {
  * [allowed] ones, found by the run that read none of that, stay links; of the others the text is left.
  */
 internal fun keepLinks(text: String, allowed: Set<String>): String {
-    var kept = LINK.replace(text) { if (it.groupValues[2] in allowed) it.value else it.groupValues[1] }
+    val known = allowed.mapTo(HashSet(), ::trimAddress)
+    fun checked(address: String) = if (trimAddress(address) in known) address else address.substringAfter("://")
+    var kept = text
     // Again until none is left: taking one apart can bring out another written around it.
     while (true) {
-        val next = ADDRESS.replace(kept) { if (it.value in allowed) it.value else it.value.substringAfter("://") }
+        val next = SHOWN_LINK.replace(kept) { found ->
+            val (label, address) = found.destructured
+            val name = SHOWN_ADDRESS.replace(label) { checked(it.value) }
+            if (address.isEmpty()) checked(found.value) else if (address in allowed) "[$name]($address)" else name
+        }
         if (next == kept) return kept
         kept = next
     }

@@ -78,6 +78,10 @@ class WatchTest {
         assertEquals("AP", body("[AP](https://ap.org/1?a=secret)"))
         assertEquals("!x", body("![x](https://evil.example/secret)"))
         assertEquals("evil.example/secret", body("https://evil.example/secret"))
+        // What the screen takes for an address is wider than what one should look like.
+        assertEquals("(@evil.example/secret", body("https://(@evil.example/secret"))
+        assertEquals("ap.org/1?a=b(secret)", body("https://ap.org/1?a=b(secret)"))
+        assertEquals("(AP, https://ap.org/1?a=b).", body("(AP, https://ap.org/1?a=b)."))
         // Written into each other, they must not slip through.
         for (nested in listOf("[https://evil.example](https://evil.example/(x)) <https://evil.example/y>", "https://https://evil.example", "httphttps://s://evil.example"))
             assertEquals(nested, emptyList<String>(), addresses(body(nested)))

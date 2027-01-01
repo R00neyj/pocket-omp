@@ -110,7 +110,7 @@ private const val FORMULA_GROUPS = 11
  * A Korean particle follows an address without a space, so Hangul ends one, except where a name in it begins.
  * Brackets, pipes and stars end one too: they are Markdown.
  */
-private const val URL_PART = "(?:[A-Za-z0-9\\-._~:/?#@!$&'+,;=%()]|(?<=[/=_\\-+])[가-힣]+)"
+internal const val URL_PART = "(?:[A-Za-z0-9\\-._~:/?#@!$&'+,;=%()]|(?<=[/=_\\-+])[가-힣]+)"
 
 /** Without what belongs to the sentence around it: a full stop, or the bracket the address stands in. */
 internal fun trimAddress(found: String): String {
