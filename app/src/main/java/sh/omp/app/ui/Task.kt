@@ -266,7 +266,7 @@ internal fun TaskScreen(view: TaskView, actions: TaskActions) {
             Todos(view.transcript.plan)
             Notice(appNotices, Modifier.padding(horizontal = space16, vertical = space4))
             if (view.draft != null) Composer(view.transcript, view.running, view.draft, view.assistant?.let { t("omp.input", "name" to it.name) } ?: t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, images = view.images, catalog = view.catalog, start = view.assistant?.start, onStarted = { view.assistant?.started?.invoke() }, appCommands = view.appCommands, limits = view.limits, onUsage = actions.usage,
-                light = if (!view.running || view.assistant != null) null else if (view.prompts.isEmpty()) PlanetState.Run else PlanetState.Wait)
+                light = if (!view.running) null else if (view.prompts.isEmpty()) PlanetState.Run else PlanetState.Wait)
         }
         Approval(view.prompts) { typing.requestFocus() }
     }
@@ -370,7 +370,7 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
             verticalArrangement = Arrangement.spacedBy(space12, Alignment.Bottom),
         ) {
             // How many of the newest rows belong to the turn being worked on.
-            val turn = if (!view.running || view.assistant != null) 0 else lines.indexOfFirst { it.entries.first() is Entry.User }.let { if (it < 0) lines.size else it }
+            val turn = if (!view.running) 0 else lines.indexOfFirst { it.entries.first() is Entry.User }.let { if (it < 0) lines.size else it }
             itemsIndexed(lines, key = { _, it -> it.start }) { i, line ->
                 val height = remember { intArrayOf(0) }
                 // The list holds its place from the bottom, so a growing reply would push away what is being read further up.
@@ -719,7 +719,7 @@ internal fun changedLines(old: String, new: String): Changed {
 private fun Live(view: TaskView) {
     val transcript = view.transcript
     val tools = transcript.entries.takeLastWhile { it !is Entry.User }.filterIsInstance<Entry.Tool>().filter { it.running }
-    // The planet is the assistant's own; elsewhere light runs along the composer's edge.
+    // The assistant's own, beside the line and the light every conversation has.
     val planet = view.assistant != null
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = space4, bottom = space4)) {
         Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
