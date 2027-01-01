@@ -51,6 +51,8 @@ class Screen(private val helper: Helper, private val store: Store, private val l
     private var seen: List<String>? = null
     /** The small window was opened for this work. Closed by the user, it does not come back until the next. */
     private var watched = false
+    /** The app in use was running for the user, who does not find it until it is given back. */
+    private var borrowed = false
     private var actions = 0
     private var refused = HashSet<String>()
     /** Why nothing goes on before the user says so. */
@@ -103,7 +105,7 @@ class Screen(private val helper: Helper, private val store: Store, private val l
                 count()
                 _now.value = Now.Working(target)
                 try {
-                    link.send(ask("open").put("app", target))
+                    borrowed = link.send(ask("open").put("app", target)).optBoolean("borrowed")
                 } catch (e: Trouble) {
                     if (seen == null) _now.value = Now.Idle
                     throw e
@@ -163,7 +165,7 @@ class Screen(private val helper: Helper, private val store: Store, private val l
         if (held != null || !store.on.value) throw Trouble("STOPPED")
         seen = apps
         _now.value = Now.Working(apps.first())
-        helper.notices.working(apps.first())
+        helper.notices.working(apps.first(), borrowed)
         watch()
         // A picture of a screen that changed meanwhile may show what was not checked, so it is taken between two looks.
         if ((request.optBoolean("shot") || view.getBoolean("hollow")) && !view.getBoolean("password")) {

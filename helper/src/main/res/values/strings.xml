@@ -35,6 +35,7 @@
     <string name="off_body">Turn it on to let omp use other apps on a hidden screen</string>
     <string name="working">Using %1$s</string>
     <string name="working_why">omp is working on the hidden screen</string>
+    <string name="working_borrowed">Borrowed from your recent apps. It is put back afterwards</string>
     <string name="handed">Your turn in %1$s</string>
     <string name="waiting">Needs you</string>
     <string name="handed_note">Written by omp, not by that app</string>

@@ -32,7 +32,9 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @SuppressLint("PrivateApi,DiscouragedPrivateApi,WrongConstant")
 final class VirtualScreen {
@@ -48,9 +50,14 @@ final class VirtualScreen {
     private static final int FLAG_STEAL_TOP_FOCUS_DISABLED = 1 << 16;
 
     private static final int DISPLAY_IME_POLICY_HIDE = 2;
+    private static final int RECENT_WITH_EXCLUDED = 1;
+    private static final int MOST_TASKS = 200;
 
     /** The activity that shows this screen to the user in a small window. */
     private static String watcher;
+    /** Tasks that were the user's before they came here. Android moves a running app's task instead of starting another. */
+    private final Set<Integer> theirs = new HashSet<>();
+    private boolean unsure;
     private VirtualDisplay display;
     private ImageReader reader;
     private HandlerThread frames;
@@ -75,9 +82,57 @@ final class VirtualScreen {
             create(width, height, dpi);
             hideIme(id());
         }
+        noteTheirs();
         start(intent, id());
         if (!waitForTop(packageName, id())) {
             throw new Refused("ELSEWHERE", "ELSEWHERE");
+        }
+    }
+
+    /** Whether the app in front here was taken from the user, who finds it gone from their recent apps meanwhile. */
+    boolean borrowed() throws Exception {
+        List<?> here = tasks(id());
+        return !here.isEmpty() && theirs.contains((Integer) Reflect.field(here.get(0), "taskId"));
+    }
+
+    /** An app here may bring up yet another one that is running, so this is kept up to date before every step. */
+    private void noteTheirs() {
+        if (display == null) {
+            return;
+        }
+        try {
+            readTheirs();
+        } catch (Exception e) {
+            // Not knowing whose a task is, none may be removed.
+            unsure = true;
+            System.err.println("recent tasks: " + Main.describe(e));
+        }
+    }
+
+    private void readTheirs() throws Exception {
+        Object atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
+        int user = (int) Class.forName("android.app.ActivityManager").getMethod("getCurrentUser").invoke(null);
+        Object slice = Reflect.call(atm, "getRecentTasks", new Class<?>[]{int.class, int.class, int.class}, MOST_TASKS, RECENT_WITH_EXCLUDED, user);
+        for (Object task : (List<?>) Reflect.call(slice, "getList", new Class<?>[0])) {
+            if ((int) Reflect.field(task, "displayId") != id()) {
+                theirs.add((Integer) Reflect.field(task, "taskId"));
+            }
+        }
+    }
+
+    /** Puts a task back among the user's, behind what they have in front. */
+    private static void giveBack(Object atm, int task) throws Exception {
+        Integer front = null;
+        for (Object shown : tasks(Display.DEFAULT_DISPLAY)) {
+            ComponentName activity = (ComponentName) Reflect.field(shown, "topActivity");
+            if (activity != null && !activity.getClassName().equals(watcher) && (boolean) Reflect.field(shown, "visible")) {
+                front = (Integer) Reflect.field(shown, "taskId");
+                break;
+            }
+        }
+        Reflect.call(atm, "moveRootTaskToDisplay", new Class<?>[]{int.class, int.class}, task, Display.DEFAULT_DISPLAY);
+        if (front != null) {
+            Reflect.call(atm, "setFocusedTask", new Class<?>[]{int.class}, front);
         }
     }
 
@@ -246,6 +301,7 @@ final class VirtualScreen {
     }
 
     JSONObject state() throws Exception {
+        noteTheirs();
         PowerManager power = (PowerManager) FakeContext.get().getSystemService(Context.POWER_SERVICE);
         KeyguardManager keyguard = (KeyguardManager) FakeContext.get().getSystemService(Context.KEYGUARD_SERVICE);
         return new JSONObject()
@@ -291,7 +347,15 @@ final class VirtualScreen {
                     ids.add((Integer) Reflect.field(task, "taskId"));
                 }
                 for (int task : ids) {
-                    Reflect.call(atm, "removeTask", new Class<?>[]{int.class}, task);
+                    try {
+                        if (unsure || theirs.contains(task)) {
+                            giveBack(atm, task);
+                        } else {
+                            Reflect.call(atm, "removeTask", new Class<?>[]{int.class}, task);
+                        }
+                    } catch (Exception e) {
+                        System.err.println("task " + task + ": " + Main.describe(e));
+                    }
                 }
             } catch (Exception e) {
                 System.err.println("remove tasks: " + Main.describe(e));
@@ -301,6 +365,8 @@ final class VirtualScreen {
     }
 
     private void release() {
+        theirs.clear();
+        unsure = false;
         if (display != null) {
             display.release();
             display = null;

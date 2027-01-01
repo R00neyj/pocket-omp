@@ -33,10 +33,10 @@ class Notices(private val context: Context) {
     private fun label(app: String) = (context.applicationContext as Helper).screen.label(app)
 
     /** Stays for as long as omp is on the hidden screen, which the user would otherwise not notice. */
-    fun working(app: String) = manager.notify(
+    fun working(app: String, borrowed: Boolean) = manager.notify(
         WORK,
         builder("work", R.string.channel_work, NotificationManager.IMPORTANCE_LOW)
-            .setContentTitle(context.getString(R.string.working, label(app))).setContentText(context.getString(R.string.working_why))
+            .setContentTitle(context.getString(R.string.working, label(app))).setContentText(context.getString(if (borrowed) R.string.working_borrowed else R.string.working_why))
             .setContentIntent(open(MainActivity::class.java, 1)).setOngoing(true).setOnlyAlertOnce(true)
             .addAction(Notification.Action.Builder(null, context.getString(R.string.stop), send(STOP)).build())
             .build(),

@@ -65,7 +65,7 @@ object Main {
             screen.open(request.getString("app"), WIDTH, HEIGHT, DPI)
             ui.settle(screen.id(), opened = true)
             ui.fill(screen.id())
-            JSONObject()
+            JSONObject().put("borrowed", screen.borrowed())
         }
         "see" -> {
             // Before the look, so that what the picture shows lies between two looks.
