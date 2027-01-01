@@ -155,7 +155,13 @@ class Environment(context: Context) {
                 val scripts = ArrayList<Pair<DebPackage, String>>()
                 var done = 0L
                 for (pkg in wanted) {
-                    val deb = download(pkg) { got -> _progress.value = Progress(say("install.downloading", "name" to pkg.name), (done + got).toFloat() / total) }
+                    val deb = try {
+                        download(pkg) { got -> _progress.value = Progress(say("install.downloading", "name" to pkg.name), (done + got).toFloat() / total) }
+                    } catch (e: InstallException) {
+                        // The repositories keep only the newest version, so a list read earlier may name files that are gone.
+                        index = null
+                        throw e
+                    }
                     _progress.value = Progress(say("install.installing", "name" to pkg.name), (done + pkg.size).toFloat() / total)
                     val sink = PrefixSink(prefix)
                     DebArchive.unpack(deb, sink)?.let { scripts += pkg to it }
