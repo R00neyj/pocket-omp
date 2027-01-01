@@ -377,7 +377,7 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
                 }
                 // The heading of the first steps stands over the line.
                 val heads = i == turn - 1 && line.entries.first().let { it is Entry.Tool || it is Entry.Thought }
-                val rail = if (i < turn) Modifier.rail(if (heads) STEPS_HEADING else if (i == turn - 1) 0.dp else -space12, head = i == 0, waits = view.prompts.isNotEmpty()) else Modifier
+                val rail = if (i < turn) Modifier.rail(if (heads) STEPS_HEADING else if (i == turn - 1) 0.dp else -space12, head = i == 0, waits = view.prompts.isNotEmpty(), failed = i == 0 && (line.entries.last() as? Entry.Tool)?.status == "failed") else Modifier
                 CompositionLocalProvider(LocalFindHere provides (find != null && line.start == find.line)) { Column(hold.fillMaxWidth().then(rail)) {
                 if (line.start == newFrom) NewFrom()
                 when (val entry = line.entries.first()) {
@@ -502,11 +502,12 @@ private fun Mine(entry: Entry.User) = BoxWithConstraints(Modifier.fillMaxWidth()
 /**
  * Joins the rows of the turn being worked on with a line where their text would begin, and moves the text aside. Its
  * [head] beats once a second, or stands still while something [waits] for the user. The line is a gray track that fills
- * down to what was reached. It begins at [from], above the row to cover the gap to the one before.
+ * down to what was reached. It begins at [from], above the row to cover the gap to the one before. It is red while the
+ * last step is one that [failed].
  */
 @Composable
-private fun Modifier.rail(from: Dp, head: Boolean, waits: Boolean): Modifier {
-    val color = if (waits) colors.ompfill else colors.run
+private fun Modifier.rail(from: Dp, head: Boolean, waits: Boolean, failed: Boolean): Modifier {
+    val color = if (waits) colors.ompfill else if (failed) colors.red else colors.run
     val track = colors.ink3.copy(alpha = .4f)
     val beat = if (head && !waits) rememberTurn(1_000) else null
     val height = remember { mutableFloatStateOf(0f) }
@@ -521,13 +522,16 @@ private fun Modifier.rail(from: Dp, head: Boolean, waits: Boolean): Modifier {
         if (bottom <= top) return@drawBehind
         drawLine(track, Offset(x, top), Offset(x, bottom), 2.dp.toPx(), StrokeCap.Round)
         val end = if (head) filled.value.coerceIn(top, bottom) else bottom
-        val glow = 12.dp.toPx()
-        drawRect(Brush.horizontalGradient(listOf(Color.Transparent, color.copy(alpha = .12f), Color.Transparent), x - glow, x + glow), Offset(x - glow, top), Size(2 * glow, end - top))
-        drawLine(color, Offset(x, top), Offset(x, end), 2.dp.toPx(), StrokeCap.Round)
-        if (!head) return@drawBehind
         beat?.floatValue?.let { drawCircle(color.copy(alpha = .5f * (1 - it)), (4 + 4 * it).dp.toPx(), Offset(x, end)) }
-        drawCircle(color, 4.dp.toPx(), Offset(x, end))
+        drawFilled(color, x, top, end, dot = head)
     }.padding(start = RAIL_INDENT)
+}
+
+private fun DrawScope.drawFilled(color: Color, x: Float, top: Float, end: Float, dot: Boolean) {
+    val glow = 12.dp.toPx()
+    drawRect(Brush.horizontalGradient(listOf(Color.Transparent, color.copy(alpha = .12f), Color.Transparent), x - glow, x + glow), Offset(x - glow, top), Size(2 * glow, end - top))
+    drawLine(color, Offset(x, top), Offset(x, end), 2.dp.toPx(), StrokeCap.Round)
+    if (dot) drawCircle(color, 4.dp.toPx(), Offset(x, end))
 }
 
 private val RAIL_INDENT = space16
@@ -647,7 +651,10 @@ private fun Step(tool: Entry.Tool) {
             )
         }
         if (open) SelectionContainer {
-            Column(Modifier.padding(start = space24, bottom = space8), Arrangement.spacedBy(space8)) {
+            val red = colors.red
+            // Under the middle of the icon.
+            val beside = if (failed) Modifier.drawBehind { drawFilled(red, space8.toPx(), 0f, size.height - 4.dp.toPx(), dot = true) } else Modifier
+            Column(Modifier.padding(bottom = space8).then(beside).padding(start = space24), Arrangement.spacedBy(space8)) {
                 // The agent's own words above hide what it really ran.
                 if (tool.intent != null && tool.title.isNotBlank() && !tool.title.startsWith(PHONE_TOOL)) Text(tool.title, style = Type.code, color = colors.ink2)
                 tool.diffs.forEach { DiffView(it) }
