@@ -1,6 +1,6 @@
 # pocket-omp
 
-안드로이드 폰에서 omp(oh-my-pi)를 네이티브로 실행하는 앱. Kotlin + Jetpack Compose, 단일 모듈(`app`).
+안드로이드 폰에서 omp(oh-my-pi)를 네이티브로 실행하는 앱. Kotlin + Jetpack Compose. 모듈은 앱(`app`)과 보이지 않는 화면을 맡는 보조 앱(`helper`) 두 개다.
 
 ## 현황
 
@@ -36,6 +36,7 @@
 - `mcp/`: 폰 기능(화면, 앱, 링크, 패키지 설치)을 에이전트에게 MCP 도구로 제공한다. 127.0.0.1 전용이며 토큰이 필요하다.
 - `screen/`: 접근성 서비스. 화면을 읽고 누른다.
 - `ui/`: Compose 화면.
+- `helper/`: 따로 설치하는 보조 앱. 무선 디버깅 열쇠를 갖고 보이지 않는 화면을 만든다. 테마, 버튼, 행성, 막은 앱 목록은 빌드할 때 `app`의 파일을 복사해 쓰므로 `app`에서 고친다. 구조는 [helper/README.md](helper/README.md)에 있다.
 
 ## 커밋
 
@@ -72,6 +73,7 @@ Chunks arrive in uneven bursts, which made text jump.
 - `targetSdk`는 28로 둔다. 29부터는 앱 데이터 폴더의 파일을 실행할 수 없다. 그래서 Play 스토어에는 올릴 수 없다.
 - 에이전트가 omp 앱 자신의 화면을 읽거나 누르지 못하게 막는다. 승인 버튼을 스스로 누를 수 있기 때문이다. 같은 이유로 알림에 승인 버튼을 넣지 않고, 조작 창에서 승인을 묻는 동안에는 화면을 누르지 못하게 한다.
 - 화면 조작은 앱을 시작할 때마다 꺼진 상태여야 한다.
+- 보이지 않는 화면의 제한(막은 앱, 앱별 허용, 멈추기, 횟수)은 보조 앱에 둔다. 본 앱은 omp와 UID가 같아 속은 omp가 건너뛸 수 있다. 무선 디버깅 열쇠를 본 앱으로 옮기지 않는다.
 - 비밀번호 칸의 내용은 화면 읽기 결과에 넣지 않는다.
 - 사용자의 기존 Termux 앱(`com.termux`)은 건드리지 않는다.
 
@@ -84,10 +86,10 @@ Chunks arrive in uneven bursts, which made text jump.
 Android SDK 37.2와 JDK 21이 필요하다. SDK 위치는 `local.properties`의 `sdk.dir`에 적는다.
 
 ```
-./gradlew :app:testDebugUnitTest :app:assembleDebug
+./gradlew :app:testDebugUnitTest :app:assembleDebug :helper:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-`-Pdev`를 붙이면 `sh.omp.dev`(omp dev)로 빌드된다. 쓰고 있는 앱과 자료를 건드리지 않고 옆에 설치해 시험할 때 쓴다. 릴리즈에는 쓰지 않는다.
+`-Pdev`를 붙이면 `sh.omp.dev`(omp dev)와 `sh.omp.helper.dev`로 빌드된다. 쓰고 있는 앱과 자료를 건드리지 않고 옆에 설치해 시험할 때 쓴다. 릴리즈에는 쓰지 않는다.
 
 omp 실행 파일이 arm64 전용이므로 설치, 대화, 화면 조작은 실제 폰에서 확인한다. 앱 내부 파일은 `adb shell run-as sh.omp.app`으로 볼 수 있다. 시험할 때 `am force-stop`과 `am start -S`를 쓰지 않는다. 둘 다 강제 종료라서 사용자가 켜 둔 접근성 권한이 꺼진다.

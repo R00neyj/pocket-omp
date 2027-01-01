@@ -10,6 +10,8 @@ object BlockedApps {
     private val closed = setOf(
         // This app and its test build: one could press the other's approvals.
         "sh.omp.app", "sh.omp.dev",
+        // What holds the key to the hidden screen and asks about the apps on it, and others that give shell rights.
+        "sh.omp.helper", "sh.omp.helper.dev", "moe.shizuku.privileged.api", "com.kilon.agentvscreen",
         // Permissions, installs and the shell. Wireless debugging alone would lift every other limit.
         "com.android.settings", "com.android.systemui", "com.android.shell", "com.android.credentialmanager",
         "com.android.permissioncontroller", "com.google.android.permissioncontroller",

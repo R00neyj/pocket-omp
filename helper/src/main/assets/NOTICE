@@ -1,7 +1,7 @@
-omp helper (test)
+omp helper
 
 scrcpy (https://github.com/Genymobile/scrcpy, commit 04ef9f6)
-  Copyright (C) 2018 Genymobile, Copyright (C) 2018-2026 Romain Vimont. Apache-2.0 (licenses/Apache-2.0.txt).
+  Copyright (C) 2018 Genymobile, Copyright (C) 2018-2026 Romain Vimont. Apache-2.0.
   server/FakeContext.java: from FakeContext.java; content resolver and unused overrides removed.
   server/Workarounds.java: from Workarounds.java; audio code and logging helpers removed.
   server/VirtualScreen.java: the display flags of video/NewDisplayCapture.java, the display constructor of
@@ -16,3 +16,7 @@ spake2-android 2.2.1 (https://github.com/MuntashirAkon/spake2-java), unmodified 
   https://www.gnu.org/licenses/gpl-3.0.txt).
 
 Conscrypt 2.5.3 (Apache-2.0), Bouncy Castle 1.81 (MIT-style Bouncy Castle Licence), androidx.annotation (Apache-2.0).
+
+Pretendard (https://github.com/orioncactus/pretendard) and JetBrains Mono (https://github.com/JetBrains/JetBrainsMono), SIL Open Font License 1.1.
+
+AndroidX, Jetpack Compose, Kotlin (Apache-2.0).

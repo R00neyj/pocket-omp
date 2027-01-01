@@ -101,14 +101,14 @@ private fun UpdateCards(app: String, omp: String?) {
     Card(Modifier.fillMaxWidth()) {
         Version(t("update.app"), app, state.app, state.checking, state.appProblem)
         val newer = state.app != null && compareVersions(state.app!!, app) > 0
-        val apk = state.apk
-        val download = state.download
+        val apk = state.own.apk
+        val download = state.own.progress
         when {
             download != null -> ProgressBar(download, t("update.downloading"))
-            apk != null -> InstallApk(updates, apk, state.handedOff)
-            newer -> OmpButton(t("update.update"), { updates.download() }, kind = ButtonKind.Quiet, icon = Icons.Outlined.Download)
+            apk != null -> InstallApk(updates, apk, state.own.handedOff) { updates.handOff(Updates.Target.App) }
+            newer -> OmpButton(t("update.update"), { updates.download(Updates.Target.App) }, kind = ButtonKind.Quiet, icon = Icons.Outlined.Download)
         }
-        state.downloadProblem?.let { Text(t(it), style = Type.caption, color = colors.red) }
+        state.own.problem?.let { Text(t(it), style = Type.caption, color = colors.red) }
     }
     Card(Modifier.fillMaxWidth()) {
         Version(t("update.omp"), omp, state.omp, state.checking, state.ompProblem)
@@ -129,7 +129,7 @@ private fun UpdateCards(app: String, omp: String?) {
  * the settings page that allows them comes first, and the installer follows on the way back.
  */
 @Composable
-private fun InstallApk(updates: Updates, apk: File, handedOff: Boolean) {
+internal fun InstallApk(updates: Updates, apk: File, handedOff: Boolean, onHandOff: () -> Unit) {
     val context = LocalContext.current
     fun allowed() = context.packageManager.canRequestPackageInstalls()
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -146,7 +146,7 @@ private fun InstallApk(updates: Updates, apk: File, handedOff: Boolean) {
     }
     LaunchedEffect(apk) {
         if (!handedOff) {
-            updates.handOff()
+            onHandOff()
             open()
         }
     }

@@ -29,8 +29,6 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -54,59 +52,74 @@ final class VirtualScreen {
     private HandlerThread frames;
     private final Object frameLock = new Object();
     private Image frame;
-    private long frameTime;
 
     int id() {
         if (display == null) {
-            throw new IllegalStateException("no display, send 'open <package>' first");
+            throw new Refused("NO_APP", "NO_APP");
         }
         return display.getDisplay().getDisplayId();
     }
 
-    JSONObject open(String packageName, int width, int height, int dpi) throws Exception {
-        JSONObject out = new JSONObject();
+    /** Starts the app here. One that the user has on the phone's own screen is left alone. */
+    void open(String packageName, int width, int height, int dpi) throws Exception {
         // Resolve before creating anything, so that a typo leaves no display behind.
+        Intent intent = launcher(packageName);
+        if (visibleOnPhone().contains(packageName)) {
+            throw new Refused("IN_USE", "IN_USE");
+        }
+        if (display == null) {
+            create(width, height, dpi);
+            hideIme(id());
+        }
+        start(intent, id());
+        if (!waitForTop(packageName, id())) {
+            throw new Refused("ELSEWHERE", "ELSEWHERE");
+        }
+    }
+
+    private static Intent launcher(String packageName) {
         Intent intent = FakeContext.get().getPackageManager().getLaunchIntentForPackage(packageName);
         if (intent == null) {
-            throw new IllegalArgumentException("no launch intent for " + packageName);
+            throw new Refused("NO_SUCH_APP", "NO_SUCH_APP");
         }
-        boolean created = display == null;
-        if (created) {
-            create(width, height, dpi);
-            out.put("imePolicy", hideIme(id()));
-        }
-        int displayId = id();
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+
+    private static void start(Intent intent, int displayId) throws Exception {
         int result = startActivity(intent, ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle());
         if (result < 0) {
             throw new IllegalStateException("startActivity failed with code " + result);
         }
+    }
 
+    private static boolean waitForTop(String packageName, int displayId) throws Exception {
         long deadline = SystemClock.uptimeMillis() + 5000;
-        String top = null;
         while (SystemClock.uptimeMillis() < deadline) {
-            top = topPackage(displayId);
-            if (packageName.equals(top)) {
-                break;
+            if (packageName.equals(topPackage(displayId))) {
+                return true;
             }
             SystemClock.sleep(100);
         }
-        // The task is there before its first window is drawn.
-        SystemClock.sleep(1000);
+        return false;
+    }
 
-        Display d = display.getDisplay();
-        android.graphics.Point size = new android.graphics.Point();
-        d.getRealSize(size);
-        out.put("displayId", displayId)
-                .put("created", created)
-                .put("size", size.x + "x" + size.y)
-                .put("requestedFlags", "0x" + Integer.toHexString(requestedFlags()))
-                .put("grantedFlags", "0x" + Integer.toHexString(d.getFlags()))
-                .put("grantedFlagNames", flagNames(d.getFlags()))
-                .put("displayInfo", displayInfo(displayId))
-                .put("startResult", result)
-                .put("top", top == null ? JSONObject.NULL : top);
-        return out;
+    /** Brings up an activity of the helper over whatever the user has in front. */
+    void startOnPhone(String packageName, String activity) throws Exception {
+        start(new Intent().setComponent(new ComponentName(packageName, activity)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), Display.DEFAULT_DISPLAY);
+    }
+
+    /** Moves the topmost app to the phone's own screen as it is, and ends this one. */
+    String hand() throws Exception {
+        String app = topPackage(id());
+        if (app == null) {
+            throw new Refused("NO_APP", "NO_APP");
+        }
+        start(launcher(app), Display.DEFAULT_DISPLAY);
+        if (!waitForTop(app, Display.DEFAULT_DISPLAY)) {
+            throw new Refused("ELSEWHERE", "ELSEWHERE");
+        }
+        close();
+        return app;
     }
 
     private static int requestedFlags() {
@@ -141,7 +154,6 @@ final class VirtualScreen {
                         frame.close();
                     }
                     frame = next;
-                    frameTime = SystemClock.uptimeMillis();
                 }
             }
         }, new Handler(frames.getLooper()));
@@ -160,18 +172,17 @@ final class VirtualScreen {
     }
 
     /** Without this a focused field on this display may raise the keyboard on the user's screen. */
-    private static String hideIme(int displayId) {
+    private static void hideIme(int displayId) {
         try {
             Object windowManager = Reflect.service("window", "android.view.IWindowManager");
             if (Build.VERSION.SDK_INT >= 31) {
                 Reflect.call(windowManager, "setDisplayImePolicy", new Class<?>[]{int.class, int.class},
                         displayId, DISPLAY_IME_POLICY_HIDE);
-                return "hide";
+            } else {
+                Reflect.call(windowManager, "setShouldShowIme", new Class<?>[]{int.class, boolean.class}, displayId, false);
             }
-            Reflect.call(windowManager, "setShouldShowIme", new Class<?>[]{int.class, boolean.class}, displayId, false);
-            return "hide";
         } catch (Exception e) {
-            return "not set: " + Main.describe(e);
+            System.err.println("keyboard policy: " + Main.describe(e));
         }
     }
 
@@ -203,87 +214,30 @@ final class VirtualScreen {
         return null;
     }
 
-    JSONObject top() throws Exception {
-        JSONArray all = new JSONArray();
-        ComponentName first = null;
-        for (Object task : tasks(id())) {
+    /** Packages whose tasks show on the phone's own screen, such as both halves of a split one. */
+    private static List<String> visibleOnPhone() throws Exception {
+        List<String> shown = new ArrayList<>();
+        for (Object task : tasks(Display.DEFAULT_DISPLAY)) {
             ComponentName activity = (ComponentName) Reflect.field(task, "topActivity");
-            if (activity != null) {
-                first = first == null ? activity : first;
-                all.put(activity.flattenToShortString());
+            if (activity != null && (boolean) Reflect.field(task, "visible")) {
+                shown.add(activity.getPackageName());
             }
         }
-        return new JSONObject()
-                .put("displayId", id())
-                .put("package", first == null ? JSONObject.NULL : first.getPackageName())
-                .put("activity", first == null ? JSONObject.NULL : first.flattenToShortString())
-                .put("tasks", all);
+        return shown;
     }
 
     JSONObject state() throws Exception {
         PowerManager power = (PowerManager) FakeContext.get().getSystemService(Context.POWER_SERVICE);
         KeyguardManager keyguard = (KeyguardManager) FakeContext.get().getSystemService(Context.KEYGUARD_SERVICE);
-        Object global = Class.forName("android.hardware.display.DisplayManagerGlobal")
-                .getMethod("getInstance").invoke(null);
-        Display main = (Display) Reflect.call(global, "getRealDisplay", new Class<?>[]{int.class}, Display.DEFAULT_DISPLAY);
-        JSONObject out = new JSONObject()
-                .put("sdk", Build.VERSION.SDK_INT)
-                .put("uid", android.os.Process.myUid())
+        return new JSONObject()
                 .put("interactive", power.isInteractive())
-                .put("mainDisplayState", stateName(main.getState()))
-                .put("keyguardLocked", keyguard.isKeyguardLocked())
-                .put("deviceLocked", keyguard.isDeviceLocked())
-                .put("displayId", display == null ? JSONObject.NULL : id());
-        if (display != null) {
-            out.put("displayState", stateName(display.getDisplay().getState()));
-            synchronized (frameLock) {
-                out.put("frameAgeMs", frame == null ? JSONObject.NULL : SystemClock.uptimeMillis() - frameTime);
-            }
-        }
-        return out;
+                .put("locked", keyguard.isKeyguardLocked())
+                .put("open", display != null)
+                .put("phone", new JSONArray(visibleOnPhone()));
     }
 
-    private static String stateName(int state) {
-        switch (state) {
-            case Display.STATE_OFF:
-                return "OFF";
-            case Display.STATE_ON:
-                return "ON";
-            case Display.STATE_DOZE:
-                return "DOZE";
-            case Display.STATE_DOZE_SUSPEND:
-                return "DOZE_SUSPEND";
-            default:
-                return "state " + state;
-        }
-    }
-
-    private static String flagNames(int flags) {
-        StringBuilder names = new StringBuilder();
-        for (Field field : Display.class.getDeclaredFields()) {
-            if (field.getName().startsWith("FLAG_") && field.getType() == int.class
-                    && Modifier.isStatic(field.getModifiers())) {
-                try {
-                    field.setAccessible(true);
-                    if ((flags & field.getInt(null)) != 0) {
-                        names.append(names.length() == 0 ? "" : "|").append(field.getName().substring(5));
-                    }
-                } catch (IllegalAccessException e) {
-                    throw new AssertionError(e);
-                }
-            }
-        }
-        return names.toString();
-    }
-
-    private static String displayInfo(int displayId) throws Exception {
-        Object global = Class.forName("android.hardware.display.DisplayManagerGlobal")
-                .getMethod("getInstance").invoke(null);
-        return String.valueOf(Reflect.call(global, "getDisplayInfo", new Class<?>[]{int.class}, displayId));
-    }
-
-    /** JPEG of the newest frame the display has produced; ageMs says how old it is. */
-    byte[] jpeg(JSONObject out) throws Exception {
+    /** JPEG of the newest frame the display has produced. */
+    byte[] jpeg() throws Exception {
         id();
         Bitmap bitmap;
         synchronized (frameLock) {
@@ -299,21 +253,17 @@ final class VirtualScreen {
             if (bitmap.getWidth() != frame.getWidth()) {
                 bitmap = Bitmap.createBitmap(bitmap, 0, 0, frame.getWidth(), frame.getHeight());
             }
-            out.put("ageMs", SystemClock.uptimeMillis() - frameTime);
         }
-        out.put("width", bitmap.getWidth()).put("height", bitmap.getHeight());
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         bitmap.compress(Bitmap.CompressFormat.JPEG, 80, bytes);
         bitmap.recycle();
         return bytes.toByteArray();
     }
 
-    JSONObject close() throws Exception {
+    void close() {
         if (display == null) {
-            return new JSONObject().put("closed", false);
+            return;
         }
-        JSONArray removed = new JSONArray();
-        String error = null;
         if (Build.VERSION.SDK_INT >= 31) {
             try {
                 Object atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
@@ -322,21 +272,13 @@ final class VirtualScreen {
                     ids.add((Integer) Reflect.field(task, "taskId"));
                 }
                 for (int task : ids) {
-                    if ((boolean) Reflect.call(atm, "removeTask", new Class<?>[]{int.class}, task)) {
-                        removed.put(task);
-                    }
+                    Reflect.call(atm, "removeTask", new Class<?>[]{int.class}, task);
                 }
             } catch (Exception e) {
-                error = Main.describe(e);
+                System.err.println("remove tasks: " + Main.describe(e));
             }
         }
-        int closed = id();
         release();
-        JSONObject out = new JSONObject().put("closed", true).put("displayId", closed).put("removedTasks", removed);
-        if (error != null) {
-            out.put("removeTaskError", error);
-        }
-        return out;
     }
 
     private void release() {

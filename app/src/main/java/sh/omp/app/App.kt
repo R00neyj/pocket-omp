@@ -34,6 +34,7 @@ import sh.omp.app.i18n.Languages
 import sh.omp.app.i18n.speaking
 import sh.omp.app.sync.Sync
 import sh.omp.app.mcp.DeviceTools
+import sh.omp.app.screen.BackScreen
 import sh.omp.app.mcp.McpServer
 import sh.omp.app.mcp.instructions
 import java.io.File
@@ -45,6 +46,9 @@ class App : Application() {
     lateinit var environment: Environment
         private set
     lateinit var settings: Settings
+        private set
+    /** The hidden screen of the helper app. */
+    lateinit var background: BackScreen
         private set
     /** omp, which the assistant and everything around it run on. */
     lateinit var agent: AgentController
@@ -106,6 +110,7 @@ class App : Application() {
         news = NewsStore(this)
         skills = Skills(this, companionFolder(environment.home))
         sync = Sync(this)
+        background = BackScreen(this)
         connections = Connections(File(filesDir, "connections.json"), MainScope())
         serviceName = { id -> connections.services.value.firstOrNull { it.id == id }?.name }
         thread(name = "shared-prune") { Shared.prune(File(environment.home, "shared")) }

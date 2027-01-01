@@ -26,7 +26,6 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,9 +52,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import sh.omp.app.i18n.t
-
-/** True inside a card face: a field there takes the pane colour, elsewhere the card colour. */
-val LocalOnCard = compositionLocalOf { false }
 
 enum class FieldKind { Line, Lines, Secret, Number, Code, CodeLines }
 

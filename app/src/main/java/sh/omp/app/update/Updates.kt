@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import sh.omp.app.App
 import sh.omp.app.env.InstallException
+import sh.omp.app.screen.BackScreen
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -35,9 +36,15 @@ data class UpdateState(
     val checking: Boolean = false,
     val appProblem: String? = null,
     val ompProblem: String? = null,
+    val own: Download = Download(),
+    /** The helper app for the hidden screen, released under the same version. */
+    val helper: Download = Download(),
+)
+
+data class Download(
     /** Share of the APK received; null when nothing is downloading. */
-    val download: Float? = null,
-    val downloadProblem: String? = null,
+    val progress: Float? = null,
+    val problem: String? = null,
     /** A checked APK waiting for the system installer. */
     val apk: File? = null,
     /** The installer, or the permission page before it, was already opened for [apk] without a tap. */
@@ -46,13 +53,15 @@ data class UpdateState(
 
 private class Problem(val key: String) : Exception(key)
 
-/** Looks for newer versions of this app and of omp, and fetches this app's APK. Nothing installs by itself. */
+/** Looks for newer versions of this app and of omp, and fetches the APKs of this app and its helper. Nothing installs by itself. */
 class Updates private constructor(private val context: App) {
+    enum class Target(val file: String) { App(APP_FILE), Helper(HELPER_FILE) }
+
     private val preferences = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
     private val directory = File(context.cacheDir, "updates")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var checking: Job? = null
-    private var downloading: Job? = null
+    private val downloading = HashMap<Target, Job>()
 
     private val _state = MutableStateFlow(UpdateState(preferences.getString("app", null), preferences.getString("omp", null)))
     val state: StateFlow<UpdateState> = _state
@@ -67,7 +76,7 @@ class Updates private constructor(private val context: App) {
         checking = scope.launch {
             launch {
                 try {
-                    val release = withContext(Dispatchers.IO) { latest() }
+                    val release = withContext(Dispatchers.IO) { latest(Target.App) }
                     remember("app", release?.version)
                     _state.update { it.copy(app = release?.version, appProblem = if (release == null) "update.no_release" else null) }
                 } catch (e: Problem) {
@@ -86,26 +95,30 @@ class Updates private constructor(private val context: App) {
         }.also { job -> job.invokeOnCompletion { _state.update { it.copy(checking = false) } } }
     }
 
-    /** Downloads the newest APK and checks it; [UpdateState.apk] is set when the installer may open. */
-    fun download() {
-        if (downloading?.isActive == true) return
-        _state.update { it.copy(download = 0f, downloadProblem = null, apk = null, handedOff = false) }
-        downloading = scope.launch {
+    private fun change(target: Target, next: (Download) -> Download) = _state.update {
+        if (target == Target.App) it.copy(own = next(it.own)) else it.copy(helper = next(it.helper))
+    }
+
+    /** Downloads the newest APK and checks it; [Download.apk] is set when the installer may open. */
+    fun download(target: Target) {
+        if (downloading[target]?.isActive == true) return
+        change(target) { Download(progress = 0f) }
+        downloading[target] = scope.launch {
             try {
                 val apk = withContext(Dispatchers.IO) {
-                    val release = latest() ?: throw Problem("update.no_release")
-                    fetch(release).also(::verify)
+                    val release = latest(target) ?: throw Problem("update.no_release")
+                    fetch(target, release).also { verify(target, it) }
                 }
-                _state.update { it.copy(apk = apk) }
+                change(target) { it.copy(apk = apk) }
             } catch (e: Problem) {
-                _state.update { it.copy(downloadProblem = e.key) }
+                change(target) { it.copy(problem = e.key) }
             } finally {
-                _state.update { it.copy(download = null) }
+                change(target) { it.copy(progress = null) }
             }
         }
     }
 
-    fun handOff() = _state.update { it.copy(handedOff = true) }
+    fun handOff(target: Target) = change(target) { it.copy(handedOff = true) }
 
     fun installer(apk: File): Intent = Intent(Intent.ACTION_VIEW)
         .setDataAndType(FileProvider.getUriForFile(context, "${context.packageName}.updates", apk), "application/vnd.android.package-archive")
@@ -114,11 +127,11 @@ class Updates private constructor(private val context: App) {
     private fun remember(key: String, value: String?) = preferences.edit().putString(key, value).apply()
 
     /** Null when nothing has been released yet. */
-    private fun latest(): Release? = network("update.check_failed") {
+    private fun latest(target: Target): Release? = network("update.check_failed") {
         val connection = open(LATEST)
         try {
             when (connection.responseCode) {
-                200 -> parseRelease(connection.inputStream.use { it.readBytes() }.decodeToString())
+                200 -> parseRelease(connection.inputStream.use { it.readBytes() }.decodeToString(), target.file)
                 404 -> null
                 403, 429 -> throw Problem("update.rate_limited")
                 else -> throw Problem("update.check_failed")
@@ -128,27 +141,28 @@ class Updates private constructor(private val context: App) {
         }
     }
 
-    private suspend fun fetch(release: Release): File {
+    private suspend fun fetch(target: Target, release: Release): File {
         val expected = release.sha256 ?: network("update.failed") {
             parseChecksum(text(release.checksumUrl!!)) ?: throw Problem("update.bad_file")
         }
-        directory.mkdirs()
-        val target = File(directory, "pocket-omp-${release.version}.apk")
-        val part = File(target.path + ".part")
+        val folder = File(directory, target.name.lowercase())
+        folder.mkdirs()
+        val file = File(folder, "${target.file}-${release.version}.apk")
+        val part = File(file.path + ".part")
         // Other versions are of no use any more.
-        directory.listFiles()?.filter { it != target && it != part }?.forEach { it.delete() }
-        if (target.exists() && sha256(target) == expected) return target
-        network("update.failed") { receive(release, part) }
+        folder.listFiles()?.filter { it != file && it != part }?.forEach { it.delete() }
+        if (file.exists() && sha256(file) == expected) return file
+        network("update.failed") { receive(target, release, part) }
         if (sha256(part) != expected) {
             part.delete()
             throw Problem("update.bad_file")
         }
-        if (!part.renameTo(target)) throw Problem("update.failed")
-        return target
+        if (!part.renameTo(file)) throw Problem("update.failed")
+        return file
     }
 
     /** Continues [part] where an earlier attempt stopped, or starts over when the server will not. */
-    private suspend fun receive(release: Release, part: File) {
+    private suspend fun receive(target: Target, release: Release, part: File) {
         val job = currentCoroutineContext()
         var have = part.length()
         if (release.size > 0 && have == release.size) return
@@ -178,7 +192,7 @@ class Updates private constructor(private val context: App) {
                         val percent = if (release.size > 0) (total * 100 / release.size).toInt() else 0
                         if (percent != shown) {
                             shown = percent
-                            _state.update { it.copy(download = percent / 100f) }
+                            change(target) { it.copy(progress = percent / 100f) }
                         }
                     }
                 }
@@ -189,12 +203,13 @@ class Updates private constructor(private val context: App) {
     }
 
     /** The same checks Android makes, made early so that a refusal can be explained. */
-    private fun verify(apk: File) {
+    private fun verify(target: Target, apk: File) {
         val packages = context.packageManager
         val new = packages.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
         val old = packages.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
         val problem = when {
-            new == null || new.packageName != context.packageName || new.longVersionCode <= old.longVersionCode -> "update.bad_file"
+            new == null || new.packageName != (if (target == Target.App) context.packageName else BackScreen.HELPER) -> "update.bad_file"
+            target == Target.App && new.longVersionCode <= old.longVersionCode -> "update.bad_file"
             !sameSigner(old, new) -> "update.other_signature"
             else -> return
         }

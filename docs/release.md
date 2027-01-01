@@ -8,7 +8,7 @@ APK는 GitHub Releases(`R00neyj/pocket-omp`)로만 배포한다. `v0.2.0` 같은
 2. 커밋하고 폰에서 확인한다.
 3. `git tag v0.2.0`, `git push origin main v0.2.0`. 태그가 `appVersion`과 다르면 릴리스가 실패한다.
 
-릴리스에는 `pocket-omp-<버전>.apk`와 `pocket-omp-<버전>.apk.sha256`이 올라간다. 설치된 앱이 이 이름으로 새 버전을 찾으므로 바꾸지 않는다.
+릴리스에는 `pocket-omp-<버전>.apk`와 보조 앱 `pocket-omp-helper-<버전>.apk`, 그리고 각각의 `.sha256`이 올라간다. 설치된 앱이 이 이름으로 새 버전을 찾으므로 바꾸지 않는다. 두 앱은 같은 키로 서명해야 서로 부를 수 있다. 둘 사이의 요청 형식이 바뀌면 `Screen.PROTOCOL`과 `BackScreen.PROTOCOL`을 함께 올린다. 그러면 앱이 보조 앱을 업데이트하라고 알린다.
 
 ## 서명 키
 

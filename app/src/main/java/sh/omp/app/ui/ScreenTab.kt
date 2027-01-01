@@ -25,22 +25,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import sh.omp.app.App
 import sh.omp.app.i18n.t
+import sh.omp.app.screen.BackScreen
 import sh.omp.app.screen.ScreenService
 import java.text.Collator
 
 @Composable
-fun ScreenSettings(app: App) {
+fun ScreenSettings(app: App, onBackground: () -> Unit) {
     val context = LocalContext.current
     val connected by ScreenService.connected.collectAsState()
     val control by ScreenService.control.collectAsState()
+    val hidden by BackScreen.enabled.collectAsState()
     RowCard {
         MarkRow(
             Mark.Switch, t("settings.screen"),
-            t(if (!connected) "screen_control.needs_access" else if (control) "screen_control.on_detail" else "screen_control.off_detail"),
-            control, { ScreenService.setControl(it) }, enabled = connected,
+            t(if (!connected && !hidden) "screen_control.needs_access" else if (!control) "screen_control.off_detail" else if (hidden) "back_screen.control_on" else "screen_control.on_detail"),
+            control, { ScreenService.setControl(it) }, enabled = connected || hidden,
         )
+        NavRow(t("back_screen.title"), t(if (hidden) "back_screen.on" else "back_screen.off"), onBackground)
     }
-    if (!connected) Card(Modifier.fillMaxWidth()) {
+    if (!connected && !hidden) Card(Modifier.fillMaxWidth()) {
         Text(t("screen_control.access_title"), style = Type.bodyStrong, color = colors.ink)
         Text(t("screen_control.access_help"), style = Type.body, color = colors.ink2)
         Pair(

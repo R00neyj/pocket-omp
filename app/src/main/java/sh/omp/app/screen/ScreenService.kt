@@ -986,7 +986,8 @@ class ScreenService : AccessibilityService() {
 
         /** Asks the user to switch control on if it is off, and waits for the answer. */
         suspend fun ready(app: App) {
-            if (service == null || _control.value) return
+            // The hidden screen needs no accessibility service.
+            if (service == null && !BackScreen.on || _control.value) return
             if (controlRefused) throw ScreenException(NOT_SWITCHED_ON)
             withContext(Dispatchers.Main) {
                 val asked = CompletableDeferred<Boolean>()
@@ -1012,12 +1013,12 @@ class ScreenService : AccessibilityService() {
 
         /** Main thread only. */
         fun setControl(on: Boolean) {
-            val target = service ?: return
+            if (service == null && !BackScreen.on) return
             _control.value = on
             if (on) {
                 controlRefused = false
-                target.refused.clear()
-            } else target.dismiss()
+                service?.refused?.clear()
+            } else service?.dismiss()
         }
 
         /** The user wrote to the agent, which lifts what waited for their word. Main thread only. */
@@ -1133,9 +1134,14 @@ class ScreenService : AccessibilityService() {
             current.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
 
+        /** Throws while control is off. */
+        fun requireControl() {
+            if (!_control.value) throw ScreenException("The user has not switched screen control on. Ask them to do it in the omp app's settings, under 권한 > 화면 조작.")
+        }
+
         fun active(): ScreenService {
             val current = service ?: throw ScreenException("Screen access is off. Ask the user to enable it in the omp app's settings, under 권한 > 화면 조작.")
-            if (!_control.value) throw ScreenException("The user has not switched screen control on. Ask them to do it in the omp app's settings, under 권한 > 화면 조작.")
+            requireControl()
             return current
         }
     }

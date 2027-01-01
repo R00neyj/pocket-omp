@@ -7,18 +7,12 @@ import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
-import org.json.JSONException;
-import org.json.JSONObject;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
 import java.math.BigInteger;
 import java.net.InetAddress;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.KeyFactory;
 import java.security.KeyPair;
@@ -36,16 +30,13 @@ import io.github.muntashirakon.adb.AbsAdbConnectionManager;
 import io.github.muntashirakon.adb.AdbStream;
 import io.github.muntashirakon.adb.android.AdbMdns;
 
-/** The phone's own adb daemon, and the server started through it. Blocking: not for the main thread. */
+/** The phone's own adb daemon, and the server started through it. The key never leaves this app. Blocking. */
 final class Adb extends AbsAdbConnectionManager {
 
     private static Adb instance;
 
     private final PrivateKey key;
     private final Certificate certificate;
-    private AdbStream server;
-    private BufferedReader replies;
-    private OutputStream commands;
 
     static synchronized Adb get(Context context) throws Exception {
         if (instance == null) {
@@ -120,57 +111,25 @@ final class Adb extends AbsAdbConnectionManager {
         return port.get();
     }
 
-    /** port 0 looks it up. Loopback needs no local network permission. */
-    void pairLocal(Context context, int port, String code) throws Exception {
-        if (port == 0) {
-            port = discover(context, AdbMdns.SERVICE_TYPE_TLS_PAIRING);
-        }
-        Log.line("pairing on port " + port);
-        pair("127.0.0.1", port, code);
+    /** Loopback needs no local network permission, and nothing of this leaves the phone. */
+    void pairHere(Context context, String code) throws Exception {
+        pair("127.0.0.1", discover(context, AdbMdns.SERVICE_TYPE_TLS_PAIRING), code);
     }
 
-    synchronized void connectAndServe(Context context, int port) throws Exception {
-        stopServer();
+    /** Starts the server as shell. Closing the stream ends it. */
+    AdbStream serve(Context context) throws Exception {
         disconnect();
-        if (port == 0) {
-            port = discover(context, AdbMdns.SERVICE_TYPE_TLS_CONNECT);
-        }
-        Log.line("connecting to port " + port);
-        if (!connect("127.0.0.1", port)) {
+        if (!connect("127.0.0.1", discover(context, AdbMdns.SERVICE_TYPE_TLS_CONNECT))) {
             throw new IOException("adb connection was not established");
         }
-        String apk = context.getApplicationInfo().sourceDir;
         // "exec:" gives a raw stream, without a terminal echoing the commands.
-        server = openStream("exec:CLASSPATH='" + apk + "' app_process / sh.omp.helper.server.Main serve");
-        replies = new BufferedReader(new InputStreamReader(server.openInputStream(), StandardCharsets.UTF_8));
-        commands = server.openOutputStream();
+        return openStream("exec:CLASSPATH='" + context.getApplicationInfo().sourceDir + "' app_process / sh.omp.helper.server.Main 2>/dev/null");
     }
 
-    synchronized JSONObject send(String command) throws IOException, JSONException {
-        if (server == null) {
-            throw new IOException("the server is not running, press Connect");
-        }
-        commands.write((command + "\n").getBytes(StandardCharsets.UTF_8));
-        commands.flush();
-        String line;
-        while ((line = replies.readLine()) != null) {
-            if (line.startsWith("{")) {
-                return new JSONObject(line);
-            }
-            Log.line("server: " + line);
-        }
-        stopServer();
-        throw new IOException("the server ended");
-    }
-
-    private void stopServer() {
-        if (server != null) {
-            try {
-                server.close();
-            } catch (IOException e) {
-                Log.error("closing the server stream", e);
-            }
-            server = null;
-        }
+    /** What is on this phone is forgotten; the phone still lists the key until the user removes it. */
+    static synchronized void forget(Context context) {
+        instance = null;
+        new File(context.getFilesDir(), "adb.cert").delete();
+        new File(context.getFilesDir(), "adb.key").delete();
     }
 }

@@ -44,6 +44,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import sh.omp.app.App
 import sh.omp.app.KeepAliveService
 import sh.omp.app.Quick
 import sh.omp.app.QuickWidget
@@ -63,6 +64,7 @@ import sh.omp.app.companion.companionFolder
 import sh.omp.app.companion.eraseFiles
 import sh.omp.app.env.Environment
 import sh.omp.app.mcp.McpServer
+import sh.omp.app.screen.BackScreen
 import sh.omp.app.screen.ScreenService
 import sh.omp.app.ui.Format
 import java.io.File
@@ -212,9 +214,10 @@ class AgentTask(val id: String, val cwd: String, /** The one lasting chat with t
     val activity: Entry.Tool? get() = transcript.entries.asReversed().asSequence().filterIsInstance<Entry.Tool>().firstOrNull { it.running }
     val changedFiles: Int get() = turn.filterIsInstance<Entry.Tool>().flatMap { it.diffs }.distinctBy { it.path }.size
     private val lastOnScreen get() = turn.lastOrNull { it is Entry.Tool && ("screen_" in it.title || "app_open" in it.title) } as Entry.Tool?
-    /** Until it says with screen_done that it needs the screen no more. */
-    internal val usesScreen get() = lastOnScreen?.let { SCREEN_DONE !in it.title } == true
-    internal val leftScreen get() = lastOnScreen?.let { SCREEN_DONE in it.title } == true
+    internal val usedScreen get() = lastOnScreen != null
+    /** The user's screen, until it says with screen_done that it needs it no more. On the hidden one it is in nobody's way. */
+    internal val usesScreen get() = !BackScreen.on && lastOnScreen?.let { SCREEN_DONE !in it.title } == true
+    internal val leftScreen get() = !BackScreen.on && lastOnScreen?.let { SCREEN_DONE in it.title } == true
 
     internal fun settle() {
         prompts.toList().forEach { it.cancel() }
@@ -242,6 +245,7 @@ class AgentController(
     private val fleet: MutableList<AgentController>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val background get() = (context.applicationContext as App).background
 
     /** Conversations open in the process, by session id. */
     private val tasks = mutableStateMapOf<String, AgentTask>()
@@ -555,8 +559,9 @@ class AgentController(
             try {
                 // omp tidies what it is given, and answers with what it kept.
                 kept = request("session/set_title") { put("sessionId", session); put("title", name) }.string("title") ?: name
-            } catch (_: RpcException) {
-                return@act tell(null, say("session.rename_failed"))
+            } catch (e: RpcException) {
+                // An older omp, such as 19.8.16, does not know the method, and trying again would not help.
+                return@act tell(null, say(if (e.code == -32601) "session.rename_old" else "session.rename_failed"))
             } catch (_: IOException) {
                 return@act tell(null, say("session.rename_failed"))
             }
@@ -605,6 +610,7 @@ class AgentController(
     /** Starts a new conversation with [text]. */
     fun begin(text: String, images: List<Attachment> = emptyList()): Begun {
         ScreenService.newMessage()
+        background.newMessage()
         val listed = fresh?.transcript?.commands.orEmpty().map { it.name }
         when (val typed = if (engine.extras) classify(text, listed) else null) {
             is Typed.App -> {
@@ -834,6 +840,7 @@ class AgentController(
 
     fun send(text: String, images: List<Attachment> = emptyList()) {
         ScreenService.newMessage()
+        background.newMessage()
         current?.let { send(it, text, images) }
     }
 
@@ -1062,7 +1069,10 @@ class AgentController(
             target.startedAt = System.currentTimeMillis()
             target.transcript.agents.clear()
         }
-        if (fleet.none { agent -> agent.tasks.values.any { it.running } }) ScreenService.rest()
+        if (fleet.none { agent -> agent.tasks.values.any { it.running } }) {
+            ScreenService.rest()
+            background.rest()
+        }
         if (!busy && stale && connection != null) scope.launch { if (stale && !busy) reload() }
         if (connection != null) keepAlive()
     }
@@ -1089,6 +1099,7 @@ class AgentController(
 
     private fun cancel(target: AgentTask) {
         val peer = connection?.peer ?: return
+        if (target.usedScreen && fleet.none { other -> other.tasks.values.any { it !== target && it.running && it.usedScreen } }) background.close()
         target.prompts.toList().forEach { it.cancel() }
         scope.launch(Dispatchers.IO) {
             try {

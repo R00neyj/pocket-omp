@@ -34,6 +34,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -326,6 +327,9 @@ fun Pair(
         }
     }
 }
+
+/** True inside a card face: a field there takes the pane colour, elsewhere the card colour. */
+val LocalOnCard = compositionLocalOf { false }
 
 /** A card that holds rows, which bring their own room above and below. */
 @Composable

@@ -12,6 +12,10 @@ import kotlinx.serialization.json.longOrNull
 /** A published build of this app. [sha256] comes from the asset digest; [checksumUrl] is the `.sha256` file. */
 data class Release(val version: String, val apkUrl: String, val size: Long, val sha256: String?, val checksumUrl: String?)
 
+/** What the files of a release are called before the version. Installed apps look for these names. */
+internal const val APP_FILE = "pocket-omp"
+internal const val HELPER_FILE = "pocket-omp-helper"
+
 private val VERSION = Regex("""\d+\.\d+\.\d+""")
 private val SHA256 = Regex("[0-9a-fA-F]{64}")
 
@@ -42,11 +46,11 @@ fun compareVersions(a: String, b: String): Int {
  *
  * @throws SerializationException when [json] is not JSON.
  */
-fun parseRelease(json: String): Release? {
+fun parseRelease(json: String, file: String = APP_FILE): Release? {
     val release = Json.parseToJsonElement(json) as? JsonObject ?: return null
     val version = release["tag_name"].text()?.removePrefix("v")?.takeIf(VERSION::matches) ?: return null
     val assets = (release["assets"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().associateBy { it["name"].text() }
-    val name = "pocket-omp-$version.apk"
+    val name = "$file-$version.apk"
     val apk = assets[name] ?: return null
     val url = apk["browser_download_url"].text() ?: return null
     val digest = apk["digest"].text()?.takeIf { it.startsWith("sha256:") }?.let { parseChecksum(it.removePrefix("sha256:")) }

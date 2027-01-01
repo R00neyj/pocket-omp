@@ -42,13 +42,13 @@ jobs:
             exit 1
           fi
           echo "$OMP_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
-      - name: Build the signed APK
+      - name: Build the signed APKs
         env:
           OMP_KEYSTORE_FILE: ${{ runner.temp }}/release.keystore
           OMP_KEYSTORE_PASSWORD: ${{ secrets.OMP_KEYSTORE_PASSWORD }}
           OMP_KEY_ALIAS: ${{ secrets.OMP_KEY_ALIAS }}
           OMP_KEY_PASSWORD: ${{ secrets.OMP_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease
+        run: ./gradlew :app:assembleRelease :helper:assembleRelease
       - name: Remove the signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/release.keystore"
@@ -56,10 +56,13 @@ jobs:
         run: |
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
           mkdir dist
-          "$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
-          cp app/build/outputs/apk/release/app-release.apk "dist/pocket-omp-$VERSION.apk"
+          for pair in app:pocket-omp helper:pocket-omp-helper; do
+            apk="${pair%%:*}/build/outputs/apk/release/${pair%%:*}-release.apk"
+            "$apksigner" verify --print-certs "$apk"
+            cp "$apk" "dist/${pair#*:}-$VERSION.apk"
+          done
           cd dist
-          sha256sum "pocket-omp-$VERSION.apk" > "pocket-omp-$VERSION.apk.sha256"
+          for apk in *.apk; do sha256sum "$apk" > "$apk.sha256"; done
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}

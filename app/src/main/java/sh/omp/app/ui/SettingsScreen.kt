@@ -44,12 +44,13 @@ import sh.omp.app.Settings.Approval
 import sh.omp.app.env.Environment
 import sh.omp.app.i18n.Appearance
 import sh.omp.app.i18n.t
+import sh.omp.app.screen.BackScreen
 import sh.omp.app.screen.ScreenService
 import sh.omp.app.update.Updates
 import sh.omp.app.update.compareVersions
 import java.io.File
 
-internal enum class Sub { List, Ai, AddAi, Models, Instructions, Usage, Companion, Notes, Access, Commands, Screen, Connections, Sync, Appearance, System, Tools, Storage, Advanced, About, Notice }
+internal enum class Sub { List, Ai, AddAi, Models, Instructions, Usage, Companion, Notes, Access, Commands, Screen, Background, Connections, Sync, Appearance, System, Tools, Storage, Advanced, About, Notice }
 
 /** A page the search finds and the rows on it, by title key. The first row is the page itself, listed [under] another. */
 internal class PageRows(val page: Sub, val rows: List<String>, val under: String = "settings.title")
@@ -72,6 +73,7 @@ internal val SETTINGS_INDEX: List<PageRows> by lazy {
         PageRows(Sub.Access, listOf("settings.access", "companion.calendar", "companion.notices", "companion.apps", "companion.notices_forget", "tools.storage")),
         PageRows(Sub.Commands, listOf("settings.commands") + Approval.entries.map { it.title } + "standing.title", under = "settings.access"),
         PageRows(Sub.Screen, listOf("settings.screen", "screen_control.access_title", "screen_control.allowed", "screen_control.notes"), under = "settings.access"),
+        PageRows(Sub.Background, listOf("back_screen.title", "back_screen.switch", "back_screen.helper"), under = "settings.screen"),
         PageRows(Sub.Connections, listOf("settings.connections", "connections.add")),
         PageRows(Sub.Sync, listOf("sync.title", "sync.now", "sync.disconnect")),
         PageRows(Sub.Appearance, listOf("settings.appearance", "language.title", "keyboard.hide", "brightness.title", "language.add")),
@@ -121,6 +123,7 @@ internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSear
     val accounts by app.connections.accounts.collectAsState()
     val services by app.connections.services.collectAsState()
     val connected by ScreenService.connected.collectAsState()
+    val hidden by BackScreen.enabled.collectAsState()
     val control by ScreenService.control.collectAsState()
     val installed by app.environment.installed.collectAsState()
     val sync by app.sync.view.collectAsState()
@@ -159,7 +162,7 @@ internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSear
             Sub.Access -> AccessPage(app, back) {
                 RowCard {
                     NavRow(t("settings.commands"), t(approval.title), { open(Sub.Commands) })
-                    NavRow(t("settings.screen"), t(if (!connected) "settings.screen.needs_access" else if (control) "settings.screen.on" else "settings.screen.off"), { open(Sub.Screen) })
+                    NavRow(t("settings.screen"), t(if (!connected && !hidden) "settings.screen.needs_access" else if (control) "settings.screen.on" else "settings.screen.off"), { open(Sub.Screen) })
                 }
             }
             Sub.Commands -> SettingsPage(t("settings.commands"), back) {
@@ -170,7 +173,8 @@ internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSear
                 val standing by app.settings.standing.collectAsState()
                 StandingRules(standing) { app.settings.setStanding(it, false) }
             }
-            Sub.Screen -> SettingsPage(t("settings.screen"), back) { ScreenSettings(app) }
+            Sub.Screen -> SettingsPage(t("settings.screen"), back) { ScreenSettings(app) { open(Sub.Background) } }
+            Sub.Background -> SettingsPage(t("back_screen.title"), back) { BackScreenSettings(app) }
             Sub.Companion -> CompanionSettings(app, companionScroll, open, back)
             Sub.Notes -> NotesPage(app, back)
             Sub.Connections -> ConnectionsPage(app, serviceSearch, onSearched, back)

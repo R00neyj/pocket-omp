@@ -4,8 +4,6 @@
 package sh.omp.helper.server;
 
 import android.annotation.SuppressLint;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.os.SystemClock;
 import android.view.InputDevice;
@@ -48,10 +46,10 @@ final class Input {
         }
     }
 
-    static void tap(int displayId, float x, float y) throws Exception {
+    static void tap(int displayId, float x, float y, long heldMs) throws Exception {
         long down = SystemClock.uptimeMillis();
         motion(displayId, down, MotionEvent.ACTION_DOWN, x, y);
-        SystemClock.sleep(50);
+        SystemClock.sleep(heldMs);
         motion(displayId, down, MotionEvent.ACTION_UP, x, y);
     }
 
@@ -72,34 +70,5 @@ final class Input {
             inject(new KeyEvent(now, now, action, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0,
                     InputDevice.SOURCE_KEYBOARD), displayId);
         }
-    }
-
-    /**
-     * Key events can only express what the virtual keyboard map has (ASCII). Anything else, Hangul included,
-     * goes through the clipboard, which is shared with the user: the old content is put back afterwards.
-     */
-    static String text(int displayId, String text) throws Exception {
-        KeyEvent[] events = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(text.toCharArray());
-        if (events != null) {
-            for (KeyEvent event : events) {
-                inject(new KeyEvent(event), displayId);
-            }
-            return "keys";
-        }
-        ClipboardManager clipboard = (ClipboardManager) FakeContext.get().getSystemService(Context.CLIPBOARD_SERVICE);
-        ClipData before = clipboard.getPrimaryClip();
-        clipboard.setPrimaryClip(ClipData.newPlainText(null, text));
-        try {
-            key(displayId, KeyEvent.KEYCODE_PASTE);
-            // The app reads the clipboard after the key event returns.
-            SystemClock.sleep(500);
-        } finally {
-            if (before != null) {
-                clipboard.setPrimaryClip(before);
-            } else {
-                clipboard.clearPrimaryClip();
-            }
-        }
-        return "clipboard+paste";
     }
 }
