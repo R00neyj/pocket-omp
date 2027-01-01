@@ -217,13 +217,18 @@ internal class Ui {
         Input.tap(display, box.exactCenterX(), box.exactCenterY(), if (long) 700 else 50)
     }
 
-    fun setText(display: Int, id: Int?, text: String, submit: Boolean) {
+    /** [requireSame] throws when another app than the checked ones is there. */
+    fun setText(display: Int, id: Int?, text: String, submit: Boolean, requireSame: () -> Unit) {
         val field = if (id != null) element(id) else elements.firstOrNull { it.node.refresh() && it.node.isFocused && it.node.isEditable }?.node
         if (field?.isEditable != true) throw Refused("NO_FIELD")
         if (field.isPassword) throw Refused("PASSWORD")
         // An address bar takes text without being focused, but then does not go anywhere on enter.
         val pressed = !field.isFocused && (field.performAction(AccessibilityNodeInfo.ACTION_CLICK) || field.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
-        if (pressed) settle(display)
+        if (pressed) {
+            settle(display)
+            // The field may have opened the input page of another app, which would get the text.
+            requireSame()
+        }
         // Some open another field when they are pressed, and the text goes where the cursor is then.
         val cursor = if (pressed) windows(display).firstNotNullOfOrNull { it.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) } else null
         val node = if (cursor?.isEditable == true) cursor else field.takeIf { it.refresh() }

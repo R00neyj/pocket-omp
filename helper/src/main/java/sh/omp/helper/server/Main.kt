@@ -78,7 +78,9 @@ object Main {
         "swipe" -> acting(request) {
             Input.swipe(screen.id(), request.getInt("x1").toFloat(), request.getInt("y1").toFloat(), request.getInt("x2").toFloat(), request.getInt("y2").toFloat())
         }
-        "set" -> acting(request) { ui.setText(screen.id(), if (request.has("id")) request.getInt("id") else null, request.getString("text"), request.optBoolean("submit")) }
+        "set" -> acting(request) {
+            ui.setText(screen.id(), if (request.has("id")) request.getInt("id") else null, request.getString("text"), request.optBoolean("submit")) { requireSame(request) }
+        }
         "scroll" -> {
             var moved = false
             acting(request) { moved = ui.scroll(screen.id(), request.getInt("id"), request.optBoolean("up")) }.put("moved", moved)
@@ -108,11 +110,15 @@ object Main {
 
     /** Acts only while the screen still shows nothing but the apps the caller checked. */
     private fun acting(request: JSONObject, act: () -> Unit): JSONObject {
-        val checked = request.getJSONArray("expect").let { all -> List(all.length()) { all.getString(it) } }
-        if (!checked.containsAll(ui.apps(screen.id()))) throw Refused("CHANGED")
+        requireSame(request)
         act()
         ui.settle(screen.id())
         return JSONObject()
+    }
+
+    private fun requireSame(request: JSONObject) {
+        val checked = request.getJSONArray("expect").let { all -> List(all.length()) { all.getString(it) } }
+        if (!checked.containsAll(ui.apps(screen.id()))) throw Refused("CHANGED")
     }
 
     private fun addShot(to: JSONObject) {

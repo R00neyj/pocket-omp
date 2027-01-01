@@ -56,6 +56,7 @@ class Screen(private val helper: Helper, private val store: Store, private val l
     val watched: StateFlow<Boolean> = _watched
     /** The app in use was running for the user, who does not find it until it is given back. */
     private var borrowed = false
+    /** Since the user last wrote to omp or allowed it to go on. Closing the screen does not start it over: omp can do that itself. */
     private var actions = 0
     private var refused = HashSet<String>()
     /** Why nothing goes on before the user says so. */
@@ -89,8 +90,14 @@ class Screen(private val helper: Helper, private val store: Store, private val l
     }
 
     /** Answers the omp app. Blocking; one request at a time. */
+    fun answer(request: JSONObject): JSONObject {
+        // The work was cancelled: a question still open for it would hold up the end, and its yes would count for good.
+        if (request.getString("do") == "close") _question.value?.answer?.complete(null)
+        return answerNext(request)
+    }
+
     @Synchronized
-    fun answer(request: JSONObject): JSONObject = try {
+    private fun answerNext(request: JSONObject): JSONObject = try {
         handle(request).put("code", "OK")
     } catch (e: Trouble) {
         if (e.code !in KNOWN) Log.w("helper", "request failed", e)
@@ -113,6 +120,7 @@ class Screen(private val helper: Helper, private val store: Store, private val l
                 (_now.value as? Now.Handed)?.let { handed -> _now.value = Now.Working(handed.app) }
                 refused.clear()
                 mayAsk = true
+                actions = 0
             }
         }
         if (!store.on.value) throw Trouble(if (store.paired.value) "OFF" else "NOT_SET_UP")
@@ -308,7 +316,6 @@ class Screen(private val helper: Helper, private val store: Store, private val l
         } catch (_: Trouble) {
         }
         link.close()
-        actions = 0
         idle()
     }
 

@@ -70,12 +70,9 @@ class BackScreen(private val app: App) {
         }
         if (!genuine()) return@withContext HelperState.Foreign
         val reply = try {
-            request("state", "{}").first
+            ask("state")
         } catch (_: ScreenException) {
             return@withContext HelperState.Outdated
-        } finally {
-            // Only asked; the helper need not be kept running for it.
-            if (last == null && !handed && closing?.isActive != true) letGo()
         }
         when {
             reply.int("protocol") != PROTOCOL -> HelperState.Outdated
@@ -208,7 +205,6 @@ class BackScreen(private val app: App) {
     suspend fun handOver(card: Handover): String {
         call("hand") { put("what", (listOf(card.what) + card.facts.map { "${it.first}: ${it.second}" }).joinToString("\n")) }
         handed = true
-        waits = true
         last = null
         return "The user got a notification that it is their turn. Pressing it brings the app, as you left it, from the hidden screen to theirs. " +
             "Screen actions are refused until they write again. End your turn now with one or two lines saying what is left for them."
@@ -216,16 +212,21 @@ class BackScreen(private val app: App) {
 
     @Volatile
     private var handed = false
-    /** The helper goes on only after the user's next word. Unknown when this app starts, so it is told once. */
-    @Volatile
-    private var waits = true
 
-    /** The user wrote to the agent, which ends a hand-over and a stop. */
+    /**
+     * The user wrote to the agent, which ends a hand-over and a stop. The helper is told each time: it does not say
+     * when the user pressed stop there, and it counts the actions since.
+     */
     fun newMessage() {
-        if (!on || !waits) return
-        waits = false
+        if (!on) return
         handed = false
-        scope.launch { tell("resume") }
+        scope.launch {
+            try {
+                ask("resume")
+            } catch (_: ScreenException) {
+                // Not installed any more, which the next step tells.
+            }
+        }
     }
 
     /** Nobody is working any more: closes the hidden screen soon, but leaves time to answer "shall I send it?". */
@@ -274,14 +275,29 @@ class BackScreen(private val app: App) {
 
     private fun genuine() = app.packageManager.checkSignatures(app.packageName, HELPER) == PackageManager.SIGNATURE_MATCH
 
-    private fun request(what: String, body: String, again: Boolean = false): Pair<JsonObject, ByteArray?> {
+    private fun reach(): ContentProviderClient {
         // Anyone could take the helper's name while it is not installed, and would get to see what the agent types.
         if (!genuine()) throw ScreenException("The helper app for the hidden screen is not installed. Tell the user to open 화면 조작 in the omp app's settings.")
-        val to = synchronized(this) {
-            client ?: app.contentResolver.acquireUnstableContentProviderClient(Uri.parse("content://$HELPER.gate"))?.also { client = it }
-        } ?: throw ScreenException(LOST)
+        return app.contentResolver.acquireUnstableContentProviderClient(Uri.parse("content://$HELPER.gate")) ?: throw ScreenException(LOST)
+    }
+
+    private fun ContentProviderClient.send(what: String, body: String): Bundle? = call(what, body, Bundle().apply { putBinder("alive", alive) })
+
+    private fun parse(reply: Bundle?) = Json.parseToJsonElement((reply ?: throw ScreenException(LOST)).getString("reply")!!) as JsonObject
+
+    /** For what uses no screen. The helper need not be kept running for it, and one that works is not let go by it. */
+    private fun ask(what: String): JsonObject = reach().use { to ->
+        try {
+            parse(to.send(what, "{}"))
+        } catch (_: DeadObjectException) {
+            throw ScreenException(LOST)
+        }
+    }
+
+    private fun request(what: String, body: String, again: Boolean = false): Pair<JsonObject, ByteArray?> {
+        val to = synchronized(this) { client ?: reach().also { client = it } }
         val reply = try {
-            to.call(what, body, Bundle().apply { putBinder("alive", alive) })
+            to.send(what, body)
         } catch (_: DeadObjectException) {
             val fresh = synchronized(this) {
                 to.close()
@@ -291,18 +307,19 @@ class BackScreen(private val app: App) {
             // The helper was updated or ended since the last use. Opening an app starts anew anyway.
             if (fresh) return request(what, body, again = true)
             throw ScreenException(LOST)
-        } ?: throw ScreenException(LOST)
-        return Json.parseToJsonElement(reply.getString("reply")!!) as JsonObject to reply.getByteArray("jpeg")
+        }
+        return parse(reply) to reply?.getByteArray("jpeg")
     }
 
     private suspend fun call(what: String, arguments: JsonObjectBuilder.() -> Unit = {}): Pair<JsonObject, ByteArray?> = withContext(Dispatchers.IO) {
+        // One call of a tool may take many steps, and the user may switch control off between them.
+        ScreenService.requireControl()
         closing?.cancel()
         val answer = request(what, buildJsonObject(arguments).toString())
         val code = answer.first.string("code")
         if (code != "OK") {
             // Its ids no longer stand for anything that was looked at.
             last = null
-            if (code in WAITING) waits = true
             val said = wording(code.orEmpty(), answer.first.string("app"), answer.first.string("why"))
             throw if (code == "NO_APP") NothingOpen(said) else ScreenException(said)
         }
@@ -391,7 +408,6 @@ class BackScreen(private val app: App) {
         private const val KEPT_MS = 60_000L
         /** Long enough to find the notification; the app is lost when the screen closes. */
         private const val HANDED_MS = 30 * 60_000L
-        private val WAITING = setOf("STOPPED", "REFUSED", "WITH_USER")
         private const val END = "This is the end, unless the app is still loading more."
         private const val LOST = "The hidden screen is gone, and the apps on it with it. It is unknown whether the last step was done. Start again with app_open."
 
