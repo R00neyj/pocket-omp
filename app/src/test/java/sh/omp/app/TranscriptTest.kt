@@ -111,6 +111,27 @@ class TranscriptTest {
         assertEquals(false to false, state())
     }
 
+    /** As omp 19.8.16 and 19.9.1 send a call that has an intent. */
+    @Test
+    fun aToolIsKnownByItsNameWhenTheTitleIsItsIntent() {
+        val task = AgentTask("a", "/").apply { running = true }
+        fun call(id: String, name: String, input: String = "{}") = task.transcript.apply(Json.parseToJsonElement(
+            """{"sessionUpdate":"tool_call","toolCallId":"$id","name":"$name","title":"메시지 보내기","kind":"other","status":"pending","rawInput":$input,"_meta":{"intent":"메시지 보내기"}}""",
+        ).jsonObject)
+        fun done(id: String) = task.transcript.apply(Json.parseToJsonElement("""{"sessionUpdate":"tool_call_update","toolCallId":"$id","status":"completed"}""").jsonObject)
+        call("1", "mcp__phone_app_open")
+        assertEquals(true to false, task.needsScreen to task.sending)
+        done("1")
+        call("2", "mcp__phone_screen_send")
+        assertEquals(true, task.sending)
+        done("2")
+        assertEquals(true to false, task.needsScreen to task.sending)
+        call("3", "mcp__phone_screen_done")
+        assertEquals(false to true, task.needsScreen to task.leftScreen)
+        call("4", "mcp__phone_service_call", """{"service":"notion","tool":"notion-search"}""")
+        assertEquals("notion" to "notion-search", (task.transcript.entries.last() as Entry.Tool).run { service to action })
+    }
+
     @Test
     fun turnEndSettlesOpenCalls() {
         apply("""{"sessionUpdate":"tool_call","toolCallId":"t","title":"x","status":"in_progress"}""")

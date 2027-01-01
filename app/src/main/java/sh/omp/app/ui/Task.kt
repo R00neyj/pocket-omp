@@ -656,7 +656,8 @@ private fun Step(tool: Entry.Tool) {
             val beside = if (failed) Modifier.drawBehind { drawFilled(red, space8.toPx(), 0f, size.height - 4.dp.toPx(), dot = true) } else Modifier
             Column(Modifier.padding(bottom = space8).then(beside).padding(start = space24), Arrangement.spacedBy(space8)) {
                 // The agent's own words above hide what it really ran.
-                if (tool.intent != null && tool.title.isNotBlank() && !tool.title.startsWith(PHONE_TOOL)) Text(tool.title, style = Type.code, color = colors.ink2)
+                val ran = tool.title.takeIf { it != tool.intent } ?: tool.name.orEmpty()
+                if (tool.intent != null && ran.isNotBlank() && !ran.startsWith(PHONE_TOOL)) Text(ran, style = Type.code, color = colors.ink2)
                 tool.diffs.forEach { DiffView(it) }
                 if (tool.output.isNotEmpty()) Code(tool.output, Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()))
                 else if (tool.diffs.isEmpty() && !tool.running) Text(t("conversation.no_output"), style = Type.caption, color = colors.ink3)
@@ -732,7 +733,7 @@ private fun Live(view: TaskView) {
                 val rest = tools.size - shown.size
                 Branch(
                     if (i == shown.lastIndex && rest > 0) t("conversation.more_agents", "count" to rest + 1) else LocalLanguage.current.toolName(tool),
-                    agent = tool.title.startsWith("task", ignoreCase = true) && !(i == shown.lastIndex && rest > 0), last = i == shown.lastIndex,
+                    agent = tool.called.startsWith("task", ignoreCase = true) && !(i == shown.lastIndex && rest > 0), last = i == shown.lastIndex,
                     // Down from the middle of the planet, or from the first letter.
                     from = if (planet) 14.dp else 4.dp,
                 )
@@ -1218,13 +1219,13 @@ private const val PHONE_TOOL = "mcp__phone_"
 internal fun Language.toolName(tool: Entry.Tool): String = tool.intent?.ifBlank { null }
     ?: tool.service?.let { service -> productName(service, tool.action) + " · " + serviceAction(service, tool) }
     // omp puts what is searched for behind the name: "mcp__phone_chat_search: mango".
-    ?: PHONE_TOOLS[tool.title.removePrefix(PHONE_TOOL).substringBefore(':')]?.let { text(it) }
-    ?: OMP_TOOLS[tool.title.trim()]?.let { text(it) }
+    ?: PHONE_TOOLS[tool.called.removePrefix(PHONE_TOOL).substringBefore(':')]?.let { text(it) }
+    ?: OMP_TOOLS[tool.called.trim()]?.let { text(it) }
     ?: text("tool.eval").takeIf { tool.title.trim() == "[py]" || tool.title.trim() == "[js]" }
     ?: tool.title.lineSequence().first().ifBlank { tool.kind }
 
 private fun Language.serviceAction(service: String, tool: Entry.Tool): String {
-    val action = tool.action ?: return text(if (tool.title.endsWith("connect")) "service.connect" else "service.about")
+    val action = tool.action ?: return text(if (tool.called.endsWith("connect")) "service.connect" else "service.about")
     return actionKey(service, action)?.let { text(it) } ?: action.removePrefix("$service-").replace('_', ' ').replace('-', ' ')
 }
 

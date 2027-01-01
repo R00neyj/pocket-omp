@@ -216,13 +216,15 @@ class AgentTask(val id: String, val cwd: String, /** The one lasting chat with t
     private val turn get() = transcript.entries.let { all -> all.subList(all.indexOfLast { it is Entry.User } + 1, all.size) }
     val activity: Entry.Tool? get() = transcript.entries.asReversed().asSequence().filterIsInstance<Entry.Tool>().firstOrNull { it.running }
     val changedFiles: Int get() = turn.filterIsInstance<Entry.Tool>().flatMap { it.diffs }.distinctBy { it.path }.size
-    private val lastOnScreen get() = turn.lastOrNull { it is Entry.Tool && ("screen_" in it.title || "app_open" in it.title) } as Entry.Tool?
+    private val lastOnScreen get() = turn.lastOrNull { it is Entry.Tool && ("screen_" in it.called || "app_open" in it.called) } as Entry.Tool?
+    /** It waits for the answer to a message it wants to send. */
+    internal val sending get() = running && turn.any { it is Entry.Tool && it.running && SCREEN_SEND in it.called }
     internal val usedScreen get() = lastOnScreen != null
     /** The user's screen, until it says with screen_done that it needs it no more. On the hidden one it is in nobody's way. */
     internal val usesScreen get() = !BackScreen.on && needsScreen
     /** Either screen. */
-    internal val needsScreen get() = lastOnScreen?.let { SCREEN_DONE !in it.title } == true
-    internal val leftScreen get() = lastOnScreen?.let { SCREEN_DONE in it.title } == true
+    internal val needsScreen get() = lastOnScreen?.let { SCREEN_DONE !in it.called } == true
+    internal val leftScreen get() = lastOnScreen?.let { SCREEN_DONE in it.called } == true
 
     internal fun settle() {
         prompts.toList().forEach { it.cancel() }
@@ -1235,7 +1237,7 @@ class AgentController(
 
     /** Whether the user lets [draft] be sent; null when no conversation here is sending anything. */
     suspend fun askToSend(draft: Draft): Boolean? = withContext(Dispatchers.Main) {
-        val asking = tasks.values.firstOrNull { it.running && it.activity?.title?.contains(SCREEN_SEND) == true } ?: return@withContext null
+        val asking = tasks.values.firstOrNull { it.sending } ?: return@withContext null
         val packages = context.packageManager
         val app = try {
             packages.getApplicationLabel(packages.getApplicationInfo(draft.app, 0)).toString()

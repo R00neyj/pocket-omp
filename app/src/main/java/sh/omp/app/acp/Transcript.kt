@@ -90,8 +90,12 @@ sealed interface Entry {
         val action: String? = null,
         /** All of the file at [path], from a call that wrote it whole: omp sends no diff for that. */
         val wrote: Fingerprint? = null,
+        /** The tool's own name. Engines that do not send one have it in [title]. */
+        val name: String? = null,
     ) : Entry {
         val running get() = status == "pending" || status == "in_progress"
+        /** What tells which tool this is. With an intent given, omp puts that in [title] instead. */
+        val called get() = name ?: title
     }
 }
 
@@ -251,9 +255,11 @@ class Transcript {
             .distinct().joinToString("\n")
         val diffs = content.filter { it.string("type") == "diff" }
             .map { compactDiff(it.string("path").orEmpty(), it.string("oldText"), it.string("newText").orEmpty()) }
-        val input = update.obj("rawInput")?.takeIf { "service_" in title }
+        val name = update.string("name") ?: old.name
+        val input = update.obj("rawInput")?.takeIf { "service_" in (name ?: title) }
         val next = old.copy(
             title = title,
+            name = name,
             service = input?.string("service") ?: old.service,
             action = input?.string("tool") ?: old.action,
             kind = update.string("kind") ?: old.kind,
