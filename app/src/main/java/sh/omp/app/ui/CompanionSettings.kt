@@ -197,28 +197,42 @@ internal class Access(val calendar: Boolean, val listening: Boolean, val changeC
 @Composable
 internal fun rememberAccess(): Access {
     val context = LocalContext.current
-    val activity = LocalActivity.current
-    var calendar by remember { mutableStateOf(false) }
+    val calendar = rememberPermission(CALENDAR)
     var listening by remember { mutableStateOf(false) }
-    // Both can be changed in the system settings while this page stays.
+    // It can be changed in the system settings while this page stays.
     LifecycleResumeEffect(Unit) {
-        calendar = CALENDAR.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
         listening = NoticeListener.allowed(context)
         onPauseOrDispose {}
     }
-    var couldAsk by remember { mutableStateOf(false) }
-    fun rationale() = activity != null && CALENDAR.any(activity::shouldShowRequestPermissionRationale)
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        calendar = result.isNotEmpty() && result.values.all { it }
-        // No rationale before or after a refusal: the system no longer shows its dialog.
-        if (!calendar && !couldAsk && !rationale()) openAppSettings(context)
+    return Access(calendar.granted, listening, calendar.change) { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+}
+
+/** Permissions the system asks for together, and what leads to changing them. */
+internal class PhonePermission(val granted: Boolean, val change: () -> Unit)
+
+@Composable
+internal fun rememberPermission(names: Array<String>): PhonePermission {
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    var granted by remember { mutableStateOf(false) }
+    // It can be changed in the system settings while the page stays.
+    LifecycleResumeEffect(Unit) {
+        granted = names.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+        onPauseOrDispose {}
     }
-    return Access(calendar, listening, {
-        if (calendar) openAppSettings(context) else {
+    var couldAsk by remember { mutableStateOf(false) }
+    fun rationale() = activity != null && names.any(activity::shouldShowRequestPermissionRationale)
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        granted = result.isNotEmpty() && result.values.all { it }
+        // No rationale before or after a refusal: the system no longer shows its dialog.
+        if (!granted && !couldAsk && !rationale()) openAppSettings(context)
+    }
+    return PhonePermission(granted) {
+        if (granted) openAppSettings(context) else {
             couldAsk = rationale()
-            request.launch(CALENDAR)
+            request.launch(names)
         }
-    }, { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) })
+    }
 }
 
 /** Both are off until the user turns them on. */

@@ -201,7 +201,12 @@ fun Home(app: App) {
                         transcript, running = false, draft, if (agent.engine.extras) t("hub.input") else "${agent.engine.id} · ${t("hub.input")}", { draft = it },
                         appCommands = agent.engine.extras, images = pictures,
                         onSend = { text, images ->
-                            val began = agent.begin(text, images)
+                            val began = agent.begin(text, images) { why ->
+                                draft = listOf(text, draft).filter(String::isNotBlank).joinToString("\n")
+                                pictures += images
+                                if (page == Page.Task && agent.current == null) page = Page.Hub
+                                hubNotices.show(why)
+                            }
                             // Beside an open page the hub stays, and with it the keyboard.
                             focus.clearFocus()
                             if (began == Begun.Conversation) openOn(agent) else pictures += images

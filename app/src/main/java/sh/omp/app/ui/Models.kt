@@ -70,6 +70,9 @@ internal class ModelSettings(private val app: App, private val notices: Notices)
         private set
     private var agents by mutableStateOf<JsonObject?>(null)
     private var failed by mutableStateOf(false)
+    /** Choices not saved yet, and whether one of them could not be. */
+    private var saving = 0
+    private var lost = false
 
     suspend fun load() {
         failed = false
@@ -90,15 +93,25 @@ internal class ModelSettings(private val app: App, private val notices: Notices)
     }
 
     private fun choose(slot: ModelSlot, selector: Selector?) {
+        // Shown before it is saved: the next choice builds on it, and saving takes a while.
+        val shown = (if (slot.key == ROLES) roles else agents).orEmpty()
+        val next = JsonObject(if (selector == null) shown - slot.name else shown + (slot.name to JsonPrimitive(selector.toString())))
+        if (slot.key == ROLES) roles = next else agents = next
+        saving++
         saves.launch {
             try {
-                val next = config.put(slot.key, slot.name, selector?.toString())
-                if (slot.key == ROLES) roles = next else agents = next
+                config.put(slot.key, slot.name, selector?.toString())
                 app.agent.reload()
             } catch (e: IOException) {
+                lost = true
                 notices.show(e.message.orEmpty())
             } catch (e: IllegalArgumentException) {
+                lost = true
                 notices.show(e.message.orEmpty())
+            }
+            if (--saving == 0 && lost) {
+                lost = false
+                load()
             }
         }
     }

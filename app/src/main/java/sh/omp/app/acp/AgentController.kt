@@ -666,8 +666,8 @@ class AgentController(
         request("session/close") { put("sessionId", id) }
     }
 
-    /** Starts a new conversation with [text]. */
-    fun begin(text: String, images: List<Attachment> = emptyList()): Begun {
+    /** Starts a new conversation with [text]. When none can be made after all, [unsent] is told why. */
+    fun begin(text: String, images: List<Attachment>, unsent: (String) -> Unit): Begun {
         ScreenService.newMessage()
         background.newMessage()
         val listed = fresh?.transcript?.commands.orEmpty().map { it.name }
@@ -689,9 +689,10 @@ class AgentController(
             empty.clear()
             val next = try {
                 ready()
-            } catch (e: Exception) {
-                empty.entries += Entry.User(text, images.size)
-                throw e
+            } catch (e: RpcException) {
+                return@act unsent(e.message.orEmpty())
+            } catch (e: IOException) {
+                return@act unsent(e.message.orEmpty())
             }
             fresh = null
             settings.setFreshSession(engine.id, null)

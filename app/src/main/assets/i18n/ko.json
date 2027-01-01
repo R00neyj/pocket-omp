@@ -426,6 +426,7 @@
     "ai.restart_note": "저장하면 omp가 다시 시작돼요",
     "ai.save": "저장",
     "ai.delete": "값 삭제",
+    "ai.deleted": "{name} 값 삭제",
     "tool.screen_read": "화면 보기",
     "tool.screen_shot": "화면 찍기",
     "tool.screen_tap": "화면 누르기",

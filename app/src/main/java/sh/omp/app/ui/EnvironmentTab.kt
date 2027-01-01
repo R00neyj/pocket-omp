@@ -5,8 +5,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +20,6 @@ import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +57,7 @@ import sh.omp.app.acp.providerName
 import sh.omp.app.env.Bundle
 import sh.omp.app.env.Environment
 import sh.omp.app.env.InstallException
+import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.i18n.say
 import sh.omp.app.i18n.t
 import java.io.IOException
@@ -146,15 +144,15 @@ fun ToolsSettings(app: App) {
 
 @Composable
 internal fun PhoneStorage() {
-    val storage = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
+    val storage = rememberPermission(STORAGE)
     Card(Modifier.fillMaxWidth()) {
         Heading(t("tools.storage"))
         Muted(t("tools.storage_help"))
-        OmpButton(t("tools.storage_allow"), {
-            storage.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE))
-        }, kind = ButtonKind.Quiet, icon = Icons.Outlined.FolderOpen)
+        NavRow(t("tools.storage_allow"), t(if (storage.granted) "companion.allowed" else "companion.off"), storage.change)
     }
 }
+
+private val STORAGE = arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
 
 /** Google's CLI, downloaded from Google itself when the user asks for it. */
 @Composable
@@ -351,6 +349,7 @@ private val KEY_NAMES = listOf("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_AP
 internal fun KeysPanel(app: App) {
     val variables by app.settings.variables.collectAsState()
     var editing by remember { mutableStateOf<String?>(null) }
+    val language = LocalLanguage.current
     Card(Modifier.fillMaxWidth()) {
         Heading(t("ai.keys"))
         (KEY_NAMES + variables.keys).distinct().forEach { name ->
@@ -366,13 +365,25 @@ internal fun KeysPanel(app: App) {
             editing = null
             app.agents.forEach { it.restart() }
         }
+        fun delete() {
+            val gone = name
+            val old = variables.getValue(gone)
+            save(null)
+            deleted(language, language.text("ai.deleted", "name" to gone)) {
+                // Saved anew meanwhile, the newer one stays.
+                if (gone !in app.settings.variables.value) {
+                    app.settings.setVariable(gone, old)
+                    app.agents.forEach { it.reload() }
+                }
+            }
+        }
         Ask(initial.ifEmpty { t("ai.variable") }, onDismiss = { editing = null }) {
             if (initial.isEmpty()) Field(name, { name = it.trim() }, t("ai.name"), kind = FieldKind.Code)
             Field(value, { value = it }, t("ai.value"), kind = FieldKind.Secret)
             Muted(t("ai.restart_note"))
             OmpButton(t("ai.save"), { save(value.trim()) }, enabled = value.isNotBlank() && ENV_NAME.matches(name) && app.agents.none { it.busy })
-            if (name in variables) OmpButton(t("ai.delete"), { save(null) }, kind = ButtonKind.Quiet, enabled = app.agents.none { it.busy })
-            else OmpButton(t("ai.cancel"), { editing = null }, kind = ButtonKind.Quiet)
+            if (name in variables) OmpButton(t("ai.delete"), ::delete, kind = ButtonKind.Quiet, enabled = app.agents.none { it.busy })
+            OmpButton(t("ai.cancel"), { editing = null }, kind = if (name in variables) ButtonKind.Text else ButtonKind.Quiet)
         }
     }
 }

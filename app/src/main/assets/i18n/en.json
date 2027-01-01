@@ -426,6 +426,7 @@
     "ai.restart_note": "Saving restarts omp",
     "ai.save": "Save",
     "ai.delete": "Delete value",
+    "ai.deleted": "{name} deleted",
     "tool.screen_read": "Look at the screen",
     "tool.screen_shot": "Take a screenshot",
     "tool.screen_tap": "Tap the screen",
