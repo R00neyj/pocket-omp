@@ -356,6 +356,8 @@
     "models.slow": "Deep-thinking model",
     "models.plan": "Planning",
     "models.connect_first": "Connect an AI first",
+    "models.folded": "Folded",
+    "models.unfolded": "Unfolded",
     "screen_control.needs_access": "Turn on accessibility access to use this",
     "screen_control.on_detail": "On. A stop button shows on screen while omp is tapping",
     "screen_control.off_detail": "Off. Turn it on to let omp see and tap other apps",

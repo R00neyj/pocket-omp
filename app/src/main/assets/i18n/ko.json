@@ -356,6 +356,8 @@
     "models.slow": "깊이 생각하는 모델",
     "models.plan": "계획",
     "models.connect_first": "먼저 AI를 연결해 주세요",
+    "models.folded": "접힘",
+    "models.unfolded": "펼침",
     "screen_control.needs_access": "접근성을 켜면 쓸 수 있어요",
     "screen_control.on_detail": "켜짐. omp가 누르는 동안 화면 위에 멈추기가 나와요",
     "screen_control.off_detail": "꺼짐. 켜면 omp가 다른 앱을 보고 누를 수 있어요",

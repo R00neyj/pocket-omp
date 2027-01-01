@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -42,6 +44,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,6 +77,9 @@ internal fun ModelPicker(
     val opened = remember { model }
     val sorted = remember(choices, catalog) { newestFirst(choices, catalog, opened) }
     val providers = remember(sorted) { sorted.map { it.value.substringBefore('/', "") }.distinct().size }
+    // Only the provider in use is open at first: with several connected the list is long.
+    val home = remember(sorted) { sorted.map { it.value.substringBefore('/', "") }.let { all -> opened?.substringBefore('/', "")?.takeIf { it in all } ?: all.firstOrNull() } }
+    var folds by remember { mutableStateOf(emptyMap<String, Boolean>()) }
     val scored = remember(choices, catalog) { choices.mapNotNull { catalog[it.value] }.filter { it.score != null && it.price != null } }
     ModalBottomSheet(
         onDismiss, sheetState = feltSheetState(),
@@ -87,14 +93,31 @@ internal fun ModelPicker(
             if (choices.isEmpty()) item { Text(t("models.connect_first"), Modifier.padding(space12), style = Type.caption, color = colors.ink3) }
             // The order does not change while choosing.
             sorted.matching(query).groupBy { it.value.substringBefore('/', "") }.forEach { (provider, models) ->
+                // A search shows all it finds.
+                val open = providers == 1 || query.isNotBlank() || (folds[provider] ?: (provider == home))
                 if (providers > 1) item(key = "/$provider") {
-                    Text(providerName(provider), Modifier.padding(start = space12, top = space12, bottom = space4).semantics { heading() }, style = Type.captionStrong, color = colors.ink3)
+                    ProviderRow(providerName(provider), models.size, open, if (query.isBlank()) ({ folds = folds + (provider to !open) }) else null)
                 }
-                items(models, key = { it.value }) { ModelRow(it, catalog[it.value], it.value == model) { onModel(it.value) } }
+                if (open) items(models, key = { it.value }) { ModelRow(it, catalog[it.value], it.value == model) { onModel(it.value) } }
             }
             item(key = "/extra") { extra() }
         }
         if (efforts.isNotEmpty()) Column(Modifier.background(colors.card).padding(horizontal = 20.dp, vertical = space8)) { EffortSlider(effort, efforts, onEffort) }
+    }
+}
+
+/** [onToggle] is null while nothing can be folded. */
+@Composable
+private fun ProviderRow(name: String, count: Int, open: Boolean, onToggle: (() -> Unit)?) {
+    val state = t(if (open) "models.unfolded" else "models.folded")
+    Row(
+        Modifier.fillMaxWidth().then(if (onToggle != null) Modifier.pressable(onToggle, shape = RoundedCornerShape(12.dp), role = Role.Button) else Modifier)
+            .semantics { heading(); if (onToggle != null) stateDescription = state }.heightIn(min = 48.dp).padding(horizontal = space12),
+        Arrangement.spacedBy(space8), Alignment.CenterVertically,
+    ) {
+        Text(name, Modifier.weight(1f), style = Type.captionStrong, color = colors.ink3)
+        Text(count.toString(), style = Type.captionNumber, color = colors.ink3)
+        if (onToggle != null) Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(22.dp), tint = colors.ink3)
     }
 }
 
