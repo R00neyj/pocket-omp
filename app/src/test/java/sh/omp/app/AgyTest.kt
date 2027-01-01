@@ -85,14 +85,14 @@ class AgyTest {
     @Test
     fun agyAsksAboutWhatCannotBeUndoneAndAboutEveryCommandWhenToldTo() {
         val auto = rules(Settings.Approval.Auto, "ask")
-        assertTrue("command(rm)" in auto && "command(git push)" !in auto && "command(*)" !in auto && auto.none { it.startsWith("mcp") })
+        assertTrue("command(rm)" in auto && "command(omp collab)" in auto && "command(git push)" !in auto && "command(*)" !in auto && auto.none { it.startsWith("mcp") })
         val patterns = auto.filter { it.startsWith("command(regex:") }.map { Regex(it.removePrefix("command(regex:").removeSuffix(")")) }
         for (command in listOf("git push --force", "git push origin main -f", "gh api repos/a/b -X DELETE")) assertTrue(command, patterns.any { it.matches(command) })
         for (command in listOf("git push origin my-fix", "gh api user")) assertTrue(command, patterns.none { it.matches(command) })
         assertTrue("command(*)" in rules(Settings.Approval.Auto, "allow"))
         val ask = rules(Settings.Approval.Ask, "ask")
         assertTrue("command(*)" in ask && rules(Settings.Approval.Ask, "allow").none { it.startsWith("command") || it.startsWith("read_url") })
-        assertTrue("mcp(phone/url_open)" in ask && "mcp(phone/package_install)" in ask && "mcp(phone/calendar_add)" in ask)
+        assertTrue("mcp(phone/url_open)" in ask && "mcp(phone/package_install)" in ask && "mcp(phone/calendar_add)" in ask && "mcp(phone/service_call)" in ask)
     }
 
     @Test

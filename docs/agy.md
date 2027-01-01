@@ -24,7 +24,7 @@ omp 옆의 두 번째 엔진. `agy acp`가 ACP v1을 말하고, Google이 Androi
 | 단계 | 규칙 |
 |---|---|
 | 자동 | `command(*)`, 앱의 도구, 파일 읽기와 웹 읽기 허용. 되돌리기 어려운 명령만 묻기 |
-| 매번 묻기 | 모든 명령과 `url_open`, `calendar_add`, `package_install` 묻기 |
+| 매번 묻기 | 모든 명령과 `url_open`, `calendar_add`, `package_install`, `service_call` 묻기 |
 | 모두 허용 | `--dangerously-skip-permissions` |
 
 ## omp보다 약한 것

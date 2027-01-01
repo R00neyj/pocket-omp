@@ -190,7 +190,7 @@ internal fun unpackAgy(archive: File, target: File) {
 private val HARD_TO_UNDO = listOf(
     "rm", "rmdir", "shred", "git reset --hard", "git clean", "git checkout --", "git restore",
     "git branch -D", "git stash drop", "git stash clear", "npm publish", "regex:npx \\S+ deploy.*", "regex:npm run deploy.*",
-    "gh pr merge", "gh repo delete", "gh release create", "gh release delete",
+    "gh pr merge", "gh repo delete", "gh release create", "gh release delete", "omp collab",
     // Each word of a pattern matches one word, so an option is looked for at each place it usually stands.
 ) + (1..8).map { "regex:find " + "\\S+ ".repeat(it) + "-delete" } +
     (0..4).flatMap { listOf("regex:git push " + "\\S+ ".repeat(it) + "(-f|--force\\S*|--delete)", "regex:gh api " + "\\S+ ".repeat(it) + "\\S*DELETE") }
@@ -217,7 +217,7 @@ internal fun agySettings(approval: Settings.Approval): String = buildJsonObject 
         putJsonArray("ask") {
             if (auto) HARD_TO_UNDO.forEach { add("command($it)") } else {
                 add("command(*)")
-                for (tool in listOf("url_open", "calendar_add", "package_install")) add("mcp(phone/$tool)")
+                for (tool in listOf("url_open", "calendar_add", "package_install", "service_call")) add("mcp(phone/$tool)")
             }
         }
     }
