@@ -113,6 +113,7 @@ class App : Application() {
         background = BackScreen(this)
         connections = Connections(File(filesDir, "connections.json"), MainScope())
         serviceName = { id -> connections.services.value.firstOrNull { it.id == id }?.name }
+        thread(name = "exits") { Exits.record(this, File(filesDir, "exits.log")) }
         thread(name = "shared-prune") { Shared.prune(File(environment.home, "shared")) }
         val tools = McpServer("pocket-omp", DeviceTools(this, environment).all + companionTools(this) + serviceTools(connections) { route.value = Quick.CONNECT + it.orEmpty() }) { kind ->
             instructions(kind, settings.companionName.value ?: appearance.current.value.text("omp.name"))
