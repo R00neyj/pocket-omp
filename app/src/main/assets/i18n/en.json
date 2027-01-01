@@ -845,7 +845,7 @@
     "erase.busy": "Deleting from the chat. Send it again when that is done",
     "erase.waiting_title": "Deleting from the chat needs your answer",
     "dream.switch": "Tidy memories at night",
-    "dream.detail": "When you are usually away, sends the past chat and the memories to the connected AI to add, correct and delete memories. Changes can be undone for 30 days",
+    "dream.detail": "Every day when you are usually away, adds important things missed in that day's chat to the memories, and completes or tidies the ones there. The chat and the memories are sent to the connected AI. Changes can be undone for 30 days",
     "dream.time": "Checks at {time}",
     "dream.title": "Last night's dream",
     "dream.show": "{count, plural, one {See # changed memory} other {See # changed memories}}",

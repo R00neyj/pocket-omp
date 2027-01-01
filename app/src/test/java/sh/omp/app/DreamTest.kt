@@ -187,14 +187,11 @@ class DreamTest {
     }
 
     @Test
-    fun aRunWaitsForEnoughWordsOrAWeekAndForTheUserToBeAway() {
-        val much = "가".repeat(3_000)
+    fun anythingTheUserSaidThatDayIsReadOnceTheyAreAway() {
         assertNull(tonight(emptyList(), now))
-        assertNull(tonight(listOf(said(false, much, hours(5))), now))
-        assertNull(tonight(listOf(said(true, "짧은 말", hours(5))), now))
-        assertNotNull(tonight(listOf(said(true, "짧은 말", hours(24 * 7 + 1))), now))
-        assertNotNull(tonight(listOf(said(true, much, hours(5))), now))
-        assertNull(tonight(listOf(said(true, much, hours(5)), said(false, "답", Duration.ofMinutes(20))), now))
+        assertNull(tonight(listOf(said(false, "답", hours(5))), now))
+        assertNotNull(tonight(listOf(said(true, "짧은 말", hours(5))), now))
+        assertNull(tonight(listOf(said(true, "짧은 말", hours(5)), said(false, "답", Duration.ofMinutes(20))), now))
     }
 
     @Test
@@ -268,7 +265,7 @@ class DreamTest {
         val prompt = nightPrompt(NightInput(now, seoul, "ko", notes, lines, emptyList()), "f1")
         assertFalse("hunter2" in prompt)
         assertFalse(prompt.lines().any { it.startsWith("#9") })
-        assertTrue(prompt.lines().first { it.startsWith("#2") }.length < 350)
+        assertTrue(prompt.lines().first { it.startsWith("#2") }.length < 650)
         assertTrue(prompt.trimEnd().endsWith("</data-f1>"))
     }
 
