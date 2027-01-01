@@ -1143,7 +1143,8 @@ private const val PHONE_TOOL = "mcp__phone_"
 /** What a step does, in the user's words: the agent's own, else ours for this phone's tools, else the tool's title. */
 internal fun Language.toolName(tool: Entry.Tool): String = tool.intent?.ifBlank { null }
     ?: tool.service?.let { service -> productName(service, tool.action) + " · " + serviceAction(service, tool) }
-    ?: PHONE_TOOLS[tool.title.removePrefix(PHONE_TOOL)]?.let { text(it) }
+    // omp puts what is searched for behind the name: "mcp__phone_chat_search: mango".
+    ?: PHONE_TOOLS[tool.title.removePrefix(PHONE_TOOL).substringBefore(':')]?.let { text(it) }
     ?: OMP_TOOLS[tool.title.trim()]?.let { text(it) }
     ?: text("tool.eval").takeIf { tool.title.trim() == "[py]" || tool.title.trim() == "[js]" }
     ?: tool.title.lineSequence().first().ifBlank { tool.kind }
