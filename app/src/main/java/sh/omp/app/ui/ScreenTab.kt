@@ -29,6 +29,15 @@ import sh.omp.app.screen.BackScreen
 import sh.omp.app.screen.ScreenService
 import java.text.Collator
 
+/** Leads to the page below and says how things stand there. */
+@Composable
+internal fun ScreenRow(onOpen: () -> Unit) {
+    val connected by ScreenService.connected.collectAsState()
+    val control by ScreenService.control.collectAsState()
+    val hidden by BackScreen.enabled.collectAsState()
+    NavRow(t("settings.screen"), t(if (!connected && !hidden) "settings.screen.needs_access" else if (control) "settings.screen.on" else "settings.screen.off"), onOpen)
+}
+
 @Composable
 fun ScreenSettings(app: App, onBackground: () -> Unit) {
     val context = LocalContext.current

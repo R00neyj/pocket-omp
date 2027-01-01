@@ -89,6 +89,8 @@ internal fun CompanionSettings(app: App, scroll: ScrollState, onOpen: (Sub) -> U
         NightTidying(app)
         RowCard {
             NavRow(t("settings.notes"), t("settings.notes_detail"), { onOpen(Sub.Notes) }, valueLines = 2)
+            // Also among the permissions, for it holds for every conversation; here is where people look for it.
+            ScreenRow { onOpen(Sub.Screen) }
             NavRow(t("settings.access"), t("settings.access_detail"), { onOpen(Sub.Access) }, valueLines = 2)
         }
         Reach()

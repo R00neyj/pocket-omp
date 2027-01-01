@@ -552,7 +552,7 @@
     "ai.add_help": "Connect with a subscription or an API key",
     "ai.waiting": "Waiting for sign-in in the browser",
     "settings.companion": "{name}, your agent",
-    "settings.companion_detail": "Name, morning news, looking after things, quick access",
+    "settings.companion_detail": "Name, morning news, looking after things, screen control, quick access",
     "settings.group.ai": "AI",
     "settings.group.agent": "Agent",
     "settings.group.access": "Permissions and connections",

@@ -552,7 +552,7 @@
     "ai.add_help": "구독이나 API 키로 연결해요",
     "ai.waiting": "브라우저에서 로그인 기다리는 중",
     "settings.companion": "{name} · 에이전트",
-    "settings.companion_detail": "이름, 아침 소식, 먼저 챙기기, 빨리 부르기",
+    "settings.companion_detail": "이름, 아침 소식, 먼저 챙기기, 화면 조작, 빨리 부르기",
     "settings.group.ai": "AI",
     "settings.group.agent": "에이전트",
     "settings.group.access": "권한과 연결",

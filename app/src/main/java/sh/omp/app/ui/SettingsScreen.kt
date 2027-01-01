@@ -122,9 +122,6 @@ internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSear
     val name by app.settings.companionName.collectAsState()
     val accounts by app.connections.accounts.collectAsState()
     val services by app.connections.services.collectAsState()
-    val connected by ScreenService.connected.collectAsState()
-    val hidden by BackScreen.enabled.collectAsState()
-    val control by ScreenService.control.collectAsState()
     val installed by app.environment.installed.collectAsState()
     val sync by app.sync.view.collectAsState()
     val version = appVersion()
@@ -163,7 +160,7 @@ internal fun SettingsScreen(app: App, first: Sub, serviceSearch: String?, onSear
             Sub.Access -> AccessPage(app, back) {
                 RowCard {
                     NavRow(t("settings.commands"), t(approval.title), { open(Sub.Commands) })
-                    NavRow(t("settings.screen"), t(if (!connected && !hidden) "settings.screen.needs_access" else if (control) "settings.screen.on" else "settings.screen.off"), { open(Sub.Screen) })
+                    ScreenRow { open(Sub.Screen) }
                 }
             }
             Sub.Commands -> SettingsPage(t("settings.commands"), back) {
