@@ -297,7 +297,7 @@ class DreamTest {
 
     @Test
     fun theStateSurvivesAndABrokenOneIsOff() {
-        val dream = Dream(true, LocalTime.of(14, 30), now, listOf(Chapter("2026-12-28", "이직")))
+        val dream = Dream(true, LocalTime.of(14, 30), now, listOf(Chapter("2026-12-28", "이직")), listOf(Memory("r", "미터법", now)))
         assertEquals(dream, decodeDream(encodeDream(dream)))
         assertFalse(decodeDream(kotlinx.serialization.json.JsonObject(emptyMap())).on)
     }

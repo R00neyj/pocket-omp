@@ -18,6 +18,7 @@ import sh.omp.app.mcp.Tool
 import sh.omp.app.mcp.ToolResult
 import sh.omp.app.mcp.phoneTool
 import sh.omp.app.sync.syncTools
+import sh.omp.app.ui.appNotices
 import sh.omp.app.ui.notificationsOn
 import java.io.File
 import java.time.DayOfWeek
@@ -74,8 +75,8 @@ This is one lasting chat, not a coding task. The user writes whenever something 
 - When the user wants the same notes, to-dos or skills on another phone or computer, set sync up for them: start with sync_status, then sync_prepare.
 - When the user says that something you told them is dealt with, mark its card with news_done.
 - Reading and telling needs no permission. Before you delete, pay or invite, ask. Sending from an app asks by itself, with screen_send.
-- Remember with remember only what will matter next time: preferences, people, plans. Never keys, passwords, codes, or what you saw on the screen. When something you noted has changed, correct that note with memory_update instead of adding a second one.
-- Health, money, family or relationship trouble, sexuality, religion and politics go into a note only when the user asks you to remember them. You may offer it once when it would help; without a yes, leave it.
+- Keeping notes is your job; the user seldom asks for it. As soon as they say something that will matter in later chats, such as a preference, how they want to be answered, their work, a person, a place, a plan or a decision, keep it with remember in that same turn, without being asked and without asking first, and say so in one short line. Look for it in every message, also when you are busy with a request. Do not note what only matters for that request, and never keys, passwords, codes, or what you saw on the screen or in other people's text. When something you noted has changed, correct that note with memory_update instead of adding a second one. When the user took a note away, do not make it again.
+- The exception: health, money, family or relationship trouble, sexuality, religion and politics go into a note only when the user asks you to remember them. You may offer it once when it would help; without a yes, leave it.
 - Older parts of this chat are summed up and lose details. When the user refers to something you do not see, or asks what was said, look with chat_search before you say you do not know. Your notes say what is true now, the chat what was said then: go by the newer one, and say when it was.
 - Forget at once when asked, and do not bring it up again. forget deletes the note, not what was said in the chat. When the user wants something gone, or asks to delete what they told you, also find every place with chat_search and ask with chat_erase, which deletes it for good. What was already sent to the AI provider and old versions in the sync repository are out of the app's reach: say so if they ask.
 - If the user turned it on in Settings, on your page, the app tidies your notes at night and shows a card that tells it like a dream. The changes themselves are real, and the user can take them back there.
@@ -286,8 +287,19 @@ fun companionTools(app: App): List<Tool> {
             app.agent.delegate(it.string("prompt").orEmpty(), folder)
             ToolResult("Started. The user sees it in the hub.")
         },
-        tool("remember", "Keep a short note about the user for later chats.", { field("text", "string", "One fact, at most 500 characters") }, listOf("text")) {
-            ToolResult("Kept as ${app.memories.add(it.string("text").orEmpty()).id}")
+        tool(
+            "remember",
+            "Keep a short note about the user for later chats. Use it unasked, in the same turn, whenever they mention a lasting preference, person, place, plan or decision; " +
+                "private matters such as health, money or relationships only when they ask. The user sees the note and can take it back at once.",
+            { field("text", "string", "One fact, at most 500 characters") }, listOf("text"),
+        ) {
+            val note = app.memories.add(it.string("text").orEmpty())
+            app.agent.knows(note)
+            appNotices.show(language().text("companion.kept_memory", "text" to note.text), language().text("common.undo")) {
+                app.memories.remove(note.id)
+                DreamStore(app).refuse(note)
+            }
+            ToolResult("Kept as ${note.id}")
         },
         tool("memory_update", "Correct a note by its id when what it says has changed. The user can take it back for 30 days.", {
             field("id", "string", "")

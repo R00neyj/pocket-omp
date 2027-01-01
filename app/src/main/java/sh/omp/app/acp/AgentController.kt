@@ -718,6 +718,8 @@ class AgentController(
         if (ids.isEmpty()) return
         val times = withContext(Dispatchers.IO) { eraseFiles(chatFiles(environment.sessions, chat), ids) }
         val dreams = DreamStore(context)
+        // A note taken back may say what was erased; the chat it came from cannot bring it back any more.
+        if (times.isNotEmpty()) dreams.update { it.copy(refused = emptyList()) }
         // The outline may name what was erased.
         times.map { weekOf(it, ZoneId.systemDefault()) }.toSet().forEach { week ->
             dreams.forget(week)
@@ -765,6 +767,11 @@ class AgentController(
                 }
             }
         }
+    }
+
+    /** The assistant made [note] itself. Were it not known, taking it back before the next message would go untold. */
+    fun knows(note: Memory) {
+        knownNotes = knownNotes + note
     }
 
     private fun withContextOf(target: AgentTask, text: String): String {

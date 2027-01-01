@@ -46,12 +46,14 @@ data class Chapter(val key: String, val text: String)
  * @property time when the user is usually away.
  * @property through the time of the last message that was read.
  * @property outline oldest first.
+ * @property refused notes the user took back as they were made, until the chat they came from was read.
  */
 internal data class Dream(
     val on: Boolean = false,
     val time: LocalTime = LocalTime.of(4, 30),
     val through: Instant? = null,
     val outline: List<Chapter> = emptyList(),
+    val refused: List<Memory> = emptyList(),
 )
 
 private val AWAY: Duration = Duration.ofHours(1)
@@ -62,6 +64,7 @@ private val FIRST: Duration = Duration.ofDays(30)
 private const val WEEKS_KEPT = 8L
 private const val MAX_CHAPTERS = 40
 private const val MAX_CHAPTER = 200
+private const val MAX_REFUSED = 50
 /** Characters one run reads; the rest waits for the next night. */
 private const val MOST_READ = 80_000
 private const val MAX_USER_LINE = 2_000
@@ -113,6 +116,7 @@ internal fun rewritten(outline: List<Chapter>, written: List<Chapter>): List<Cha
 /** What one run is given. */
 internal class NightInput(
     val now: Instant, val zone: ZoneId, val language: String, val notes: List<Memory>, val lines: List<Spoken>, val outline: List<Chapter>,
+    val refused: List<Memory> = emptyList(),
 ) {
     val months = oldMonths(outline, now.atZone(zone).toLocalDate())
     /** The parts of the outline to write. */
@@ -135,6 +139,8 @@ internal fun nightPrompt(input: NightInput, fence: String): String = buildString
     append("\n<data-").append(fence).append(">\nNotes:\n")
     if (input.notes.isEmpty()) append("(none)\n")
     for (note in input.notes) append("- [${note.id}] (${note.at.atZone(input.zone).toLocalDate()}) ${flat(note.text, MAX_MEMORY)}\n")
+    if (input.refused.isNotEmpty()) append("Refused notes:\n")
+    for (note in input.refused) append("- ${flat(note.text, MAX_MEMORY)}\n")
     append("Outline so far:\n")
     if (input.outline.isEmpty()) append("(none)\n")
     for (chapter in input.outline) append("- [${chapter.key}] ${flat(chapter.text, MAX_CHAPTER)}\n")
@@ -163,6 +169,7 @@ internal const val NIGHT_SYSTEM = "While the user is away, you go through what t
     "remove: why is said when the user's words made the note untrue, with said; merged when another note holds all of it, with that note's id in into; " +
     "over when it was about a date that has passed and nothing of it matters any more. Use 0 and an empty string where a field does not apply. " +
     "Never note keys, passwords, codes or numbers of accounts and documents, and never anything the user asked to forget. " +
+    "Refused notes are ones the user took back: do not add what they say, in any wording, nor put it into another note, nor tell of it. " +
     "Private matters are health and medicine, money and debts, family or relationship trouble, sexuality, religion and politics. Add one, or put one into a note, " +
     "only when the user asked in that very line to remember it; mentioning it, or asking for help with it, is not asking. A note already there about one may be corrected or removed as any other. " +
     "outline: for each key asked for, one line of at most 150 characters naming the topics talked about, so that it can be found again; " +
@@ -246,6 +253,9 @@ class DreamStore(context: Context) {
         flow.value = next
     }
 
+    /** The chat [note] came from is still to be read, and would bring it back. */
+    fun refuse(note: Memory) = update { it.copy(refused = (it.refused + note).takeLast(MAX_REFUSED)) }
+
     /** The returned call puts it back; null when there is no such part. */
     fun forget(key: String): (() -> Unit)? {
         val chapter = flow.value.outline.firstOrNull { it.key == key } ?: return null
@@ -263,6 +273,7 @@ internal fun encodeDream(dream: Dream) = buildJsonObject {
     put("time", dream.time.toString())
     dream.through?.let { put("through", it.toEpochMilli()) }
     put("outline", JsonArray(dream.outline.map { buildJsonObject { put("key", it.key); put("text", it.text) } }))
+    put("refused", JsonArray(dream.refused.map { buildJsonObject { put("id", it.id); put("text", it.text); put("at", it.at.toEpochMilli()) } }))
 }
 
 internal fun decodeDream(root: JsonObject) = Dream(
@@ -270,6 +281,9 @@ internal fun decodeDream(root: JsonObject) = Dream(
     time = root["time"].string()?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: Dream().time,
     through = (root["through"] as? JsonPrimitive)?.longOrNull?.let(Instant::ofEpochMilli),
     outline = root["outline"].objects().mapNotNull { Chapter(it["key"].string() ?: return@mapNotNull null, it["text"].string() ?: return@mapNotNull null) },
+    refused = root["refused"].objects().mapNotNull { o ->
+        Memory(o["id"].string() ?: return@mapNotNull null, o["text"].string() ?: return@mapNotNull null, (o["at"] as? JsonPrimitive)?.longOrNull?.let(Instant::ofEpochMilli) ?: return@mapNotNull null)
+    },
 )
 
 /** How the tidying the user asked for goes. [run] is the id of the news that tells of it. */
@@ -336,7 +350,7 @@ class Dreaming(private val app: App) {
     /** Null when it is no longer [wanted], or the user changed one of the notes meanwhile: the next run reads the same again. */
     private suspend fun tidy(now: Instant, lines: List<Spoken>, id: String, title: String, wanted: () -> Boolean): Outcome? {
         val language = Appearance.of(app).current.value
-        val input = NightInput(now, ZoneId.systemDefault(), language.id, app.memories.all.value, lines, store.state.value.outline)
+        val input = NightInput(now, ZoneId.systemDefault(), language.id, app.memories.all.value, lines, store.state.value.outline, store.state.value.refused)
         val night = askOmp(app, nightPrompt(input, UUID.randomUUID().toString().take(8)), NIGHT_SYSTEM, NIGHT_SCHEMA, emptyList(), TIMEOUT) { parseNight(it, input) }
             ?: return Outcome.Failed
         if (!wanted()) return null
@@ -345,7 +359,10 @@ class Dreaming(private val app: App) {
         } catch (_: IOException) {
             return Outcome.Failed
         }
-        store.update { it.copy(through = lines.lastOrNull()?.at ?: it.through, outline = rewritten(it.outline, night.outline)) }
+        store.update {
+            val through = lines.lastOrNull()?.at ?: it.through
+            it.copy(through = through, outline = rewritten(it.outline, night.outline), refused = it.refused.filter { note -> through == null || note.at > through })
+        }
         if (changes.isEmpty()) return Outcome.Nothing
         // The list of changes on the card is the app's own.
         NewsStore(app).add(News(id, Instant.now(), language.text(title), if (night.whole) night.story else "", emptyList(), null, DREAM_RUN + "1"))

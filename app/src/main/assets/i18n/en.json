@@ -838,6 +838,7 @@
     "companion.remove_planned": "Delete planned item",
     "companion.removed_planned": "Planned item deleted",
     "companion.removed_memory": "Memory deleted",
+    "companion.kept_memory": "Remembered: {text}",
     "erase.title": "Delete this from the chat?",
     "erase.lost": "The messages and answers below are deleted from the phone for good and cannot be brought back. This request to delete them goes too",
     "erase.limits": "Summaries made since then are deleted as well, so some of the recent thread may be forgotten. What was already sent to the AI provider, old versions in the sync repository and news cards are not deleted",

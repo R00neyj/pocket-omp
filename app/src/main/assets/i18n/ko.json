@@ -838,6 +838,7 @@
     "companion.remove_planned": "예정 삭제",
     "companion.removed_planned": "예정 삭제",
     "companion.removed_memory": "기억 삭제",
+    "companion.kept_memory": "기억 추가: {text}",
     "erase.title": "이 대화를 삭제할까요?",
     "erase.lost": "아래 말과 답변이 폰에서 완전히 삭제되고 되돌릴 수 없어요. 지금 이 삭제 요청도 함께 삭제돼요",
     "erase.limits": "이 뒤에 만든 대화 요약도 삭제돼서 최근 흐름을 일부 잊을 수 있어요. 이미 AI 회사로 전송된 내용, 동기화 저장소의 이전 기록, 소식 카드는 삭제되지 않아요",
