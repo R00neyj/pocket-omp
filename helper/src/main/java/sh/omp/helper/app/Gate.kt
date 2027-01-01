@@ -25,6 +25,8 @@ class Gate : ContentProvider() {
         ) throw SecurityException("Not for this app")
         val identity = Binder.clearCallingIdentity()
         try {
+            // An omp app from before this sends none.
+            extras?.getBinder("alive")?.let(helper.screen::closeAfter)
             val reply = helper.screen.answer(JSONObject(arg!!).put("do", method))
             val picture = reply.remove("jpeg") as String?
             return Bundle().apply {

@@ -4,6 +4,8 @@ import android.content.ContentProviderClient
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Binder
+import android.os.Bundle
 import android.os.DeadObjectException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +43,8 @@ class BackScreen(private val app: App) {
     private var closing: Job? = null
     /** Held while the hidden screen is in use, which keeps the helper's process running. */
     private var client: ContentProviderClient? = null
+    /** Dies with this process, which tells the helper to close what nobody will close any more. */
+    private val alive = Binder()
     private var last: View? = null
     private var lastRead: String? = null
 
@@ -277,7 +281,7 @@ class BackScreen(private val app: App) {
             client ?: app.contentResolver.acquireUnstableContentProviderClient(Uri.parse("content://$HELPER.gate"))?.also { client = it }
         } ?: throw ScreenException(LOST)
         val reply = try {
-            to.call(what, body, null)
+            to.call(what, body, Bundle().apply { putBinder("alive", alive) })
         } catch (_: DeadObjectException) {
             val fresh = synchronized(this) {
                 to.close()

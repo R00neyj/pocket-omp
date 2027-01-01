@@ -1,6 +1,8 @@
 package sh.omp.helper.app
 
 import android.content.pm.PackageManager
+import android.os.IBinder
+import android.os.RemoteException
 import android.util.Log
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -62,6 +64,29 @@ class Screen(private val helper: Helper, private val store: Store, private val l
     /** The user wrote to omp since the stop. Until then it is refused without asking: they have just said no. */
     @Volatile
     private var mayAsk = false
+    /** Lives as long as the omp app that asked last. */
+    @Volatile
+    private var caller: IBinder? = null
+
+    /** The omp app closes the hidden screen some time after its work. If it ends before that, it is closed here. */
+    fun closeAfter(alive: IBinder) {
+        if (alive == caller) return
+        caller = alive
+        try {
+            alive.linkToDeath({ thread { orphaned(alive) } }, 0)
+        } catch (_: RemoteException) {
+            thread { orphaned(alive) }
+        }
+    }
+
+    private fun orphaned(by: IBinder) {
+        if (caller != by) return
+        // Nobody waits for the answer, and the question would hold up the end.
+        _question.value?.answer?.complete(null)
+        // What was left to the user stays for them as long as the omp app would have kept it.
+        if (_now.value is Now.Handed) Thread.sleep(HANDED_MS)
+        if (caller == by && _now.value != Now.Idle) end()
+    }
 
     /** Answers the omp app. Blocking; one request at a time. */
     @Synchronized
@@ -317,6 +342,7 @@ class Screen(private val helper: Helper, private val store: Store, private val l
         /** Raised when the requests change so that an older omp app or helper no longer fits. */
         const val PROTOCOL = 1
         private const val MAX_ACTIONS = 100
+        private const val HANDED_MS = 30 * 60_000L
         private const val QUESTION_S = 120L
         /** How often to look whether the user came back while a question waits. */
         private const val LOOK_S = 2L

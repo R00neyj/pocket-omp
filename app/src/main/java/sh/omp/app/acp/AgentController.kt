@@ -567,6 +567,7 @@ class AgentController(
             shared.job?.cancel()
             shared.omp?.let { closing = scope.launch { it.stop() } }
         }
+        val worked = tasks.values.any { it.running }
         tasks.values.forEach {
             if (it.running) settings.setWorking(it.id, null)
             it.settle()
@@ -575,6 +576,12 @@ class AgentController(
         tasks.clear()
         if (engine.extras) Rests.clear(context)
         fresh = null
+        // Their turns can no longer end by themselves. The hidden screen goes at once: this app may not live on to close it later.
+        if (worked && fleet.none { agent -> agent.tasks.values.any { it.running } }) {
+            ScreenService.rest()
+            background.rest()
+            background.leave()
+        }
     }
 
     fun chooseProject(directory: File) = projectChoice.choose(directory)
