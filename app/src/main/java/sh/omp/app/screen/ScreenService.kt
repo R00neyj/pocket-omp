@@ -49,7 +49,7 @@ import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
-class ScreenException(message: String) : Exception(message)
+open class ScreenException(message: String) : Exception(message)
 
 /** What the agent is told of the screen, with a picture where words do not do. */
 class Seen(val text: String, val jpeg: ByteArray? = null)

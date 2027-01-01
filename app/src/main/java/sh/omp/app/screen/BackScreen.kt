@@ -90,7 +90,14 @@ class BackScreen(private val app: App) {
 
     fun helper(): Intent? = app.packageManager.getLaunchIntentForPackage(HELPER)
 
-    suspend fun read(): Seen = seen(look("see"), brief = false)
+    suspend fun read(): Seen = try {
+        seen(look("see"), brief = false)
+    } catch (_: NothingOpen) {
+        // Looking before opening anything is no mistake, and a failed step would worry the user.
+        Seen("No app is open on the hidden screen. Call app_open with the one you need.")
+    }
+
+    private class NothingOpen(message: String) : ScreenException(message)
 
     suspend fun screenshot(): ByteArray {
         val (_, picture) = look("see") { put("shot", true) }
@@ -292,7 +299,8 @@ class BackScreen(private val app: App) {
             // Its ids no longer stand for anything that was looked at.
             last = null
             if (code in WAITING) waits = true
-            throw ScreenException(wording(code.orEmpty(), answer.first.string("app"), answer.first.string("why")))
+            val said = wording(code.orEmpty(), answer.first.string("app"), answer.first.string("why"))
+            throw if (code == "NO_APP") NothingOpen(said) else ScreenException(said)
         }
         answer
     }
