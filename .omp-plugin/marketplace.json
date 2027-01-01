@@ -5,7 +5,7 @@
   "plugins": [
     {
       "name": "pi-sync",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "description": "Share notes, to-dos and skills with Pocket Pi on your phone, and chat with it in a terminal",
       "source": "./pc",
       "homepage": "https://github.com/R00neyj/pocket-omp/tree/main/pc",

@@ -70,6 +70,10 @@ export function validSkill(name: string, content: string): boolean {
 	}
 }
 
+/** Escapes what a terminal would act on or hide, so that the user reads the text omp will get. */
+export const visible = (text: string) =>
+	text.replace(/(?![\t\n])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, char => `\\u{${char.codePointAt(0)!.toString(16)}}`);
+
 /** Which of two versions of one item that both changed stays. */
 function resolve(a: string, b: string): string {
 	// Both are canonical items.

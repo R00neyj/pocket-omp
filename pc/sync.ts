@@ -234,6 +234,24 @@ export class Store {
 		} else await this.forgetBase();
 	}
 
+	/**
+	 * Disconnects for another repository. When that one does not work, the returned call brings back what both sides
+	 * had: without it the next sync would only unite, and what was deleted since the last would return. It also takes
+	 * out what the other repository had already brought.
+	 */
+	async leave(): Promise<() => Promise<void>> {
+		const state = await this.state();
+		const local = await this.local();
+		await this.disconnect(false);
+		return async () => {
+			// Set once something was fetched. Before that, the notes here are still only the user's.
+			const mixed = (await this.state()).base !== undefined;
+			await rm(this.repo, { recursive: true, force: true });
+			await writeJson(this.stateFile, state);
+			if (mixed) await this.change(now => Object.assign(now, local));
+		};
+	}
+
 	async sync(remote: Remote, signal: AbortSignal, mode: Mode = "merge", interactive = false): Promise<Result> {
 		const info = { held: [] as Held[], skipped: 0, skillChanges: 0 };
 		let started = false;

@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { canonicalItem, FORMAT_BYTES, type Items, memoryBytes, mergeItem, secretKind, skillBytes, todoBytes } from "../format.ts";
+import { canonicalItem, FORMAT_BYTES, type Items, memoryBytes, mergeItem, secretKind, skillBytes, todoBytes, visible } from "../format.ts";
 import { addTodo, forget, notesBlock, remember, withNotes } from "../notes.ts";
 import { type Remote, Store, type Visibility } from "../sync.ts";
 
@@ -271,6 +271,41 @@ describe("sync", () => {
 		expect(await a.pending()).toEqual([{ name: "tea", old: first, next: undefined }]);
 		expect(files(remote)).toEqual(["omp-sync.json"]);
 	});
+});
+
+test("another repository that does not work leaves everything as it was", async () => {
+	const remote = await server();
+	const a = new Store(await folder());
+	await put(a, "memories/aaaa.json", note("aaaa", "a"));
+	await put(a, "memories/bbbb.json", note("bbbb", "b"));
+	await a.sync(remote, signal());
+	// Deleted elsewhere since.
+	push(remote, [["100644", "memories/bbbb.json", null]]);
+
+	const nowhere: Remote = { url: join(await folder(), "missing"), visibility: async () => "private" };
+	let back = await a.leave();
+	expect(await a.sync(nowhere, signal())).toMatchObject({ status: "offline" });
+	await put(a, "memories/dddd.json", note("dddd", "written meanwhile"));
+	await back();
+	await a.sync(remote, signal());
+	expect(Object.keys((await a.local()).items).sort()).toEqual(["memories/aaaa.json", "memories/dddd.json"]);
+
+	// This one gives its notes but takes none.
+	const other = await server();
+	push(other, [["100644", "omp-sync.json", FORMAT_BYTES], ["100644", "memories/cccc.json", note("cccc", "c")]]);
+	await writeFile(join(other.url, "hooks", "pre-receive"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+	back = await a.leave();
+	expect(await a.sync(other, signal())).toMatchObject({ status: "error" });
+	expect(Object.keys((await a.local()).items)).toContain("memories/cccc.json");
+	await back();
+	await a.sync(remote, signal());
+	expect(files(remote)).toEqual(["memories/aaaa.json", "memories/dddd.json", "omp-sync.json"]);
+});
+
+test("text a terminal would hide is shown", () => {
+	expect(visible("a\tb\nc 한글 🙂")).toBe("a\tb\nc 한글 🙂");
+	for (const hidden of ["\u001b", "\u00ad", "\u061c", "\u200b", "\u2028", "\u202e", "\u2060", "\u2064", "\ufeff", "\ufff9", "\u{e0000}", "\u{e0041}", "\u{e0100}"])
+		expect(visible(`a${hidden}b`)).toBe(`a\\u{${hidden.codePointAt(0)!.toString(16)}}b`);
 });
 
 test("notes cannot close their fence", () => {

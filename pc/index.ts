@@ -6,6 +6,7 @@ import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
 import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
+import { visible } from "./format.ts";
 import { addToShell, addToWindowsPath, makeHome, profileOf, shellFile } from "./home.ts";
 import { addTodo, finishTodo, forget, listTodos, notesBlock, remember, withNotes } from "./notes.ts";
 import { type Mode, readJson, type Remote, type Result, Store, writeAtomic } from "./sync.ts";
@@ -59,10 +60,6 @@ function describe(result: Result): { text: string; level: "info" | "warning" } |
 		}
 	}
 }
-
-/** Escapes what a terminal would act on or hide, so that the user reads the text omp will get. */
-const visible = (text: string) =>
-	text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 
 export default function piSync(pi: ExtensionAPI) {
 	const root = join(pi.pi.getAgentDir(), "pi-sync");
@@ -237,10 +234,11 @@ export default function piSync(pi: ExtensionAPI) {
 		}
 		const previous = (await config()).repo;
 		// Another repository has no commit in common with this copy.
-		if (previous !== repo) await store.disconnect(false);
+		const back = previous === repo ? undefined : await store.leave();
 		await writeAtomic(configFile, `${JSON.stringify({ repo })}\n`);
 		const result = await run(ctx, COMMAND_LIMIT, "merge", true);
 		if (result && ["offline", "format", "error"].includes(result.status)) {
+			await back?.();
 			if (previous === undefined) await rm(configFile, { force: true });
 			else await writeAtomic(configFile, `${JSON.stringify({ repo: previous })}\n`);
 			return ctx.ui.notify(`pi-sync: ${texts.connectFailed}`, "warning");
