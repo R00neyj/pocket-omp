@@ -33,6 +33,7 @@ class StandingTest {
             "git push --force", "npm publish", "npm run deploy", "gh repo delete a/b", "rm x && git push -f",
             "rm -rf ~", "rm -rf /sdcard/DCIM", "rm -rf ../other", "rm -rf \"/data\"", "rm -rf $project/../x",
             "rm -rf \$DIR", "rm `cat list`", "rm a\nrm b", "rm -rf .", "rm -rf *", "rm -rf ./*", "",
+            "rm -rf $project/", "rm -rf \"$project/\"", "rm -rf $project//", "rm -rf $project/*", "rm -rf $project/;ls", "rm -rf ././", "omp collab link",
         )) assertNull(command, rule(command))
         assertNull(rule("rm -rf build", "cwd" to "/data/projects/other"))
         assertNull(rule("rm -rf build", "env" to "{}"))
