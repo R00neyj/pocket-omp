@@ -84,13 +84,15 @@ class SyncRepositoryTest {
         val skills = Skills(File(root, "skills.json"), listOf(BuiltinSkill("briefing", "News", "Base.")), File(root, "home"))
         val state = SyncStateFile(File(root, "state.json"))
 
-        private fun syncer() = Syncer(
+        val stores get() = Stores(memories, todos, skills)
+
+        fun syncer() = Syncer(
             Git("git", File(root, "git").apply { mkdirs() }, remote.path, emptyMap(), { command, directory, _ ->
                 commands += command
                 if ("push" in command) beforePush.also { beforePush = {} }()
                 ProcessBuilder(command).directory(directory)
             }, protocols = "file"),
-            Stores(memories, todos, skills), state, { privacy }, ::tick,
+            stores, state, { privacy }, ::tick,
         )
 
         fun sync(restore: Boolean? = null) = syncer().run(restore)
@@ -125,6 +127,38 @@ class SyncRepositoryTest {
         assertEquals(Outcome.Done, phone.sync())
         assertEquals(head, git("rev-parse", "main"))
         assertTrue(commands.filter { "push" in it }.none { push -> push.any { it == "-f" || it.startsWith("--force") || it.startsWith("+") } })
+    }
+
+    @Test
+    fun whatChangesDuringARunIsSeenAsStillToBeSent() {
+        val phone = Device("phone")
+        val first = phone.memories.add("first")
+        val quiet = phone.syncer()
+        assertEquals(Outcome.Done, quiet.run())
+        assertEquals(phone.stores.items(), quiet.left)
+
+        phone.memories.add("second")
+        beforePush = { phone.memories.remove(first.id) }
+        val busy = phone.syncer()
+        assertEquals(Outcome.Done, busy.run())
+        assertEquals(setOf("second"), phone.texts())
+        assertFalse(phone.stores.items() == busy.left)
+        assertEquals(Outcome.Done, phone.sync())
+        assertFalse(files().any { first.id in it })
+    }
+
+    @Test
+    fun whatHadToMakeRoomIsNotSeenAsAChange() {
+        val phone = Device("phone")
+        val oldest = phone.memories.add("oldest")
+        assertEquals(Outcome.Done, phone.sync())
+        repeat(200) { phone.memories.add("$it") }
+        assertFalse("oldest" in phone.texts())
+        phone.syncer().run()
+        val next = phone.syncer()
+        assertEquals(Outcome.Done, next.run())
+        assertEquals(phone.stores.items(), next.left)
+        assertTrue(files().any { oldest.id in it })
     }
 
     @Test

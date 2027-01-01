@@ -53,7 +53,9 @@ class Briefing(private val app: App) {
         val found = if (care) {
             lookAfter.state.value.look(now, zone) { gather(it, now, zone, schedule) } ?: return null
         } else {
-            val since = maxOf(Instant.ofEpochMilli(preferences.getLong(LAST, now.minus(FIRST_WINDOW).toEpochMilli())), now.minus(MAX_WINDOW))
+            val last = preferences.getLong(LAST, now.minus(FIRST_WINDOW).toEpochMilli())
+            // The morning news still tells what a plan of the user's before it saw and had no reason to tell.
+            val since = maxOf(Instant.ofEpochMilli(if (schedule.builtIn) preferences.getLong(LAST_MORNING, last) else last), now.minus(MAX_WINDOW))
             gather(since, now, zone, schedule)
         }
         val input = BriefInput(
@@ -85,7 +87,7 @@ class Briefing(private val app: App) {
         // A watch saw only what set it off; the next planned news still tells the rest.
         if (schedule.given == null) {
             // The check leaves the morning news its own window.
-            if (!care) preferences.edit().putLong(LAST, now.toEpochMilli()).apply()
+            if (!care) preferences.edit().putLong(LAST, now.toEpochMilli()).apply { if (schedule.builtIn) putLong(LAST_MORNING, now.toEpochMilli()) }.apply()
             if (lookAfter.state.value.on) lookAfter.update { it.saw(now, careKeys(found, now, zone)) }
         }
         if (answer.silent) return Outcome.Nothing
@@ -160,6 +162,7 @@ class Briefing(private val app: App) {
         private const val ID_NEWS = 11
         private const val REQUEST_OPEN = 2
         private const val LAST = "last_brief"
+        private const val LAST_MORNING = "last_morning"
         // Together they stay well inside the wake lock of BriefService.
         private val SERVICE_TIMEOUT: Duration = Duration.ofMinutes(1)
         private val WEB_TIMEOUT: Duration = Duration.ofMinutes(2)
@@ -178,9 +181,10 @@ internal suspend fun <T : Any> askOmp(
 ): T? = withContext(Dispatchers.IO) {
     // An empty folder, so that no project file joins the prompt.
     val folder = File(app.filesDir, "companion/brief").apply { mkdirs() }
-    val output = File(folder, "answer.json")
     val command = briefCommand(app.environment.binary("omp").path, system, schema, tools, limit)
     try {
+        // One of its own: the news and the nightly tidying may run at the same time.
+        val output = File.createTempFile("answer", ".json", app.cacheDir)
         val process = app.environment.process(command, folder, app.settings.variables.value)
             .redirectOutput(output).redirectError(File("/dev/null")).start()
         try {

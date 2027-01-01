@@ -256,6 +256,9 @@ class DreamStore(context: Context) {
     /** The chat [note] came from is still to be read, and would bring it back. */
     fun refuse(note: Memory) = update { it.copy(refused = (it.refused + note).takeLast(MAX_REFUSED)) }
 
+    /** The user wants [note] after all. */
+    fun accept(note: Memory) = update { it.copy(refused = it.refused.filterNot { other -> other.id == note.id }) }
+
     /** The returned call puts it back; null when there is no such part. */
     fun forget(key: String): (() -> Unit)? {
         val chapter = flow.value.outline.firstOrNull { it.key == key } ?: return null

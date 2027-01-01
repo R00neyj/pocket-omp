@@ -233,9 +233,10 @@ class Sync(private val app: App) {
         attempted = System.nanoTime()
         guarded { repository ->
             if (repository.isEmpty()) return@guarded
-            when (val outcome = Syncer(git(repository), stores, file, { askGitHub(repository) }).run(restore)) {
+            val syncer = Syncer(git(repository), stores, file, { askGitHub(repository) })
+            when (val outcome = syncer.run(restore)) {
                 Outcome.Done -> {
-                    synced = stores.items()
+                    synced = syncer.left
                     _view.update { it.copy(emptied = emptyList()) }
                 }
                 is Outcome.Ask -> _view.update { it.copy(emptied = outcome.emptied) }

@@ -59,6 +59,7 @@ import kotlinx.coroutines.withContext
 import sh.omp.app.App
 import sh.omp.app.companion.CARE_LIMITS
 import sh.omp.app.companion.Care
+import sh.omp.app.companion.DreamStore
 import sh.omp.app.companion.LookAfter
 import sh.omp.app.companion.NoticeListener
 import sh.omp.app.companion.Schedule
@@ -289,7 +290,15 @@ private fun Remembered(app: App) {
     RowCard {
         if (memories.isEmpty()) Empty(t("companion.memories_empty"))
         memories.asReversed().forEach {
-            Removable(it.text, null, t("companion.remove")) { deleted(language, language.text("companion.removed_memory"), app.memories.remove(it.id)) }
+            Removable(it.text, null, t("companion.remove")) {
+                val store = DreamStore(app)
+                val back = app.memories.remove(it.id)
+                store.refuse(it)
+                deleted(language, language.text("companion.removed_memory")) {
+                    back()
+                    store.accept(it)
+                }
+            }
         }
         if (past.isNotEmpty()) NavRow(t("dream.changes"), t("dream.changes_count", "count" to past.size), { changes = true })
     }

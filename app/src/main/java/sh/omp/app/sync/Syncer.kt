@@ -31,6 +31,13 @@ internal class Syncer(
     private val now: () -> Instant = Instant::now,
 ) {
     /**
+     * What the last [run] that was [Outcome.Done] left on this device. What is there when it ends may be something else
+     * already, which is still to be sent.
+     */
+    var left: Map<String, Item>? = null
+        private set
+
+    /**
      * [restore] answers [Outcome.Ask]: true brings the emptied kinds back, false deletes them on the other side.
      * Throws [java.io.IOException] when git or saving fails.
      */
@@ -112,6 +119,8 @@ internal class Syncer(
                 if (!git.push(commit)) return@repeat
             }
             state.save(applied.copy(connected = true, base = merged.base, last = now()))
+            // What this device had no room for or dropped for its age stays in the repository alone.
+            left = mine.filterKeys { it in frozen } + merged.local.filterKeys { it in mine || theirs[it] != before.base?.get(it) }
             return Outcome.Done
         }
         return Outcome.Busy
