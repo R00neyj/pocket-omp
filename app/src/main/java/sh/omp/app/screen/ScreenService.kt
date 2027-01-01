@@ -323,14 +323,19 @@ class ScreenService : AccessibilityService() {
     private fun showWaiting() =
         window.show(text("waiting"), text("waiting_why"), PlanetState.Wait, listOf(ControlWindow.Action(text("view"), primary = true, run = ::openApp)))
 
-    private fun showApproval(prompt: PermissionPrompt) {
-        window.unmark()
+    /** A button of a question the card asks from now on. */
+    private fun answer(label: String, primary: Boolean, allows: Boolean = primary, decide: () -> Unit): ControlWindow.Action {
         // A finger, or a gesture of the agent's, aimed at what was there before must not decide.
         val armed = SystemClock.uptimeMillis() + ARM_MS
-        fun action(label: String, primary: Boolean, allows: Boolean, decide: () -> Unit) = ControlWindow.Action(language.text(label), primary, allows) {
+        return ControlWindow.Action(label, primary, allows) {
             if (locked) openApp() // The card also shows over the lock screen, where anyone could press it.
             else if (SystemClock.uptimeMillis() >= armed) decide()
         }
+    }
+
+    private fun showApproval(prompt: PermissionPrompt) {
+        window.unmark()
+        fun action(label: String, primary: Boolean, allows: Boolean, decide: () -> Unit) = answer(language.text(label), primary, allows, decide)
         fun reply(kind: String) { prompt.reply(prompt.options.firstOrNull { it.kind == kind }?.id) }
         val delete = prompt.kind == PermissionPrompt.Kind.Delete
         val question = prompt.command?.let { language.question(it, prompt.folder) }
@@ -452,8 +457,8 @@ class ScreenService : AccessibilityService() {
             question = asked
             val name = appName(app)
             window.show(text("ask", "app" to name), text("ask_why"), PlanetState.Wait, listOf(
-                ControlWindow.Action(text("refuse")) { asked.complete(false) },
-                ControlWindow.Action(text("allow"), primary = true) { asked.complete(true) },
+                answer(text("refuse"), primary = false) { asked.complete(false) },
+                answer(text("allow"), primary = true) { asked.complete(true) },
             ))
             try {
                 withTimeoutOrNull(QUESTION_MS) { asked.await() }
@@ -859,6 +864,7 @@ class ScreenService : AccessibilityService() {
         requireAllowed(packageName)
         val intent = packageManager.getLaunchIntentForPackage(packageName) ?: throw ScreenException("No app $packageName. See app_list.")
         if (paused.value) step(text("reading"), looks = true)
+        if (locked) throw ScreenException("The phone is locked.")
         permit(packageName)
         active()
         startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
