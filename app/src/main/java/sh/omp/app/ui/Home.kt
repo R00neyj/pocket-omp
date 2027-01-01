@@ -386,13 +386,16 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
         owner to owner.sessions.filterNot { it.id == owner.fresh?.id || it.cwd == owner.companionHome.path || owner.isRunning(it.id) || owner.isWaiting(it.id) }
     }
     val unread by app.settings.unread.collectAsState()
-    val done = mergeSessions(finished).map { (owner, session) ->
+    val putAway by app.settings.archived.collectAsState()
+    val (archived, done) = mergeSessions(finished).map { (owner, session) ->
+        val away = session.id in putAway
         val changed = owner.task(session.id)?.takeIf { it.transcript.entries.isNotEmpty() }?.changedFiles
         HubState.Done(
             session.id, session.title, labelled(owner, changed?.let { if (it > 0) language.text("hub.done.changed", "count" to it) else answered }),
             Format.moment(session.updatedAt, language), if (owner.engine.extras) ({ owner.delete(session.id) }) else null, unread[session.id] ?: 0, project(session.cwd),
+            rename = { owner.rename(session.id, it) }, archive = { app.settings.setArchived(session.id, !away) }, archived = away,
         ) { owner.openSession(session); onOpen(owner) }
-    }
+    }.partition { it.archived }
     val news by app.news.all.collectAsState()
     val seen by app.settings.newsSeen.collectAsState()
     val chat = agent.companion
@@ -407,5 +410,5 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
         time = (if (freshNews) newest!!.at else at?.let(Instant::ofEpochMilli))?.let { Format.moment(it.toString(), language) },
         news = news.count { it.at.toEpochMilli() > seen } + (chat?.let { unread[it.id] } ?: 0), running = chat?.running == true, id = chat?.id.orEmpty(),
     ) { agent.openCompanion(); onOpen(agent) }
-    return HubState(waiting, running, done, (agent.status as? AgentStatus.Failed)?.message, assistant, rememberNotificationFix())
+    return HubState(waiting, running, done, (agent.status as? AgentStatus.Failed)?.message, assistant, rememberNotificationFix(), archived)
 }

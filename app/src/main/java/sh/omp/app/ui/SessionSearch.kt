@@ -59,5 +59,6 @@ private fun Row(session: HubState.Session, words: Words, said: String?, onClick:
     val colors = colors
     Text(remember(session.title, words, colors) { AnnotatedString(session.title).marked(words, colors, talk = false) }, style = Type.body, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     session.project?.let { Text(remember(it, words, colors) { AnnotatedString(it).marked(words, colors, talk = false) }, style = Type.caption, color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    if (session.archived) Text(t("session.archived"), style = Type.caption, color = colors.ink3)
     if (said != null) Text(remember(said, words, colors) { AnnotatedString(said).marked(words, colors, talk = true) }, style = Type.caption, color = colors.ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
 }

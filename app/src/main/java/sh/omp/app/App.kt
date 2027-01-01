@@ -131,7 +131,7 @@ class App : Application() {
         Briefing.services = { since -> serviceNews.read(since).map { it.title to it.lines } }
         Briefing.tasks = {
             agent.waiting.map { "Waiting for the user's answer: ${it.transcript.title}" } + agent.working.map { "Running: ${it.transcript.title}" } +
-                agent.sessions.filter { it.cwd != agent.companionHome.path }.take(10).map { "Finished or stopped, last active ${it.updatedAt}: ${it.title}" }
+                agent.sessions.filter { it.cwd != agent.companionHome.path && it.id !in settings.archived.value }.take(10).map { "Finished or stopped, last active ${it.updatedAt}: ${it.title}" }
         }
     }
 }
