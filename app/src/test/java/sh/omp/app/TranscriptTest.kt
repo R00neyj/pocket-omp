@@ -6,14 +6,30 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import sh.omp.app.acp.AgentTask
+import sh.omp.app.acp.Diff
 import sh.omp.app.acp.Entry
 import sh.omp.app.acp.Fingerprint
 import sh.omp.app.acp.Transcript
 import sh.omp.app.acp.compactDiff
 import sh.omp.app.ui.changedLines
 import sh.omp.app.ui.changesIn
+import sh.omp.app.ui.mainStep
 
 class TranscriptTest {
+    @Test
+    fun aFoldedRunIsNamedByWhatItChangedOrElseByWhatTookLongest() {
+        fun tool(id: String, ms: Long, new: String? = null, status: String = "completed") =
+            Entry.Tool(id, id, "other", status, diffs = listOfNotNull(new?.let { Diff("a", "", it) }), startedAt = 0, endedAt = ms)
+        val look = tool("look", 9_000)
+        val small = tool("small", 10, "a")
+        val large = tool("large", 10, "a\nb\nc")
+        assertEquals("large", mainStep(listOf(look, small, large))?.id)
+        assertEquals("look", mainStep(listOf(tool("quick", 10), look))?.id)
+        assertEquals("quick", mainStep(listOf(tool("quick", 10), tool("broken", 99, status = "failed")))?.id)
+        assertEquals("broken", mainStep(listOf(tool("broken", 99, status = "failed")))?.id)
+        assertEquals(null, mainStep(emptyList()))
+    }
+
     private val transcript = Transcript()
     private fun apply(json: String) = transcript.apply(Json.parseToJsonElement(json).jsonObject)
     private fun chunk(kind: String, text: String, id: String) =

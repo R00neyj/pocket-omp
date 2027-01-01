@@ -17,8 +17,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -356,6 +358,8 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
             Modifier.fillMaxSize().onGloballyPositioned { listTop[0] = it.positionInRoot().y }.fadingEdges(), list, reverseLayout = true, contentPadding = PaddingValues(start = space16, end = space16, top = space12, bottom = space24),
             verticalArrangement = Arrangement.spacedBy(space12, Alignment.Bottom),
         ) {
+            // How many of the newest rows belong to the turn being worked on.
+            val turn = if (!view.running || view.assistant != null) 0 else lines.indexOfFirst { it.entries.first() is Entry.User }.let { if (it < 0) lines.size else it }
             itemsIndexed(lines, key = { _, it -> it.start }) { i, line ->
                 val height = remember { intArrayOf(0) }
                 // The list holds its place from the bottom, so a growing reply would push away what is being read further up.
@@ -364,7 +368,8 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
                     if (height[0] > 0 && grown != 0 && (!following || list.isScrollInProgress) && list.firstVisibleItemIndex == 0) list.dispatchRawDelta(grown.toFloat())
                     height[0] = it.size.height
                 }
-                CompositionLocalProvider(LocalFindHere provides (find != null && line.start == find.line)) { Column(hold.fillMaxWidth()) {
+                val rail = if (i < turn) Modifier.rail(first = i == turn - 1, head = i == 0, waits = view.prompts.isNotEmpty()) else Modifier
+                CompositionLocalProvider(LocalFindHere provides (find != null && line.start == find.line)) { Column(hold.fillMaxWidth().then(rail)) {
                 if (line.start == newFrom) NewFrom()
                 when (val entry = line.entries.first()) {
                     is Entry.User -> Column(verticalArrangement = Arrangement.spacedBy(space12)) {
@@ -386,7 +391,7 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
                     is Entry.Card -> NewsCard(entry.news, view.assistant)
                     else -> {
                         val card = view.assistant?.schedule(line.entries)
-                        if (card != null) ScheduleCard(card, view.assistant) else Steps(line.entries, last = i <= 1)
+                        if (card != null) ScheduleCard(card, view.assistant) else Steps(line.entries, working = view.running && i <= 1)
                     }
                 } } }
             }
@@ -485,21 +490,55 @@ private fun Mine(entry: Entry.User) = BoxWithConstraints(Modifier.fillMaxWidth()
     }
 }
 
-/** What the agent did, one line a step under how long it took. Long runs fold once they are no longer the latest. */
+/**
+ * Joins the rows of the turn being worked on with a line in the margin, where it moves no text. Its [head] beats once a
+ * second, or stands still while something [waits] for the user.
+ */
 @Composable
-private fun Steps(entries: List<Entry>, last: Boolean) {
+private fun Modifier.rail(first: Boolean, head: Boolean, waits: Boolean): Modifier {
+    val color = if (waits) colors.ompfill else colors.run
+    val beat = if (head && !waits) rememberTurn(1_000) else null
+    return drawBehind {
+        val x = -space8.toPx()
+        val end = if (head) size.height - space4.toPx() else size.height
+        // Over the gap to the row above.
+        drawLine(color, Offset(x, if (first) 0f else -space12.toPx()), Offset(x, end), 2.dp.toPx(), StrokeCap.Round)
+        if (!head) return@drawBehind
+        beat?.floatValue?.let { drawCircle(color.copy(alpha = .5f * (1 - it)), (4 + 4 * it).dp.toPx(), Offset(x, end)) }
+        drawCircle(color, 4.dp.toPx(), Offset(x, end))
+    }
+}
+
+/** The step that says best what a run of them was for: what changed most, else what took longest. */
+internal fun mainStep(tools: List<Entry.Tool>): Entry.Tool? = tools.filter { it.status != "failed" }.ifEmpty { tools }.maxWithOrNull(
+    compareBy<Entry.Tool>({ tool -> tool.diffs.sumOf { diff -> changesOf(diff).let { it.added + it.removed } } }, { if (it.startedAt != null && it.endedAt != null) it.endedAt - it.startedAt else 0 }),
+)
+
+/** What the agent did, one line a step. Done, it folds to one line that says what it was. */
+@Composable
+private fun Steps(entries: List<Entry>, working: Boolean) {
     val tools = entries.filterIsInstance<Entry.Tool>()
     var choice by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    val open = choice ?: (tools.isNotEmpty() && (last || tools.size <= STEPS_OPEN))
+    val open = choice ?: (tools.isNotEmpty() && working)
     val language = LocalLanguage.current
     val start = tools.mapNotNull { it.startedAt }.minOrNull()
     val end = tools.mapNotNull { it.endedAt }.maxOrNull()
+    val failed = tools.count { it.status == "failed" }
     Column {
         Row(
             Modifier.pressable({ choice = !open }, shape = RoundedCornerShape(8.dp), role = Role.Button).heightIn(min = 32.dp),
             Arrangement.spacedBy(space8), Alignment.CenterVertically,
         ) {
-            Text(
+            val main = if (open) null else mainStep(tools)
+            if (main != null) {
+                val what = language.toolName(main)
+                Text(
+                    if (tools.size > 1) t("conversation.steps_summary", "what" to what, "count" to tools.size - 1) else what,
+                    Modifier.weight(1f, fill = false), style = Type.caption, color = colors.ink2, maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
+                )
+                if (start != null && end != null) Text(Format.worked(end - start, language), style = Type.captionNumber, color = colors.ink3, softWrap = false)
+                if (failed > 0) Text(t("conversation.steps_failed_some", "count" to failed), style = Type.caption, color = colors.red, softWrap = false)
+            } else Text(
                 when {
                     tools.isEmpty() -> t("conversation.thought")
                     start != null && end != null -> t("conversation.worked", "duration" to Format.worked(end - start, language))
@@ -510,12 +549,14 @@ private fun Steps(entries: List<Entry>, last: Boolean) {
             Changes(tools.flatMap { it.diffs })
             Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(16.dp), tint = colors.ink3)
         }
-        if (open && tools.isEmpty()) entries.forEach { if (it is Entry.Thought) Text(it.text.trim(), style = Type.caption, color = colors.ink3) }
-        else if (open) tools.forEach { Step(it) }
+        AnimatedVisibility(open, enter = expandVertically(tween(200)) + fadeIn(tween(200)), exit = shrinkVertically(tween(200)) + fadeOut(tween(150))) {
+            Column {
+                if (tools.isEmpty()) entries.forEach { if (it is Entry.Thought) Text(it.text.trim(), style = Type.caption, color = colors.ink3) }
+                else tools.forEach { Step(it) }
+            }
+        }
     }
 }
-
-private const val STEPS_OPEN = 6
 
 /** "+12 -3", or nothing when no line changed. */
 @Composable

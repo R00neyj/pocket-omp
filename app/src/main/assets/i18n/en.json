@@ -185,6 +185,8 @@
     "conversation.preparing": "Getting ready",
     "conversation.steps": "{count, plural, one {# step} other {# steps}}",
     "conversation.steps_failed": "{count, plural, one {# step} other {# steps}}, {failed, plural, other {#}} failed",
+    "conversation.steps_summary": "{what} and {count, plural, other {# more}}",
+    "conversation.steps_failed_some": "{count, plural, other {# failed}}",
     "conversation.thought": "Thoughts",
     "conversation.failed": "Failed",
     "conversation.no_output": "Nothing to show",

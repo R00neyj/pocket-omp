@@ -185,6 +185,8 @@
     "conversation.preparing": "준비 중",
     "conversation.steps": "{count, plural, other {#가지}} 작업 진행",
     "conversation.steps_failed": "{count, plural, other {#가지}} 작업 진행, {failed, plural, other {#가지}} 실패",
+    "conversation.steps_summary": "{what} 외 {count, plural, other {#가지}}",
+    "conversation.steps_failed_some": "{count, plural, other {#가지}} 실패",
     "conversation.thought": "생각한 내용",
     "conversation.failed": "실패",
     "conversation.no_output": "출력 없음",

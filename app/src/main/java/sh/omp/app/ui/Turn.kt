@@ -28,10 +28,10 @@ import kotlinx.coroutines.delay
 
 /**
  * Runs from 0 to 1 again and again, [millis] a time, while the app is in front. Null when the phone has animations off.
- * To be read only while drawing. It moves every [step] milliseconds, not with every frame, as it may go on for an hour.
+ * A small window over another app is never in front, so it goes on [during] a lesser state. To be read only while drawing. It moves every [step] milliseconds, not with every frame, as it may go on for an hour.
  */
 @Composable
-internal fun rememberTurn(millis: Long, step: Long = 33): FloatState? {
+internal fun rememberTurn(millis: Long, step: Long = 33, during: Lifecycle.State = Lifecycle.State.RESUMED): FloatState? {
     if (!ValueAnimator.areAnimatorsEnabled()) return null
     val at = remember { mutableFloatStateOf(0f) }
     // A change of speed goes on from where it is.
@@ -39,7 +39,7 @@ internal fun rememberTurn(millis: Long, step: Long = 33): FloatState? {
     val pause by rememberUpdatedState(step)
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner) {
-        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        owner.repeatOnLifecycle(during) {
             var last = SystemClock.uptimeMillis()
             while (true) {
                 delay(pause)
@@ -54,8 +54,8 @@ internal fun rememberTurn(millis: Long, step: Long = 33): FloatState? {
 
 /** The assistant's outline: its two colours go around the row very slowly, in the steps of the planet above it. */
 @Composable
-internal fun Modifier.turningOutline(corner: Dp, working: Boolean): Modifier {
-    val turn = rememberTurn(if (working) 20_000 else 60_000, step = if (working) 125 else 500)
+internal fun Modifier.turningOutline(corner: Dp, working: Boolean, during: Lifecycle.State = Lifecycle.State.RESUMED): Modifier {
+    val turn = rememberTurn(if (working) 20_000 else 60_000, step = if (working) 125 else 500, during)
     val pink = colors.ompfill.toArgb()
     val cyan = colors.run.toArgb()
     return drawWithCache {
