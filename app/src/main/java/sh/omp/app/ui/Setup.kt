@@ -149,7 +149,7 @@ internal fun SetupPage(
     val scroll = rememberScrollState()
     val pane = colors.pane
     val bar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
-    Column(Modifier.fillMaxSize().background(pane).navigationBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().thinSides().background(pane).navigationBarsPadding().imePadding()) {
         Column(
             Modifier.weight(1f).drawWithContent {
                 drawContent()

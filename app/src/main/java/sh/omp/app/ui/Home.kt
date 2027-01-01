@@ -278,7 +278,7 @@ fun Home(app: App) {
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.pane)) {
         if (maxWidth < TWO_PANES) Readable {
             show(page)
-            if (launching) LaunchOverlay(heroPlanet, LAUNCH_FROM, colors.isLight, onContent = {}, onDone = { launching = false; launched = true })
+            if (launching) Box(Modifier.thinSides()) { LaunchOverlay(heroPlanet, LAUNCH_FROM, colors.isLight, onContent = {}, onDone = { launching = false; launched = true }) }
         } else Row {
             // The list stays while its tasks are opened beside it. The launch animation is drawn for one column, so it is left out.
             Box(Modifier.width(LIST_WIDTH)) { show(Page.Hub) }

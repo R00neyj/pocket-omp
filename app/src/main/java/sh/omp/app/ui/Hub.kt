@@ -135,7 +135,7 @@ internal fun Hub(
     LaunchedEffect(state.archived.isEmpty()) { if (state.archived.isEmpty()) archive = false }
     val pane = colors.pane
     val bar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
-    Column(Modifier.fillMaxSize().background(pane).navigationBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().thinSides().background(pane).navigationBarsPadding().imePadding()) {
         val list = rememberLazyListState()
         val drag = rememberPullToRefreshState()
         val pulled = remember { HubPull { drag.distanceFraction } }
