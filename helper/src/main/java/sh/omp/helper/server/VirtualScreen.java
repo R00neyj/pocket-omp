@@ -57,6 +57,11 @@ final class VirtualScreen {
     private static String watcher;
     /** Tasks that were the user's before they came here. Android moves a running app's task instead of starting another. */
     private final Set<Integer> theirs = new HashSet<>();
+    /**
+     * The apps of those tasks. One that is only listed in the recent apps, as after a restart of the phone, starts as a
+     * new task here and still goes on where the user left it: removed at the end, a browser loses its window of tabs (#47).
+     */
+    private final Set<String> theirApps = new HashSet<>();
     private boolean unsure;
     private VirtualDisplay display;
     private ImageReader reader;
@@ -92,7 +97,12 @@ final class VirtualScreen {
     /** Whether the app in front here was taken from the user, who finds it gone from their recent apps meanwhile. */
     boolean borrowed() throws Exception {
         List<?> here = tasks(id());
-        return !here.isEmpty() && theirs.contains((Integer) Reflect.field(here.get(0), "taskId"));
+        return !here.isEmpty() && isTheirs(here.get(0));
+    }
+
+    private boolean isTheirs(Object task) throws Exception {
+        ComponentName activity = (ComponentName) Reflect.field(task, "realActivity");
+        return theirs.contains((Integer) Reflect.field(task, "taskId")) || activity != null && theirApps.contains(activity.getPackageName());
     }
 
     /** An app here may bring up yet another one that is running, so this is kept up to date before every step. */
@@ -116,6 +126,10 @@ final class VirtualScreen {
         for (Object task : (List<?>) Reflect.call(slice, "getList", new Class<?>[0])) {
             if ((int) Reflect.field(task, "displayId") != id()) {
                 theirs.add((Integer) Reflect.field(task, "taskId"));
+                ComponentName activity = (ComponentName) Reflect.field(task, "realActivity");
+                if (activity != null) {
+                    theirApps.add(activity.getPackageName());
+                }
             }
         }
     }
@@ -365,19 +379,16 @@ final class VirtualScreen {
         if (Build.VERSION.SDK_INT >= 31) {
             try {
                 Object atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
-                List<Integer> ids = new ArrayList<>();
                 for (Object task : tasks(id())) {
-                    ids.add((Integer) Reflect.field(task, "taskId"));
-                }
-                for (int task : ids) {
+                    int taskId = (int) Reflect.field(task, "taskId");
                     try {
-                        if (unsure || theirs.contains(task)) {
-                            giveBack(atm, task);
+                        if (unsure || isTheirs(task)) {
+                            giveBack(atm, taskId);
                         } else {
-                            Reflect.call(atm, "removeTask", new Class<?>[]{int.class}, task);
+                            Reflect.call(atm, "removeTask", new Class<?>[]{int.class}, taskId);
                         }
                     } catch (Exception e) {
-                        System.err.println("task " + task + ": " + Main.describe(e));
+                        System.err.println("task " + taskId + ": " + Main.describe(e));
                     }
                 }
             } catch (Exception e) {
@@ -389,6 +400,7 @@ final class VirtualScreen {
 
     private void release() {
         theirs.clear();
+        theirApps.clear();
         unsure = false;
         if (display != null) {
             display.release();
