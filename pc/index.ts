@@ -7,7 +7,7 @@ import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { addToShell, addToWindowsPath, makeHome, profileOf, shellFile } from "./home.ts";
-import { addTodo, finishTodo, forget, listTodos, notesBlock, remember } from "./notes.ts";
+import { addTodo, finishTodo, forget, listTodos, notesBlock, remember, withNotes } from "./notes.ts";
 import { type Mode, readJson, type Remote, type Result, Store, writeAtomic } from "./sync.ts";
 import { texts } from "./texts.ts";
 
@@ -124,9 +124,9 @@ export default function piSync(pi: ExtensionAPI) {
 		clearTimeout(limit);
 	});
 
-	// The notes are put in front of the conversation of each request, as a user message: an injected extension
-	// message would reach the model with a developer's authority. One snapshot per session keeps the bytes of
-	// the prompt, and so the provider's cache, until the context is rebuilt anyway.
+	// The notes go into the conversation of each request as a user message: an injected extension message would
+	// reach the model with a developer's authority. One snapshot per session keeps the bytes of the prompt, and so
+	// the provider's cache, until the context is rebuilt anyway.
 	const snapshots = new Map<string, { text: string | undefined; timestamp: number }>();
 	pi.on("context", async (event, ctx) => {
 		if (ctx.agent?.kind === "sub") return;
@@ -145,7 +145,7 @@ export default function piSync(pi: ExtensionAPI) {
 		}
 		if (!notes.text) return;
 		const message = { role: "user" as const, content: [{ type: "text" as const, text: notes.text }], attribution: "agent" as const, timestamp: notes.timestamp };
-		return { messages: [message, ...event.messages] };
+		return { messages: withNotes(event.messages, message) };
 	});
 	const refresh = (_event: unknown, ctx: ExtensionContext) => void snapshots.delete(ctx.sessionManager.getSessionId());
 	pi.on("session_compact", refresh);

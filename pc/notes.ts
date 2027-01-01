@@ -36,6 +36,19 @@ export function notesBlock(items: Items): string | undefined {
 	].join("\n");
 }
 
+/**
+ * The conversation with [notes] in front, or right behind the summary of a compacted one: Anthropic refuses a request
+ * with anything before its compaction block, and omp folds that block into the assistant turn that follows it.
+ */
+export function withNotes<M extends { role: string }>(messages: readonly M[], notes: M): M[] {
+	let at = messages.findIndex(message => message.role === "compactionSummary") + 1;
+	if (at > 0) {
+		if (messages[at]?.role === "assistant") at++;
+		while (messages[at]?.role === "toolResult") at++;
+	}
+	return messages.toSpliced(at, 0, notes);
+}
+
 const newId = () => randomBytes(12).toString("base64url").replace(/[^A-Za-z0-9-]/g, "-");
 
 function checked(text: string): string {
