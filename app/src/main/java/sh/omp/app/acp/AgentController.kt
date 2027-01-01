@@ -326,19 +326,28 @@ class AgentController(
     }
 
     private var connection: Connection? = null
+    /** The attempt to connect that has no process yet. One that is no longer this ends the process it started. */
+    private var starting: Any? = null
     val currentSession get() = current?.id
 
     fun start() {
-        if (connection != null || !engine.ready) return
-        scope.launch { connect() }
+        if (connection == null && starting == null) begin()
     }
 
     /** Applies new credentials or a new binary. */
     fun restart() {
-        val open = currentSession.takeIf { transcript.entries.isNotEmpty() }
         stop()
-        if (!engine.ready) return
-        scope.launch { connect(resume = open) }
+        begin()
+    }
+
+    /** Also opens again what is on screen, which the new process knows nothing of. */
+    private fun begin() {
+        if (!engine.ready || !settings.noticeAgreed.value) return
+        val attempt = Any()
+        starting = attempt
+        status = AgentStatus.Starting
+        signedOut = false
+        scope.launch { connect(attempt, resume = currentSession) }
     }
 
     /** Applies changed settings without cutting off work: at once when idle, else when the last task ends. */
@@ -350,6 +359,8 @@ class AgentController(
     private var stale = false
 
     fun stop() {
+        if (starting != null) status = AgentStatus.Stopped
+        starting = null
         val old = connection ?: return
         connection = null
         settle()
@@ -379,15 +390,15 @@ class AgentController(
         else KeepAliveService.update(context, fleet.any { it.busy })
     }
 
-    private suspend fun connect(resume: String? = null) {
-        if (connection != null || !settings.noticeAgreed.value) return
-        status = AgentStatus.Starting
-        signedOut = false
+    private suspend fun connect(attempt: Any, resume: String?) {
         closing?.join()
-        // Another call may have connected meanwhile.
-        if (connection != null) return
+        if (starting !== attempt) return
+        var made: Connection? = null
         try {
             val next = withContext(Dispatchers.IO) { launchProcess() }
+            if (starting !== attempt) return end(next.process)
+            made = next
+            starting = null
             connection = next
             val updates = Channel<Pair<String, JsonObject>>(Channel.UNLIMITED)
             scope.launch {
@@ -428,11 +439,11 @@ class AgentController(
                     putJsonObject("elicitation") { putJsonObject("form") {} }
                 }
             }) as JsonObject
+            if (connection !== next) return
             next.canSteer = hello.obj("_meta")?.obj("steering")?.bool("supported") == true
             try {
                 refreshSessions()
-                val previous = resume?.let { id -> sessions.firstOrNull { it.id == id } }
-                if (previous != null) load(previous)
+                if (resume != null && currentSession == resume) showAgain(resume)
                 status = AgentStatus.Ready
                 ready()
                 if (engine.extras) companionTask()
@@ -444,7 +455,21 @@ class AgentController(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            fail(e)
+            // Stopped or replaced meanwhile, its end is no failure of what runs now.
+            val current = if (made == null) starting === attempt else connection === made
+            if (current) fail(e)
+        }
+    }
+
+    /** Opens the conversation on screen in the new process. That it cannot be opened must not keep omp from starting. */
+    private suspend fun showAgain(session: String) {
+        try {
+            // The assistant's chat takes more than its history: news, instructions, skills and what is to be erased.
+            if (engine.extras && session == settings.companion) current = companionTask()
+            else sessions.firstOrNull { it.id == session }?.let { load(it) }
+        } catch (e: RpcException) {
+            if (signedOut) throw e
+            fail(transcript, e.message.orEmpty())
         }
     }
 
@@ -514,6 +539,7 @@ class AgentController(
 
     private fun fail(cause: Exception) {
         val old = connection
+        starting = null
         connection = null
         settle()
         old?.process?.let(::end)
@@ -522,7 +548,17 @@ class AgentController(
         status = AgentStatus.Failed(listOf(cause.message.orEmpty(), log).filter { it.isNotBlank() }.joinToString("\n\n"))
     }
 
-    private fun task(id: String, cwd: String) = tasks.getOrPut(id) { AgentTask(id, cwd, companion = engine.extras && cwd == companionHome.path) }
+    private fun task(id: String, cwd: String) = tasks.getOrPut(id) {
+        AgentTask(id, cwd, companion = engine.extras && cwd == companionHome.path).also { task ->
+            unsent.remove(id)?.let {
+                task.draft = it.draft
+                task.images += it.images
+            }
+        }
+    }
+
+    /** Conversations of a process that ended, for what is written there and not sent. The one on screen can still be typed in. */
+    private val unsent = HashMap<String, AgentTask>()
 
     /** The process is gone, and its conversations with it. The one on screen stays readable. */
     private fun settle() {
@@ -534,6 +570,7 @@ class AgentController(
         tasks.values.forEach {
             if (it.running) settings.setWorking(it.id, null)
             it.settle()
+            if (it === current || it.draft.isNotEmpty() || it.images.isNotEmpty()) unsent[it.id] = it
         }
         tasks.clear()
         if (engine.extras) Rests.clear(context)
@@ -1056,6 +1093,11 @@ class AgentController(
     }
 
     private suspend fun turn(target: AgentTask, text: String, images: List<Attachment>) {
+        // Left over from a process that ended. Once a new one runs, the conversation is opened in it again.
+        if (tasks[target.id] !== target) {
+            start()
+            throw IOException(say("fail.not_running", "name" to engine.id))
+        }
         if (target.turns++ == 0) markRunning(target, true)
         try {
             val result = request("session/prompt") { message(target.id, text, images) }
