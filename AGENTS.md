@@ -90,6 +90,12 @@ Android SDK 37.2와 JDK 21이 필요하다. SDK 위치는 `local.properties`의 
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+폰 안에서 빌드할 때는 메모리를 줄인다. 기본 설정(`-Xmx3g`에 데몬)으로는 메모리가 모자라 안드로이드가 앱을 omp와 함께 끝낼 수 있다(#43). 빌드는 한 번에 하나만 돌린다.
+
+```
+./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx1400m -Pkotlin.compiler.execution.strategy=in-process :app:testDebugUnitTest
+```
+
 `-Pdev`를 붙이면 `sh.omp.dev`(omp dev)와 `sh.omp.helper.dev`로 빌드된다. 쓰고 있는 앱과 자료를 건드리지 않고 옆에 설치해 시험할 때 쓴다. 릴리즈에는 쓰지 않는다.
 
 omp 실행 파일이 arm64 전용이므로 설치, 대화, 화면 조작은 실제 폰에서 확인한다. 앱 내부 파일은 `adb shell run-as sh.omp.app`으로 볼 수 있다. 앱이 튕긴 까닭은 앱 데이터의 `files/exits.log`에 남는다. 앱 안의 셸에서도 읽을 수 있다. 시험할 때 `am force-stop`과 `am start -S`를 쓰지 않는다. 둘 다 강제 종료라서 사용자가 켜 둔 접근성 권한이 꺼진다.
