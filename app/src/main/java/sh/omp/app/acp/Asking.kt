@@ -229,8 +229,8 @@ internal fun losesNothing(
             val top = real(root)?.takeIf { it == home + root.removePrefix(files) }
             // The folder is shared: "*" would take the files of other tasks too.
             path.startsWith("$root/") && first.takeWhile { it !in "*?[" }.length >= 3 && at != null && top != null && (at == top || at.startsWith("$top/")) &&
-                // With a slash at its end, a link is followed.
-                (!path.endsWith("/") || real(path) == at + "/" + path.trimEnd('/').substringAfterLast('/'))
+                // With a slash at its end, a link is followed. What a wildcard stands for could be one.
+                (!path.endsWith("/") || path.none { it in "*?[" } && real(path) == at + "/" + path.trimEnd('/').substringAfterLast('/'))
         }
     }
 

@@ -47,6 +47,8 @@ class AskingTest {
             "mv /f/h/projects/app /f/h/tmp/app; rm -rf /f/h/tmp/app", "d=\$(mktemp -d); d+=/../../h; rm -rf \"\$d\"", "d=\$(mktemp -d); d[0]=/f/h; rm -rf \"\$d\"",
             "[ -n \"\$d\" ] || d=\$(mktemp -d); rm -rf \"\$d\"", "PWD=\$(mktemp -d); cd /f/h; rm -rf \"\$PWD\"", "rm -rf \"/f/p/tmp/.\\\n./bin\"", "rm -rf /f/p/tmp/abc # " + "x".repeat(5000),
         )) assertFalse(command, temporary(command))
+        // A wildcard may stand for a link, which the slash follows.
+        for (command in listOf("rm -rf /f/p/tmp/abc*/", "rm -rf /f/p/tmp/clone/node*/")) assertFalse(command, temporary(command))
         // Links that lead out: inside the folder, the folder itself, and what a slash at the end follows.
         assertFalse(temporary("rm -rf /f/p/tmp/link/x") { if (it == "/f/p/tmp/link") "/f/h/projects" else it })
         assertFalse(temporary("rm -rf /f/h/tmp/app") { it.replaceFirst("/f/h/tmp", "/f/h/projects") })
