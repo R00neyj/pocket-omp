@@ -54,6 +54,8 @@ final class VirtualScreen {
     private static final int RECENT_WITH_EXCLUDED = 1;
     private static final int MOST_TASKS = 200;
     private static final long RESTART_MS = 1500;
+    /** Android 11 lists and moves stacks of tasks where later versions have root tasks. */
+    private static final boolean STACKS = Build.VERSION.SDK_INT < 31;
 
     /** The activity that shows this screen to the user in a small window. */
     private static String watcher;
@@ -103,8 +105,34 @@ final class VirtualScreen {
     }
 
     private boolean isTheirs(Object task) throws Exception {
-        ComponentName activity = (ComponentName) Reflect.field(task, "realActivity");
-        return theirs.contains((Integer) Reflect.field(task, "taskId")) || activity != null && theirApps.contains(activity.getPackageName());
+        if (STACKS) {
+            int[] ids = (int[]) Reflect.field(task, "taskIds");
+            String[] names = (String[]) Reflect.field(task, "taskNames");
+            for (int i = 0; i < ids.length; i++) {
+                if (isTheirs(ids[i], ComponentName.unflattenFromString(names[i]))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return isTheirs((Integer) Reflect.field(task, "taskId"), (ComponentName) Reflect.field(task, "realActivity"));
+    }
+
+    private boolean isTheirs(int id, ComponentName activity) {
+        return theirs.contains(id) || activity != null && theirApps.contains(activity.getPackageName());
+    }
+
+    /** What the calls below know one of {@link #tasks} by. */
+    private static int rootId(Object task) throws Exception {
+        return (Integer) Reflect.field(task, STACKS ? "stackId" : "taskId");
+    }
+
+    private static void moveToDefault(Object atm, int root) throws Exception {
+        Reflect.call(atm, STACKS ? "moveStackToDisplay" : "moveRootTaskToDisplay", new Class<?>[]{int.class, int.class}, root, Display.DEFAULT_DISPLAY);
+    }
+
+    private static void focus(Object atm, int root) throws Exception {
+        Reflect.call(atm, STACKS ? "setFocusedStack" : "setFocusedTask", new Class<?>[]{int.class}, root);
     }
 
     /** An app here may bring up yet another one that is running, so this is kept up to date before every step. */
@@ -137,18 +165,18 @@ final class VirtualScreen {
     }
 
     /** Puts a task back among the user's, behind what they have in front. */
-    private static void giveBack(Object atm, int task) throws Exception {
+    private static void giveBack(Object atm, int root) throws Exception {
         Integer front = null;
         for (Object shown : tasks(Display.DEFAULT_DISPLAY)) {
             ComponentName activity = (ComponentName) Reflect.field(shown, "topActivity");
             if (activity != null && !activity.getClassName().equals(watcher) && (boolean) Reflect.field(shown, "visible")) {
-                front = (Integer) Reflect.field(shown, "taskId");
+                front = rootId(shown);
                 break;
             }
         }
-        Reflect.call(atm, "moveRootTaskToDisplay", new Class<?>[]{int.class, int.class}, task, Display.DEFAULT_DISPLAY);
+        moveToDefault(atm, root);
         if (front != null) {
-            Reflect.call(atm, "setFocusedTask", new Class<?>[]{int.class}, front);
+            focus(atm, front);
         }
     }
 
@@ -221,14 +249,7 @@ final class VirtualScreen {
         if (app == null) {
             throw new Refused("NO_APP", "NO_APP");
         }
-        if (Build.VERSION.SDK_INT >= 31) {
-            moveToPhone();
-        } else {
-            start(launcher(app), Display.DEFAULT_DISPLAY);
-            if (!waitForTop(app, Display.DEFAULT_DISPLAY)) {
-                throw new Refused("ELSEWHERE", "ELSEWHERE");
-            }
-        }
+        moveToPhone();
         close();
         return app;
     }
@@ -242,14 +263,14 @@ final class VirtualScreen {
         List<Integer> ids = new ArrayList<>();
         for (Object task : tasks(id())) {
             if (Reflect.field(task, "topActivity") != null) {
-                ids.add((Integer) Reflect.field(task, "taskId"));
+                ids.add(rootId(task));
             }
         }
         // Each goes on top, so the lowest is first and their order stays.
         for (int i = ids.size() - 1; i >= 0; i--) {
-            Reflect.call(atm, "moveRootTaskToDisplay", new Class<?>[]{int.class, int.class}, ids.get(i), Display.DEFAULT_DISPLAY);
+            moveToDefault(atm, ids.get(i));
         }
-        Reflect.call(atm, "setFocusedTask", new Class<?>[]{int.class}, ids.get(0));
+        focus(atm, ids.get(0));
     }
 
     private static int requestedFlags() {
@@ -327,7 +348,7 @@ final class VirtualScreen {
     /** Tasks of the display, topmost first. */
     private static List<?> tasks(int displayId) throws Exception {
         Object atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
-        String method = Build.VERSION.SDK_INT >= 31 ? "getAllRootTaskInfosOnDisplay" : "getAllStackInfosOnDisplay";
+        String method = STACKS ? "getAllStackInfosOnDisplay" : "getAllRootTaskInfosOnDisplay";
         return (List<?>) Reflect.call(atm, method, new Class<?>[]{int.class}, displayId);
     }
 
@@ -393,31 +414,29 @@ final class VirtualScreen {
         if (display == null) {
             return;
         }
-        if (Build.VERSION.SDK_INT >= 31) {
-            try {
-                if (unsure || borrowed()) {
-                    resizeToPhone();
-                }
-            } catch (Exception e) {
-                System.err.println("resize: " + Main.describe(e));
+        try {
+            if (unsure || borrowed()) {
+                resizeToPhone();
             }
-            try {
-                Object atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
-                for (Object task : tasks(id())) {
-                    int taskId = (int) Reflect.field(task, "taskId");
-                    try {
-                        if (unsure || isTheirs(task)) {
-                            giveBack(atm, taskId);
-                        } else {
-                            Reflect.call(atm, "removeTask", new Class<?>[]{int.class}, taskId);
-                        }
-                    } catch (Exception e) {
-                        System.err.println("task " + taskId + ": " + Main.describe(e));
+        } catch (Exception e) {
+            System.err.println("resize: " + Main.describe(e));
+        }
+        try {
+            Object atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
+            for (Object task : tasks(id())) {
+                int root = rootId(task);
+                try {
+                    if (unsure || isTheirs(task)) {
+                        giveBack(atm, root);
+                    } else {
+                        Reflect.call(atm, STACKS ? "removeStack" : "removeTask", new Class<?>[]{int.class}, root);
                     }
+                } catch (Exception e) {
+                    System.err.println("task " + root + ": " + Main.describe(e));
                 }
-            } catch (Exception e) {
-                System.err.println("remove tasks: " + Main.describe(e));
             }
+        } catch (Exception e) {
+            System.err.println("remove tasks: " + Main.describe(e));
         }
         release();
     }
