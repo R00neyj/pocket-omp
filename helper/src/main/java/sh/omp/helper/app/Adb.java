@@ -13,6 +13,7 @@ import java.io.File;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.security.KeyFactory;
 import java.security.KeyPair;
@@ -24,7 +25,7 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.Date;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import io.github.muntashirakon.adb.AbsAdbConnectionManager;
 import io.github.muntashirakon.adb.AdbStream;
@@ -33,6 +34,7 @@ import io.github.muntashirakon.adb.android.AdbMdns;
 /** The phone's own adb daemon, and the server started through it. The key never leaves this app. Blocking. */
 final class Adb extends AbsAdbConnectionManager {
 
+    private static final String LOOPBACK = "127.0.0.1";
     private static Adb instance;
 
     private final PrivateKey key;
@@ -90,13 +92,13 @@ final class Adb extends AbsAdbConnectionManager {
         return "omp-helper";
     }
 
-    /** Port this phone advertises for the given adb service, or an exception after ten seconds. */
-    static int discover(Context context, @AdbMdns.ServiceType String type) throws Exception {
+    /** Where this phone advertises the given adb service, or an exception after ten seconds. Only its own addresses are reported. */
+    private static InetSocketAddress discover(Context context, @AdbMdns.ServiceType String type) throws Exception {
         CountDownLatch found = new CountDownLatch(1);
-        AtomicInteger port = new AtomicInteger(-1);
+        AtomicReference<InetSocketAddress> at = new AtomicReference<>();
         AdbMdns mdns = new AdbMdns(context, type, (InetAddress address, int p) -> {
             if (p > 0) {
-                port.set(p);
+                at.set(new InetSocketAddress(address, p));
                 found.countDown();
             }
         });
@@ -108,18 +110,33 @@ final class Adb extends AbsAdbConnectionManager {
         } finally {
             mdns.stop();
         }
-        return port.get();
+        return at.get();
     }
 
     /** Loopback needs no local network permission, and nothing of this leaves the phone. */
     void pairHere(Context context, String code) throws Exception {
-        pair("127.0.0.1", discover(context, AdbMdns.SERVICE_TYPE_TLS_PAIRING), code);
+        pair(LOOPBACK, discover(context, AdbMdns.SERVICE_TYPE_TLS_PAIRING).getPort(), code);
+    }
+
+    /** Falls back to the phone's own Wi-Fi address, in case adb does not answer on loopback. That does not leave the phone either. */
+    private boolean connectHere(InetSocketAddress at) throws Exception {
+        try {
+            return connect(LOOPBACK, at.getPort());
+        } catch (IOException first) {
+            disconnect();
+            String host = at.getAddress().getHostAddress();
+            try {
+                return connect(host, at.getPort());
+            } catch (IOException second) {
+                throw new IOException(LOOPBACK + ": " + first + "\n" + host + ": " + second, second);
+            }
+        }
     }
 
     /** Starts the server as shell. Closing the stream ends it. */
     AdbStream serve(Context context) throws Exception {
         disconnect();
-        if (!connect("127.0.0.1", discover(context, AdbMdns.SERVICE_TYPE_TLS_CONNECT))) {
+        if (!connectHere(discover(context, AdbMdns.SERVICE_TYPE_TLS_CONNECT))) {
             throw new IOException("adb connection was not established");
         }
         // "exec:" gives a raw stream, without a terminal echoing the commands.

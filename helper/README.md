@@ -10,7 +10,7 @@ omp 앱 BackScreen ─ContentProvider.call→ Gate → Screen(규칙) → Link(a
 
 - `app/Gate`: 들어오는 길은 이것 하나다. 서명과 패키지 이름을 확인한다. omp 앱이 쥐고 있는 동안 안드로이드가 이 프로세스를 살려 둔다.
 - `app/Screen`: 무엇을 해도 되는지 정한다. 막은 앱, 앱별 허용, 멈추기, 횟수 제한, 넘기기.
-- `app/Link`, `Adb`: 폰 자신의 adb에 127.0.0.1로 붙어 서버를 띄운다. 연결이 끊기면 서버와 화면도 사라진다.
+- `app/Link`, `Adb`: 폰 자신의 adb에 127.0.0.1로 붙어 서버를 띄운다. 안 되면 폰 자신의 Wi-Fi 주소로 붙는다. 연결이 끊기면 서버와 화면도 사라진다.
 - `app/Pages`: 준비, 상태, 묻기 화면.
 - `server/`: `app_process`가 셸 권한으로 실행한다. 한 줄에 JSON 하나를 받아 하나를 답한다. 허용 여부는 정하지 않는다. 시작은 `app/Link`에 있다.
 - 테마, 버튼, 행성, 막은 앱 목록은 `build.gradle.kts`의 `Shared`가 `app`에서 복사한다.
