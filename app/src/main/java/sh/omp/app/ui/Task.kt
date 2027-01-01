@@ -1006,7 +1006,8 @@ internal fun PickSheet(title: String, onDismiss: () -> Unit, rows: LazyListScope
 
 internal const val SEARCH_FROM = 10
 
-internal fun LazyListScope.searchRow(query: String, onQuery: (String) -> Unit) = item {
+/** Keyed: without one, a row above that goes away while typing makes this a new field, and the keyboard closes. */
+internal fun LazyListScope.searchRow(query: String, onQuery: (String) -> Unit) = item(key = "/search") {
     CompositionLocalProvider(LocalOnCard provides true) {
         SearchField(query, onQuery, t("conversation.search"), Modifier.padding(horizontal = space8, vertical = space8))
     }
