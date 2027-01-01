@@ -244,6 +244,19 @@ class DreamTest {
     }
 
     @Test
+    fun withoutNewChatNotesAreOnlyTidied() {
+        val quiet = NightInput(now, seoul, "ko", notes, emptyList(), emptyList())
+        val night = parseNight(
+            """{"add":[{"text":"새 회사","said":1}],"change":[{"id":"n1","text":"both","said":0},{"id":"n3","text":"x","said":1}],"remove":[{"id":"n2","why":"merged","said":0,"into":"n1"}],"outline":[{"key":"2026-12-28","text":"x"}],"story":"x"}""",
+            quiet,
+        )!!
+        assertEquals(NoteEdits(change = mapOf("n1" to "both"), remove = mapOf("n2" to "n1")), night.edits)
+        assertTrue(night.outline.isEmpty())
+        assertFalse(night.whole)
+        assertTrue("[n1]" in nightPrompt(quiet, "f1"))
+    }
+
+    @Test
     fun secretsLongTextsAndMassRemovalAreLeftOut() {
         val long = "가".repeat(501)
         assertEquals(NoteEdits(), night(add = """{"text":"password: hunter2","said":1},{"text":"$long","said":1},{"text":" ","said":1}""")!!.edits)

@@ -14,8 +14,12 @@ import java.time.temporal.TemporalAdjusters
 import java.util.UUID
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -79,6 +83,11 @@ internal fun quietTime(times: List<Instant>, zone: ZoneId): LocalTime {
 /** What to read tonight of [said], all that was said since the last run in order; null when the user is there or said nothing. */
 internal fun tonight(said: List<Spoken>, now: Instant): List<Spoken>? {
     if (said.none { it.user } || said.last().at!! > now - AWAY) return null
+    return oneRead(said)
+}
+
+/** The beginning of [said], as much as one run reads. */
+internal fun oneRead(said: List<Spoken>): List<Spoken> {
     var read = 0
     return said.takeWhile { line ->
         val first = read == 0
@@ -122,7 +131,7 @@ private fun flat(text: String, max: Int) = hideSecrets(text).replace(Regex("\\s+
 internal fun nightPrompt(input: NightInput, fence: String): String = buildString {
     append("Now: ").append(MINUTE.format(input.now.atZone(input.zone))).append('\n')
     append("Write the story in the language with the tag \"").append(input.language).append("\", and notes and outline in the language the user speaks.\n")
-    append("Write the outline for these keys: ").append(input.keys.joinToString()).append(".\n")
+    append("Write the outline for these keys: ").append(input.keys.joinToString().ifEmpty { "(none)" }).append(".\n")
     append("\n<data-").append(fence).append(">\nNotes:\n")
     if (input.notes.isEmpty()) append("(none)\n")
     for (note in input.notes) append("- [${note.id}] (${note.at.atZone(input.zone).toLocalDate()}) ${flat(note.text, MAX_MEMORY)}\n")
@@ -130,6 +139,7 @@ internal fun nightPrompt(input: NightInput, fence: String): String = buildString
     if (input.outline.isEmpty()) append("(none)\n")
     for (chapter in input.outline) append("- [${chapter.key}] ${flat(chapter.text, MAX_CHAPTER)}\n")
     append("Chat, oldest first:\n")
+    if (input.lines.isEmpty()) append("(nothing new: only tidy the notes)\n")
     input.lines.forEachIndexed { i, line ->
         append("#${i + 1} ${MINUTE.format(line.at!!.atZone(input.zone))} ")
         append(if (line.user) "user: ${flat(line.text, MAX_USER_LINE)}" else "assistant: ${flat(line.text, MAX_ANSWER_LINE)}").append('\n')
@@ -262,6 +272,9 @@ internal fun decodeDream(root: JsonObject) = Dream(
     outline = root["outline"].objects().mapNotNull { Chapter(it["key"].string() ?: return@mapNotNull null, it["text"].string() ?: return@mapNotNull null) },
 )
 
+/** How the tidying the user asked for goes. [run] is the id of the news that tells of it. */
+internal data class Tidying(val running: Boolean = false, val outcome: Outcome? = null, val run: String? = null)
+
 /**
  * Reads what was said since the last night while the user is away, keeps what the assistant failed to note and tidies the notes, in one run of omp without tools.
  * The chat itself is never changed.
@@ -284,31 +297,66 @@ class Dreaming(private val app: App) {
         return withContext(Dispatchers.IO) { saidSince(chatFiles(app.environment.sessions, chat), since).filter { it.at!! <= now } }
     }
 
+    /** Tidies at once because the user asked, whether or not the nights are on. Goes on when the page is left. */
+    fun now() {
+        if (asked.value.running) return
+        asked.value = Tidying(running = true)
+        scope.launch {
+            var done = Tidying(outcome = Outcome.Failed)
+            try {
+                done = one.withLock { tidyNow() }
+            } finally {
+                asked.value = done
+            }
+        }
+    }
+
+    private suspend fun tidyNow(): Tidying {
+        if (!app.environment.ready) return Tidying(outcome = Outcome.Failed)
+        val now = Instant.now()
+        val said = said(store.state.value.through ?: (now - FIRST))
+        val lines = if (said.any { it.user }) oneRead(said) else emptyList()
+        if (lines.isEmpty() && app.memories.all.value.isEmpty()) return Tidying(outcome = Outcome.Nothing)
+        val id = UUID.randomUUID().toString()
+        return Tidying(outcome = tidy(now, lines, id, "dream.title_now") { true } ?: Outcome.Failed, run = id)
+    }
+
     /** Null when there was nothing to do. */
-    internal suspend fun run(): Outcome? {
+    internal suspend fun run(): Outcome? = one.withLock {
         if (!store.state.value.on || !app.environment.ready) return null
         val now = Instant.now()
         val since = store.state.value.through ?: (now - FIRST)
         val said = said(minOf(since, now - HABIT))
         settle(said)
         val lines = tonight(said.filter { it.at!! > since }, now) ?: return null
+        // No notification: the user is asleep.
+        tidy(now, lines, UUID.randomUUID().toString(), "dream.title") { store.state.value.on }
+    }
+
+    /** Null when it is no longer [wanted], or the user changed one of the notes meanwhile: the next run reads the same again. */
+    private suspend fun tidy(now: Instant, lines: List<Spoken>, id: String, title: String, wanted: () -> Boolean): Outcome? {
         val language = Appearance.of(app).current.value
         val input = NightInput(now, ZoneId.systemDefault(), language.id, app.memories.all.value, lines, store.state.value.outline)
         val night = askOmp(app, nightPrompt(input, UUID.randomUUID().toString().take(8)), NIGHT_SYSTEM, NIGHT_SCHEMA, emptyList(), TIMEOUT) { parseNight(it, input) }
             ?: return Outcome.Failed
-        // It may have been turned off meanwhile.
-        if (!store.state.value.on) return null
-        val id = UUID.randomUUID().toString()
+        if (!wanted()) return null
         val changes = try {
-            // Null when the user changed one of the notes meanwhile: the next night reads the same again.
             withContext(Dispatchers.IO) { app.memories.tidy(input.notes, night.edits, id) } ?: return null
         } catch (_: IOException) {
             return Outcome.Failed
         }
-        store.update { it.copy(through = lines.last().at, outline = rewritten(it.outline, night.outline)) }
+        store.update { it.copy(through = lines.lastOrNull()?.at ?: it.through, outline = rewritten(it.outline, night.outline)) }
         if (changes.isEmpty()) return Outcome.Nothing
-        // No notification: the user is asleep. The list of changes on the card is the app's own.
-        NewsStore(app).add(News(id, Instant.now(), language.text("dream.title"), if (night.whole) night.story else "", emptyList(), null, DREAM_RUN + "1"))
+        // The list of changes on the card is the app's own.
+        NewsStore(app).add(News(id, Instant.now(), language.text(title), if (night.whole) night.story else "", emptyList(), null, DREAM_RUN + "1"))
         return Outcome.Told
+    }
+
+    internal companion object {
+        /** Two at once would read the same chat twice. */
+        private val one = Mutex()
+        private val scope = MainScope()
+        private val asked = MutableStateFlow(Tidying())
+        val tidying: StateFlow<Tidying> = asked
     }
 }

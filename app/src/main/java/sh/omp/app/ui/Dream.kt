@@ -36,6 +36,7 @@ import sh.omp.app.companion.DreamStore
 import sh.omp.app.companion.Dreaming
 import sh.omp.app.companion.EraseQuestion
 import sh.omp.app.companion.Memories
+import sh.omp.app.companion.Outcome
 import sh.omp.app.companion.undoable
 import sh.omp.app.i18n.Language
 import sh.omp.app.i18n.LocalLanguage
@@ -73,7 +74,7 @@ internal fun EraseApproval(question: EraseQuestion) {
 
 /** Off until the user turns it on: it sends the chat to the model while they are away. */
 @Composable
-internal fun NightTidying(app: App) {
+internal fun NightTidying(app: App, now: Boolean = true) {
     val store = remember { DreamStore(app) }
     val dream by store.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -88,6 +89,22 @@ internal fun NightTidying(app: App) {
             }
         })
         if (dream.on) Text(t("dream.time", "time" to clock.format(dream.time)), Modifier.padding(bottom = space8), style = Type.caption, color = colors.ink3)
+        if (now) TidyNow(app)
+    }
+}
+
+/** What the nights do, at once; what came of it is shown here as well as in the chat. */
+@Composable
+private fun TidyNow(app: App) {
+    val tidying by Dreaming.tidying.collectAsState()
+    Column(Modifier.padding(bottom = space8), Arrangement.spacedBy(space4)) {
+        OmpButton(t(if (tidying.running) "dream.running" else "dream.now"), { Dreaming(app).now() }, kind = ButtonKind.Quiet, enabled = !tidying.running)
+        when (tidying.outcome) {
+            Outcome.Told -> tidying.run?.let { DreamtChanges(app.memories, it) }
+            Outcome.Nothing -> Text(t("dream.nothing"), style = Type.caption, color = colors.ink3)
+            Outcome.Failed -> Text(t("dream.failed"), style = Type.caption, color = colors.red)
+            null -> {}
+        }
     }
 }
 
