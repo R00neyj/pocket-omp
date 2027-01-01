@@ -28,6 +28,7 @@ import sh.omp.app.acp.array
 import sh.omp.app.acp.obj
 import sh.omp.app.acp.objects
 import sh.omp.app.acp.string
+import sh.omp.app.i18n.original
 import sh.omp.app.i18n.t
 
 @Composable
@@ -42,7 +43,7 @@ fun PromptForm(prompt: FormPrompt) {
         fields.forEach { (name, field) -> Question(field, answers[name]) { if (it == null) answers -= name else answers[name] = it } }
     }
     Row(Modifier.padding(top = space8), Arrangement.spacedBy(space8)) {
-        OmpButton(t("approval.cancel"), { prompt.cancel() }, Modifier.weight(1f), ButtonKind.Quiet)
+        OmpButton(t("approval.cancel"), { prompt.cancel() }, Modifier.weight(1f), ButtonKind.Quiet, original = original("approval.cancel"))
         OmpButton(t("common.send"), { prompt.reply(JsonObject(answers.toMap())) }, Modifier.weight(1f), enabled = required.all(answers::containsKey))
     }
 }
@@ -67,8 +68,8 @@ private fun ColumnScope.Question(field: JsonObject, value: JsonElement?, onChang
         choices.isNotEmpty() -> choices.forEach { (id, title, detail) ->
             MarkRow(Mark.Radio, title, detail, (value as? JsonPrimitive)?.content == id, { onChange(JsonPrimitive(id)) })
         }
-        type == "boolean" -> listOf(true to t("approval.yes"), false to t("approval.no")).forEach { (answer, title) ->
-            MarkRow(Mark.Radio, title, null, value == JsonPrimitive(answer), { onChange(JsonPrimitive(answer)) })
+        type == "boolean" -> listOf(true to "approval.yes", false to "approval.no").forEach { (answer, key) ->
+            MarkRow(Mark.Radio, t(key), original(key), value == JsonPrimitive(answer), { onChange(JsonPrimitive(answer)) })
         }
         else -> {
             val numeric = type == "number" || type == "integer"

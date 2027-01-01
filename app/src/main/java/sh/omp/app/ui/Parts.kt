@@ -187,6 +187,8 @@ fun OmpButton(
     enabled: Boolean = true,
     /** Beside the text, where a picture is read faster than the word (docs/design/components/button.md). */
     icon: ImageVector? = null,
+    /** The English under a word from a language pack. Apart from it, so that no long word can push it out of sight. */
+    original: String? = null,
 ) {
     val c = colors
     val background = when {
@@ -212,7 +214,10 @@ fun OmpButton(
                 .padding(horizontal = space8),
             contentAlignment = Alignment.Center,
         ) {
-            if (icon == null) Text(text, style = buttonStyle(kind), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (original != null) Column(Modifier.padding(vertical = space4), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text, style = buttonStyle(kind), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(original, style = Type.caption.copy(textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            } else if (icon == null) Text(text, style = buttonStyle(kind), maxLines = 2, overflow = TextOverflow.Ellipsis)
             else Row(horizontalArrangement = Arrangement.spacedBy(space8), verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, null, Modifier.size(18.dp))
                 Text(text, Modifier.weight(1f, fill = false), style = buttonStyle(kind), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -292,12 +297,14 @@ fun Pair(
     startKind: ButtonKind = ButtonKind.Quiet,
     endKind: ButtonKind = ButtonKind.Primary,
     endEnabled: Boolean = true,
+    startOriginal: String? = null,
+    endOriginal: String? = null,
 ) {
     val measurer = rememberTextMeasurer()
     Layout(
         content = {
-            OmpButton(start, onStart, kind = startKind)
-            OmpButton(end, onEnd, kind = endKind, enabled = endEnabled)
+            OmpButton(start, onStart, kind = startKind, original = startOriginal)
+            OmpButton(end, onEnd, kind = endKind, enabled = endEnabled, original = endOriginal)
         },
         modifier = modifier,
     ) { (first, second), constraints ->

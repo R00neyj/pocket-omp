@@ -77,6 +77,7 @@ import kotlinx.coroutines.delay
 import sh.omp.app.acp.Question
 import sh.omp.app.acp.SubAgent
 import sh.omp.app.i18n.LocalLanguage
+import sh.omp.app.i18n.original
 import sh.omp.app.i18n.t
 
 /** What the hub shows, free of the agent so that extreme values can be tried. */
@@ -301,27 +302,35 @@ private fun <T> LazyListScope.rows(list: List<T>, key: (T) -> String, resizing: 
 @Composable
 private fun Ask(item: HubState.Waiting, modifier: Modifier) = Card(modifier.fillMaxWidth()) {
     var whole by remember(item.command) { mutableStateOf(true) }
+    var wholeEnglish by remember(item.command) { mutableStateOf(true) }
     var armed by remember(item.key) { mutableStateOf(false) }
     LaunchedEffect(item.key) { delay(APPROVE_DELAY_MS); armed = true }
     Text(item.question?.title ?: t(item.asks), style = Type.captionStrong, color = colors.omp)
+    Original(if (item.question == null) original(item.asks) else item.question.english?.title)
     Text(item.title, style = Type.heading, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Text(
         item.question?.about ?: item.command, Modifier.padding(bottom = space8), style = if (item.question == null) Type.code else Type.body, color = colors.ink2,
         maxLines = COMMAND_LINES, overflow = TextOverflow.Ellipsis, onTextLayout = { whole = !it.hasVisualOverflow },
     )
+    item.question?.english?.about?.ifEmpty { null }?.let {
+        Text(it, Modifier.padding(bottom = space8), style = Type.caption, color = colors.ink3, maxLines = COMMAND_LINES, overflow = TextOverflow.Ellipsis, onTextLayout = { shown -> wholeEnglish = !shown.hasVisualOverflow })
+    }
     val approve = item.approve
-    if (whole && approve != null) {
+    if (whole && wholeEnglish && approve != null) {
         val view = LocalView.current
         val open = withHaptic(onClick = item.open)
+        // Where the app cannot tell what a command does, allowing is not what stands out.
+        val unsure = item.question?.known == false
         CompositionLocalProvider(LocalTap provides Tap.None) {
             Pair(t("approval.view"), open, t("approval.allow_once"), {
                 if (armed) {
                     view.feel(Tap.Allow)
                     approve()
                 }
-            })
+            }, startKind = if (unsure) ButtonKind.Primary else ButtonKind.Quiet, endKind = if (unsure) ButtonKind.Quiet else ButtonKind.Primary,
+                startOriginal = original("approval.view"), endOriginal = original("approval.allow_once"))
         }
-    } else OmpButton(t("approval.view"), item.open)
+    } else DecisionButton("approval.view", item.open)
 }
 
 /** The one row with an outline: it is the agent that hands out the work, not one more conversation. */

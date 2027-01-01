@@ -31,7 +31,11 @@ private const val REST = """[^;&|\n]*"""
 private val OUTSIDE = Regex("""\b(?:curl|wget|ssh|scp|sftp|rsync|nc|telnet|gh)\b|git\b$REST\bpush\b|https?://|wss?://""")
 
 /** A question in the user's words: what happens, and what is known about it. Not [known] when the app could not tell what the command does or to what. */
-class Question(val title: String, val about: String, val known: Boolean)
+class Question(
+    val title: String, val about: String, val known: Boolean,
+    /** The same in English, to show beside the words of a language pack. */
+    val english: Question? = null,
+)
 
 /** Longer lines are not searched: the patterns would take too long. */
 private const val LONGEST = 4_000
@@ -41,6 +45,15 @@ private val ADDRESS = Regex("""(?:https?|wss?)://([^/\s'"`?#<>)]+)""")
 
 /** Made from the command itself, not from what the agent says about it. What cannot be told is said to be unknown. */
 internal fun Language.question(command: String, folder: String? = null): Question {
+    val question = question(command, folder) { key, args -> text(key, *args) }
+    if (builtIn) return question
+    var worded = false
+    val english = question(command, folder) { key, args -> original(key, *args)?.also { worded = true } ?: englishText(key, *args) }
+    return if (worded) Question(question.title, question.about, question.known, english) else question
+}
+
+private fun question(command: String, folder: String?, say: (String, Array<out Pair<String, Any>>) -> String): Question {
+    fun text(key: String, vararg args: Pair<String, Any>) = say(key, args)
     // No pattern spans lines, so a long script is searched line by line.
     val lines = if (command.length > LONGEST_SCRIPT) emptyList() else command.replace("\\\n", " ").lines()
     if (lines.isEmpty() || lines.any { it.length > LONGEST }) return Question(text("approval.ask.unknown"), text("approval.ask.unknown_why"), known = false)

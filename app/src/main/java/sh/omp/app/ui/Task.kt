@@ -184,6 +184,7 @@ import androidx.compose.ui.text.style.TextAlign
 import kotlin.math.abs
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.drawWithContent
+import sh.omp.app.i18n.original
 import sh.omp.app.i18n.say
 import sh.omp.app.i18n.t
 import java.util.WeakHashMap
@@ -1183,10 +1184,12 @@ private fun ColumnScope.Permission(prompt: PermissionPrompt, waiting: Int, onRed
         )
         if (waiting > 1) Text(t("approval.number", "index" to 1, "count" to waiting), Modifier.padding(horizontal = space4), style = Type.captionNumber, color = colors.ink3)
     }
+    Original(if (question == null) original(prompt.kind.title) else question.english?.title, Modifier.padding(horizontal = space4))
     val about = question?.about ?: if (prompt.kind == PermissionPrompt.Kind.Delete) t("approval.delete_warning") else prompt.why
     if (!about.isNullOrBlank()) Text(
         about, Modifier.heightIn(max = 200.dp).verticalScroll(aboutScroll).padding(horizontal = space4), style = Type.body, color = colors.ink2,
     )
+    Original(if (question == null && prompt.kind == PermissionPrompt.Kind.Delete) original("approval.delete_warning") else question?.english?.about, Modifier.padding(horizontal = space4))
     // The agent's own words may not match what it runs, so they are marked as its own.
     if (question != null && !prompt.why.isNullOrBlank()) Text(
         t("approval.agent_says", "why" to prompt.why), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.ink3, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -1199,17 +1202,17 @@ private fun ColumnScope.Permission(prompt: PermissionPrompt, waiting: Int, onRed
         // Where the app cannot tell what a command does, allowing is not what stands out.
         val unsure = question?.known == false
         val no = if (unsure) ButtonKind.Primary else ButtonKind.Quiet
-        option("allow_once")?.let { OmpButton(t("approval.allow_once"), { choose(it) }, enabled = read, kind = if (unsure) ButtonKind.Quiet else ButtonKind.Primary) }
+        option("allow_once")?.let { DecisionButton("approval.allow_once", { choose(it) }, enabled = read, kind = if (unsure) ButtonKind.Quiet else ButtonKind.Primary) }
         val always = option("allow_always")
-        if (always != null) Pair(t("approval.deny"), { choose(option("reject_once")) }, t("approval.allow_task"), { if (read) choose(always) }, startKind = no, endKind = ButtonKind.Quiet)
-        else OmpButton(t("approval.deny"), { choose(option("reject_once")) }, kind = no)
-        if (prompt.remember != null) OmpButton(t("approval.allow_project"), {
+        if (always != null) Pair(t("approval.deny"), { choose(option("reject_once")) }, t("approval.allow_task"), { if (read) choose(always) }, startKind = no, endKind = ButtonKind.Quiet, startOriginal = original("approval.deny"), endOriginal = original("approval.allow_task"))
+        else DecisionButton("approval.deny", { choose(option("reject_once")) }, kind = no)
+        if (prompt.remember != null) DecisionButton("approval.allow_project", {
             if (armed) {
                 haptic.feel(Tap.Allow)
                 prompt.allowAlways()
             }
         }, enabled = read, kind = ButtonKind.Quiet)
-        OmpButton(t("approval.redirect"), { choose(option("reject_once")); if (armed) onRedirect() }, kind = ButtonKind.Text)
+        DecisionButton("approval.redirect", { choose(option("reject_once")); if (armed) onRedirect() }, kind = ButtonKind.Text)
     }
 }
 

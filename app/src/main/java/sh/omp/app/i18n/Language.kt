@@ -153,7 +153,9 @@ class Language internal constructor(
      * A user pack could swap "allow" and "deny", so approval wording is never shown on its own.
      */
     fun original(key: String, vararg args: Pair<String, Any>): String? {
-        if (builtIn || !isProtected(key) || key !in own.strings) return null
+        if (builtIn || !isProtected(key)) return null
+        // A pack may fall back to another one the user added.
+        if (chain.first { key in it.strings || it === english }.let { it === english || it.id == BUILT_IN }) return null
         val pattern = english.strings[key] ?: return null
         return fill(pattern, english.locale, args)
     }
@@ -162,4 +164,9 @@ class Language internal constructor(
         if ('{' !in pattern) pattern else formatter.format(pattern, locale, mapOf(*args))
 
     private fun isProtected(key: String) = key.startsWith("approval.") || key.startsWith("screen_control.")
+
+    private companion object {
+        /** The one besides English that comes with the app; no added pack can take its id. */
+        const val BUILT_IN = "ko"
+    }
 }

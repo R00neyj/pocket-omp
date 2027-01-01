@@ -14,6 +14,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import sh.omp.app.acp.question
 import sh.omp.app.i18n.Languages
 import sh.omp.app.i18n.MessageFormatter
 import sh.omp.app.i18n.PackException
@@ -107,6 +108,29 @@ class LanguageTest {
         assertEquals(strings("en").getValue("approval.deny"), japanese.original("approval.deny"))
         assertNull(japanese.original("hub.input"))
         assertNull(languages.select("ko").original("approval.deny"))
+    }
+
+    @Test
+    fun aQuestionWordedByAPackComesWithItsEnglish() {
+        val languages = languages()
+        val japanese = languages.add(pack(""""approval.ask.files":"保存しますか?""""))
+        val question = japanese.question("rm a.txt", "/p")
+        assertEquals("保存しますか?", question.title)
+        assertEquals(strings("en").getValue("approval.ask.files"), question.english?.title)
+        assertEquals(languages.select("en").question("rm a.txt", "/p").about, question.english?.about)
+        assertNull(languages.select("ko").question("rm a.txt", "/p").english)
+        // Nothing of this one is the pack's own.
+        assertNull(japanese.question("git push --force").english)
+    }
+
+    @Test
+    fun aPackBehindAnotherIsNotTrustedEither() {
+        val languages = languages()
+        languages.add(pack(""""approval.deny":"許可"""", id = "aa"))
+        val front = languages.add("""{"format":1,"id":"bb","name":"b","fallback":"aa","strings":{}}""".encodeToByteArray())
+        assertEquals("許可", front.text("approval.deny"))
+        assertEquals(strings("en").getValue("approval.deny"), front.original("approval.deny"))
+        assertNull(front.original("approval.allow_once"))
     }
 
     @Test

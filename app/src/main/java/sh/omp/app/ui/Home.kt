@@ -68,6 +68,7 @@ import sh.omp.app.acp.mergeSessions
 import sh.omp.app.companion.Briefing
 import sh.omp.app.companion.Shared
 import sh.omp.app.i18n.LocalLanguage
+import sh.omp.app.i18n.original
 import sh.omp.app.i18n.t
 import sh.omp.app.screen.ScreenService
 import sh.omp.app.update.Updates
@@ -331,10 +332,12 @@ private fun ControlQuestion(onAllow: () -> Unit, onRefuse: () -> Unit) {
     PickSheet(t("screen_control.turn_on_title"), onRefuse) {
         item {
             Column(Modifier.padding(horizontal = space12), Arrangement.spacedBy(space8)) {
+                Original(original("screen_control.turn_on_title"))
                 Text(t("screen_control.intro"), style = Type.body, color = colors.ink2)
+                Original(original("screen_control.intro"))
                 Text(t("screen_control.caution") + "\n" + t("screen_control.note.restart"), style = Type.caption, color = colors.ink3)
-                OmpButton(t("screen_control.turn_on"), { if (armed) onAllow() })
-                OmpButton(t("screen_control.refuse"), onRefuse, kind = ButtonKind.Quiet)
+                DecisionButton("screen_control.turn_on", { if (armed) onAllow() })
+                DecisionButton("screen_control.refuse", onRefuse, kind = ButtonKind.Quiet)
             }
         }
     }

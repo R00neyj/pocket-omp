@@ -186,7 +186,12 @@ class ScreenService : AccessibilityService() {
     private var ownTouchUntil = 0L
 
     private fun text(key: String, vararg args: Pair<String, Any>) = language.text("screen_control.$key", *args)
-    private val stopAction get() = ControlWindow.Action(text("stop")) {
+
+    /** The button named by [key]. */
+    private fun action(key: String, primary: Boolean = false, allows: Boolean = primary, run: () -> Unit) =
+        ControlWindow.Action(language.text(key), primary, allows, language.original(key), run)
+
+    private val stopAction get() = action("screen_control.stop") {
         setControl(false)
         (application as App).agents.forEach { it.cancelAll() }
     }
@@ -259,12 +264,12 @@ class ScreenService : AccessibilityService() {
         if (body.isNotEmpty()) body.append('\n')
         body.append(card.what)
         window.handOver(text("handover_title"), text("handover_note"), body, listOf(
-            ControlWindow.Action(text("handover_back")) {
+            action("screen_control.handover_back") {
                 handedFrom?.let { (application as App).route.value = it }
                 // Coming to the front releases the hand-over.
                 openApp()
             },
-            ControlWindow.Action(text("handover_ok"), primary = true, allows = false) {
+            action("screen_control.handover_ok", primary = true, allows = false) {
                 folded = true
                 showHandover()
             },
@@ -300,7 +305,7 @@ class ScreenService : AccessibilityService() {
     }
 
     private fun showPaused() {
-        window.show(pausedText.first, pausedText.second, PlanetState.Wait, listOf(stopAction, ControlWindow.Action(text("resume"), primary = true, run = ::goOn)))
+        window.show(pausedText.first, pausedText.second, PlanetState.Wait, listOf(stopAction, action("screen_control.resume", primary = true, run = ::goOn)))
         waitForQuiet()
     }
 
@@ -321,13 +326,13 @@ class ScreenService : AccessibilityService() {
     private fun openApp() = startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     private fun showWaiting() =
-        window.show(text("waiting"), text("waiting_why"), PlanetState.Wait, listOf(ControlWindow.Action(text("view"), primary = true, run = ::openApp)))
+        window.show(text("waiting"), text("waiting_why"), PlanetState.Wait, listOf(action("screen_control.view", primary = true, run = ::openApp)))
 
     /** A button of a question the card asks from now on. */
-    private fun answer(label: String, primary: Boolean, allows: Boolean = primary, decide: () -> Unit): ControlWindow.Action {
+    private fun answer(key: String, primary: Boolean, allows: Boolean = primary, decide: () -> Unit): ControlWindow.Action {
         // A finger, or a gesture of the agent's, aimed at what was there before must not decide.
         val armed = SystemClock.uptimeMillis() + ARM_MS
-        return ControlWindow.Action(label, primary, allows) {
+        return action(key, primary, allows) {
             if (locked) openApp() // The card also shows over the lock screen, where anyone could press it.
             else if (SystemClock.uptimeMillis() >= armed) decide()
         }
@@ -335,7 +340,6 @@ class ScreenService : AccessibilityService() {
 
     private fun showApproval(prompt: PermissionPrompt) {
         window.unmark()
-        fun action(label: String, primary: Boolean, allows: Boolean, decide: () -> Unit) = answer(language.text(label), primary, allows, decide)
         fun reply(kind: String) { prompt.reply(prompt.options.firstOrNull { it.kind == kind }?.id) }
         val delete = prompt.kind == PermissionPrompt.Kind.Delete
         val question = prompt.command?.let { language.question(it, prompt.folder) }
@@ -343,15 +347,19 @@ class ScreenService : AccessibilityService() {
         // command itself is then left to the app: scrolling past its code would teach nobody anything.
         val long = question?.about?.takeIf { it.length > ABOUT_FITS || it.count { c -> c == '\n' } > 2 }
         val sure = question?.known != false
+        val english = question?.english
+        val original = if (question != null) listOfNotNull(english?.title, english?.about.takeIf { long == null })
+        else listOfNotNull(language.original(prompt.kind.title), if (delete) language.original("approval.delete_warning") else null)
         window.show(
             question?.title ?: language.text(prompt.kind.title),
             if (long != null) "" else question?.about ?: if (delete) language.text("approval.delete_warning") else prompt.why.orEmpty(), PlanetState.Wait,
             listOfNotNull(
-                action("approval.deny", primary = !sure, allows = false) { reply("reject_once") },
-                if (prompt.remember == null) null else action("approval.allow_always", primary = false, allows = true) { prompt.allowAlways() },
-                action("approval.allow_once", primary = sure, allows = true) { reply("allow_once") },
+                answer("approval.deny", primary = !sure, allows = false) { reply("reject_once") },
+                if (prompt.remember == null) null else answer("approval.allow_always", primary = false, allows = true) { prompt.allowAlways() },
+                answer("approval.allow_once", primary = sure, allows = true) { reply("allow_once") },
             ),
-            long ?: prompt.detail, unfold = question?.takeIf { long == null }?.let { language.text("approval.details") }, reads = long != null || prompt.kind == PermissionPrompt.Kind.Send,
+            long?.let { listOfNotNull(it, english?.about).joinToString("\n\n") } ?: prompt.detail, unfold = question?.takeIf { long == null }?.let { language.text("approval.details") }, reads = long != null || prompt.kind == PermissionPrompt.Kind.Send,
+            original = original.filter(String::isNotEmpty).joinToString("\n").ifEmpty { null },
         )
     }
 
@@ -460,9 +468,9 @@ class ScreenService : AccessibilityService() {
             question = asked
             val name = appName(app)
             window.show(text("ask", "app" to name), text("ask_why"), PlanetState.Wait, listOf(
-                answer(text("refuse"), primary = false) { asked.complete(false) },
-                answer(text("allow"), primary = true) { asked.complete(true) },
-            ))
+                answer("screen_control.refuse", primary = false) { asked.complete(false) },
+                answer("screen_control.allow", primary = true) { asked.complete(true) },
+            ), original = listOfNotNull(language.original("screen_control.ask", "app" to name), language.original("screen_control.ask_why")).joinToString("\n").ifEmpty { null })
             try {
                 withTimeoutOrNull(QUESTION_MS) { asked.await() }
             } finally {

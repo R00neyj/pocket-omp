@@ -37,8 +37,11 @@ import kotlin.math.roundToInt
  * Follows docs/design/screens/screen-control.md. Main thread only.
  */
 class ControlWindow(private val service: AccessibilityService, private val onTouchOutside: () -> Unit) {
-    /** [allows] marks the actions that say yes to a command, which must have been read to its end. */
-    class Action(val label: String, val primary: Boolean = false, val allows: Boolean = primary, val run: () -> Unit)
+    /**
+     * [allows] marks the actions that say yes to a command, which must have been read to its end. [original] is the
+     * English beside a word from a language pack.
+     */
+    class Action(val label: String, val primary: Boolean = false, val allows: Boolean = primary, val original: String? = null, val run: () -> Unit)
 
     private val windows = service.getSystemService(WindowManager::class.java)
     private val density = service.resources.displayMetrics.density
@@ -65,9 +68,10 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
 
     /**
      * With a [command] in view, an action that allows it first scrolls to its end. With [unfold], [title] and [detail]
-     * already say what it does, and it is shown when that word is pressed.
+     * already say what it does, and it is shown when that word is pressed. [original] is the English of a question whose
+     * words come from a language pack.
      */
-    fun show(title: String, detail: String, state: PlanetState, actions: List<Action>, command: String? = null, unfold: String? = null, reads: Boolean = false) {
+    fun show(title: String, detail: String, state: PlanetState, actions: List<Action>, command: String? = null, unfold: String? = null, reads: Boolean = false, original: String? = null) {
         // The frame is added first, so that it lies under the card.
         if (frame == null) removeCard()
         val around = frame ?: Frame().also {
@@ -82,7 +86,7 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
             frame = it
         }
         around.tint(if (state == PlanetState.Run) R.color.control_run else R.color.control_mark)
-        card(folded = false).update(title, detail, state, actions, command, unfold, reads)
+        card(folded = false).update(title, detail, state, actions, command, unfold, reads, original)
     }
 
     /** A step left to the user. No frame: the screen is theirs. [body] is read, not run. */
@@ -245,6 +249,7 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
         private val planet = PlanetView()
         private val title = label(15f, R.color.control_ink, 600, 2)
         private val detail = label(13f, R.color.control_ink2, 400, 4)
+        private val original = label(12f, R.color.control_ink2, 400, 8)
         private val unfold = label(13f, R.color.control_ink2, 600, 1).apply {
             gravity = Gravity.CENTER_VERTICAL
             minHeight = dp(48)
@@ -276,7 +281,8 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
         /** The finger is on the command, so moving it scrolls there instead of dragging the card. */
         private var scrolling = false
         private val buttons = LinearLayout(service).apply { gravity = Gravity.END }
-        private var labels = emptyList<String>()
+        /** What the buttons drawn now look like. */
+        private var drawn = emptyList<Triple<String, String?, Boolean>>()
         private var actions = emptyList<Action>()
         private val slop = ViewConfiguration.get(service).scaledTouchSlop
         private var downY = 0f
@@ -292,6 +298,7 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
             words.apply {
                 addView(title)
                 addView(detail, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+                addView(original, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
                 addView(unfold, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             }
             val top = LinearLayout(service).apply {
@@ -324,7 +331,7 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
             }
         }
 
-        fun update(title: String, detail: String, state: PlanetState, actions: List<Action>, command: CharSequence?, unfold: String?, reads: Boolean = false) {
+        fun update(title: String, detail: String, state: PlanetState, actions: List<Action>, command: CharSequence?, unfold: String?, reads: Boolean = false, original: String? = null) {
             this.reads = reads
             this.command.typeface = if (reads) this.title.typeface else Typeface.MONOSPACE
             words.layoutParams = (words.layoutParams as LayoutParams).apply {
@@ -334,6 +341,8 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
             if (this.title.text != title) this.title.text = title
             if (this.detail.text != detail) this.detail.text = detail
             this.detail.visibility = if (detail.isEmpty()) GONE else VISIBLE
+            this.original.text = original.orEmpty()
+            this.original.visibility = if (original == null) GONE else VISIBLE
             // One already unfolded stays so while the same command is shown again.
             val same = this.command.text.toString() == command?.toString().orEmpty()
             if (command == null || unfold == null || !same) {
@@ -348,16 +357,21 @@ class ControlWindow(private val service: AccessibilityService, private val onTou
             planet.show(state)
             buttons.visibility = if (actions.isEmpty()) GONE else VISIBLE
             this.actions = actions
-            if (labels == actions.map { it.label }) return
+            val looks = actions.map { Triple(it.label, it.original, it.primary) }
+            if (drawn == looks) return
             // Rebuilt only when they change, so a press under way is not lost.
-            labels = actions.map { it.label }
+            drawn = looks
             place(actions.size == 1)
             buttons.removeAllViews()
             actions.forEachIndexed { i, action ->
-                val button = label(15f, if (action.primary) R.color.control_card else R.color.control_ink, 600, 2).apply {
-                    text = action.label
+                val ink = if (action.primary) R.color.control_card else R.color.control_ink
+                val button = LinearLayout(service).apply {
+                    orientation = VERTICAL
                     gravity = Gravity.CENTER
-                    minHeight = dp(48)
+                    minimumHeight = dp(48)
+                    addView(label(15f, ink, 600, 2).apply { text = action.label; gravity = Gravity.CENTER })
+                    // Apart, so that no long word can push the English out of sight.
+                    action.original?.let { addView(label(12f, ink, 400, 2).apply { text = it; gravity = Gravity.CENTER }) }
                     setPadding(dp(16), dp(8), dp(16), dp(8))
                     background = rounded(color(if (action.primary) R.color.control_ink else R.color.control_raise), 12)
                     isClickable = true

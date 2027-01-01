@@ -31,6 +31,7 @@ import sh.omp.app.companion.MAX_SKILL_TEXT
 import sh.omp.app.companion.Skill
 import sh.omp.app.companion.SkillQuestion
 import sh.omp.app.i18n.LocalLanguage
+import sh.omp.app.i18n.original
 import sh.omp.app.i18n.t
 
 /** A built-in skill is named in the app's language; one of the user's own goes by what they or omp called it. */
@@ -125,13 +126,11 @@ internal fun SkillApproval(
     val change = question.change
     var armed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(300 + APPROVE_DELAY_MS); armed = true }
-    val title = t(
-        when {
-            change.remove -> if (change.builtin) "approval.skill.remove_change_title" else "approval.skill.delete_title"
-            change.new -> "approval.skill.new_title"
-            else -> "approval.skill.change_title"
-        },
-    )
+    val title = when {
+        change.remove -> if (change.builtin) "approval.skill.remove_change_title" else "approval.skill.delete_title"
+        change.new -> "approval.skill.new_title"
+        else -> "approval.skill.change_title"
+    }
     ModalBottomSheet(
         onDismiss, sheetState = feltSheetState(),
         containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
@@ -141,7 +140,8 @@ internal fun SkillApproval(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = space16, end = space16, bottom = space12),
                 Arrangement.spacedBy(space8),
             ) {
-                Text(title, Modifier.semantics { heading() }, style = Type.heading, color = colors.ink)
+                Text(t(title), Modifier.semantics { heading() }, style = Type.heading, color = colors.ink)
+                Original(original(title))
                 if (fromSync) Text(t("sync.skill_from"), style = Type.body, color = colors.ink)
                 val name = if (change.builtin) t("skill.${change.name}.name") + " (${change.name})" else change.name
                 val about = if (change.builtin) t("skill.${change.name}.description") else change.description
@@ -153,12 +153,12 @@ internal fun SkillApproval(
                 change.before?.let { Written(t(if (change.remove) "approval.skill.lost" else "approval.skill.before"), it) }
                 if (!change.remove) Text(t(if (fromSync) "sync.skill_note" else "approval.skill.note"), style = Type.caption, color = colors.ink2)
                 CompositionLocalProvider(LocalTap provides Tap.None) {
-                    OmpButton(
-                        t(if (!change.remove) "approval.skill.save" else if (change.builtin) "approval.skill.remove_change" else "approval.skill.delete"),
+                    DecisionButton(
+                        if (!change.remove) "approval.skill.save" else if (change.builtin) "approval.skill.remove_change" else "approval.skill.delete",
                         { if (armed) question.answer.complete(true) },
                     )
-                    OmpButton(
-                        t(if (change.remove) "approval.skill.keep" else "approval.skill.refuse"),
+                    DecisionButton(
+                        if (change.remove) "approval.skill.keep" else "approval.skill.refuse",
                         { question.answer.complete(false) }, kind = ButtonKind.Quiet,
                     )
                 }
