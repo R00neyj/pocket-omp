@@ -419,16 +419,19 @@ class ScreenService : AccessibilityService() {
         }
         if (looks) touched = false else {
             requireUntouched()
-            if (++actions > MAX_ACTIONS) {
-                withContext(Dispatchers.Main) { pause(text("many", "count" to MAX_ACTIONS), text("many_why"), goesOn = false) }
-                throw ScreenException("$MAX_ACTIONS actions in a row; the user was asked whether to go on. Call screen_read, which waits for them.")
-            }
+            count()
         }
         val root = root()
         visibleApps(root).forEach { permit(it) }
         announce(doing, root.packageName.toString())
         // The question may have taken a while.
         return root()
+    }
+
+    private suspend fun count() {
+        if (++actions <= MAX_ACTIONS) return
+        withContext(Dispatchers.Main) { pause(text("many", "count" to MAX_ACTIONS), text("many_why"), goesOn = false) }
+        throw ScreenException("$MAX_ACTIONS actions in a row; the user was asked whether to go on. Call screen_read, which waits for them.")
     }
 
     private fun requireUntouched() {
@@ -506,7 +509,9 @@ class ScreenService : AccessibilityService() {
 
     /** Split screen, pop-up and picture-in-picture put other apps within reach of a tap or a screenshot. */
     private fun visibleApps(root: AccessibilityNodeInfo): Set<String> =
-        windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.mapNotNullTo(HashSet()) { it.root?.packageName?.toString() } + root.packageName.toString()
+        appWindows().mapNotNullTo(HashSet()) { it.root?.packageName?.toString() } + root.packageName.toString()
+
+    private fun appWindows() = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
 
     private fun requireAllowed(app: String) {
         BlockedApps.refusal(app, packageName)?.let { throw ScreenException(it) }
@@ -537,6 +542,13 @@ class ScreenService : AccessibilityService() {
         }
         visit(root, false)
         return found
+    }
+
+    /** A picture holds every window, not only the one in front. */
+    private fun requireNoPassword(root: AccessibilityNodeInfo) {
+        if (showsPassword(root) || appWindows().any { window -> window.root?.let(::showsPassword) == true }) {
+            throw ScreenException("A password field is on screen, so no screenshot was taken. Use screen_read.")
+        }
     }
 
     suspend fun read(): Seen = withPicture(describe(step(text("reading"), looks = true)))
@@ -856,6 +868,9 @@ class ScreenService : AccessibilityService() {
     suspend fun key(name: String): Seen {
         val action = KEYS[name] ?: throw ScreenException("Unknown key: $name")
         requireUntouched()
+        count()
+        // Home is the way out of a blocked app; back would act inside it.
+        if (action == GLOBAL_ACTION_BACK) root()
         if (!performGlobalAction(action)) throw ScreenException("The system refused the key.")
         return after()
     }
@@ -924,7 +939,9 @@ class ScreenService : AccessibilityService() {
     }
 
     suspend fun screenshot(): ByteArray {
-        if (showsPassword(step(text("reading"), looks = true))) throw ScreenException("A password field is on screen, so no screenshot was taken. Use screen_read.")
+        val before = step(text("reading"), looks = true)
+        requireNoPassword(before)
+        val apps = visibleApps(before)
         var image: Bitmap? = null
         try {
             try {
@@ -933,6 +950,10 @@ class ScreenService : AccessibilityService() {
                 withTimeoutOrNull(HIDDEN_MS) { while (windows.any { it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }) delay(16) }
                 delay(80)
                 image = capture()
+                // Hiding the card took a while. What came up meanwhile is in the picture, and was not checked.
+                val now = root()
+                if (visibleApps(now) != apps) throw ScreenException("Another app came up while the screenshot was taken, so it was thrown away. Call screen_read.")
+                requireNoPassword(now)
             } finally {
                 withContext(NonCancellable + Dispatchers.Main) { window.setVisible(true) }
             }
