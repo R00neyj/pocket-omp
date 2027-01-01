@@ -40,10 +40,10 @@ export async function readJson<T>(path: string, fallback: T): Promise<T> {
 	}
 }
 
-export async function writeAtomic(path: string, content: string) {
+export async function writeAtomic(path: string, content: string, mode?: number) {
 	await mkdir(dirname(path), { recursive: true });
 	const temp = `${path}.${process.pid}.tmp`;
-	await writeFile(temp, content);
+	await writeFile(temp, content, { mode });
 	await rename(temp, path);
 }
 const writeJson = (path: string, value: unknown) => writeAtomic(path, `${JSON.stringify(value, null, 2)}\n`);

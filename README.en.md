@@ -23,6 +23,7 @@ An **unofficial** app for using [omp](https://omp.sh) on an Android phone, witho
 - **Control the screen:** reads and taps in the apps you allow. Touch the screen and it stops
 - **Pocket Pi, an agent:** one lasting chat that speaks up at the times you set, or when an app you chose sends a notification, and hands work to omp. You can rename it
 - **Connected services:** use Notion, Gmail, Google Drive and Docs in a conversation. They start read-only, and Gmail goes no further than drafts. Search for other services to add them. Google needs [a client you create yourself](docs/connections.md) (docs in Korean)
+- **With your computer:** install the [plugin](pc/README.en.md) for omp on your computer to share notes and to-dos with the phone and chat with Pocket Pi in a terminal
 - **Choice of engine:** use Google's Antigravity CLI (agy) instead of omp
 - **Korean and English:** add other languages with a [language pack](docs/design/foundations/i18n.md) (docs in Korean)
 
