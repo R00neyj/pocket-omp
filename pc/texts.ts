@@ -1,0 +1,98 @@
+// What the user reads, in the two languages of the phone app. What the model reads is English and stays beside its code.
+
+type Side = "mine" | "theirs";
+type Change = "deleted" | "new" | "changed";
+
+const en = {
+	held: (kind: "key" | "password", what: "memory" | "to-do") => `One ${what === "memory" ? "note" : "to-do"} looks like it holds a ${kind}, so it was not sent.`,
+	skipped: (count: number) => `Skipped ${count} file(s) in a wrong format.`,
+	offline: "Could not reach the repository; using the copy on this computer",
+	public: "The repository is public, so nothing was sent",
+	unverified: "Could not check that the repository is private, so nothing was sent",
+	format: "Nothing was changed because of the repository's format",
+	error: "Could not sync",
+	emptied: (side: Side) => `All notes and to-dos are gone ${side === "mine" ? "on this computer" : "in the repository"}`,
+	emptiedStopped: (side: Side) => `All notes and to-dos are gone ${side === "mine" ? "on this computer" : "in the repository"}, so syncing stopped. Use /pi-sync to choose what to do.`,
+	bringBack: "Bring back what is left",
+	deleteAll: "Delete everything",
+	later: "Later",
+	skillsWaiting: (count: number) => `${count} skill(s) wait for your review. Use /pi-sync to see them.`,
+	change: { deleted: "deleted", new: "new", changed: "changed" } as Record<Change, string>,
+	skillTitle: (name: string, change: string) => `Skill "${name}" (${change})`,
+	skillShadows: "Careful: a skill with this name is already there. If you apply this one, it is used instead.",
+	skillOld: "===== Now =====",
+	skillNew: "===== New =====",
+	skillRead: (name: string) => `${name}: read it and press Enter (edits are not used)`,
+	skillAsk: (name: string, change: string) => `Skill "${name}", ${change}. Apply it?`,
+	apply: "Apply",
+	refuse: "Refuse",
+	skillApplied: (name: string) => `Applied the skill ${name}. It is listed from the next conversation on.`,
+	notConnected: "Not connected. /pi-sync <owner>/<repo>",
+	synced: (repo: string) => `${repo} is synced.`,
+	counts: (notes: number, todos: number, skills: number) => `Notes: ${notes}, to-dos: ${todos}, skills to review: ${skills}`,
+	skillChanges: (count: number) => `${count} skill-changes file(s) belong to the skills built into the phone app and are not used on this computer.`,
+	repoPublic: "That repository is public. Only a private one can be used.",
+	repoUnknown: "Could not check that the repository is private. Try again later.",
+	connectFailed: "Not connected.",
+	homeReady: (folder: string, kept: boolean) => `${folder} is ready.${kept ? " The AGENTS.md that was there is unchanged." : ""}`,
+	homeOpen: "Type pocket-pi in a terminal to go on with your chat with Pocket Pi.",
+	homeOpenNew: "Type pocket-pi in a newly opened terminal to go on with your chat with Pocket Pi.",
+	homePath: (bin: string) => `Add ${bin} to PATH to open it with pocket-pi in a terminal.`,
+	homeConnect: "To share notes with your phone, connect with /pi-sync <owner>/<repo>.",
+	pathTitle: "Make pocket-pi work in every terminal?",
+	pathAsk: (bin: string, where: string | undefined) => `Adds ${bin} to ${where ? `PATH in ${where}` : "your user PATH"}.`,
+	pathFailed: (reason: string) => `Could not change PATH: ${reason}`,
+	description: "Share notes, to-dos and skills with Pocket Pi on your phone: <owner>/<repo> | home | off [delete]",
+	disconnected: (deleted: boolean) => `Disconnected. The copy on this computer ${deleted ? "was deleted too" : "is still there"}.`,
+};
+
+const ko: typeof en = {
+	held: (kind, what) => `비밀값(${kind === "key" ? "키" : "비밀번호"})으로 보이는 ${what === "memory" ? "메모" : "할 일"} 하나는 보내지 않았어요.`,
+	skipped: count => `형식에 맞지 않는 파일 ${count}개는 건너뛰었어요.`,
+	offline: "저장소에 연결하지 못해 이 컴퓨터의 사본을 써요",
+	public: "저장소가 공개 상태라 아무것도 보내지 않았어요",
+	unverified: "저장소가 비공개인지 확인하지 못해 보내지 않았어요",
+	format: "저장소 형식 때문에 아무것도 바꾸지 않았어요",
+	error: "동기화하지 못했어요",
+	emptied: side => `${side === "mine" ? "이 컴퓨터" : "저장소"}의 메모와 할 일이 모두 없어졌어요`,
+	emptiedStopped: side => `${side === "mine" ? "이 컴퓨터" : "저장소"}의 메모와 할 일이 모두 없어져서 멈췄어요. /pi-sync 로 어떻게 할지 골라 주세요.`,
+	bringBack: "남아 있는 것으로 되살리기",
+	deleteAll: "모두 삭제하기",
+	later: "나중에",
+	skillsWaiting: count => `확인을 기다리는 스킬이 ${count}개 있어요. /pi-sync 로 볼 수 있어요.`,
+	change: { deleted: "삭제", new: "새 스킬", changed: "변경" },
+	skillTitle: (name, change) => `스킬 "${name}" (${change})`,
+	skillShadows: "주의: 같은 이름의 스킬이 이미 있어요. 적용하면 이것이 대신 쓰여요.",
+	skillOld: "===== 지금 내용 =====",
+	skillNew: "===== 새 내용 =====",
+	skillRead: name => `${name}: 읽고 Enter (고친 내용은 반영되지 않아요)`,
+	skillAsk: (name, change) => `스킬 "${name}" ${change}, 적용할까요?`,
+	apply: "적용",
+	refuse: "거절",
+	skillApplied: name => `${name} 스킬을 적용했어요. 목록에는 새 대화부터 보여요.`,
+	notConnected: "연결되지 않았어요. /pi-sync <owner>/<repo>",
+	synced: repo => `${repo} 동기화했어요.`,
+	counts: (notes, todos, skills) => `메모 ${notes}개, 할 일 ${todos}개, 확인을 기다리는 스킬 ${skills}개`,
+	skillChanges: count => `skill-changes ${count}개는 폰 앱에 든 스킬용이라 이 컴퓨터에서는 쓰지 않아요.`,
+	repoPublic: "공개 저장소예요. 비공개 저장소만 쓸 수 있어요.",
+	repoUnknown: "비공개인지 확인하지 못했어요. 잠시 뒤에 다시 해 주세요.",
+	connectFailed: "연결하지 않았어요.",
+	homeReady: (folder, kept) => `${folder} 폴더를 준비했어요.${kept ? " 이미 있던 AGENTS.md는 그대로 뒀어요." : ""}`,
+	homeOpen: "터미널에서 pocket-pi 를 입력하면 포켓 파이와의 대화를 이어서 열어요.",
+	homeOpenNew: "터미널을 새로 열고 pocket-pi 를 입력하면 포켓 파이와의 대화를 이어서 열어요.",
+	homePath: bin => `${bin} 폴더를 PATH에 넣으면 터미널에서 pocket-pi 로 열 수 있어요.`,
+	homeConnect: "폰과 메모를 맞추려면 /pi-sync <owner>/<repo> 로 연결해 주세요.",
+	pathTitle: "어느 터미널에서나 pocket-pi 를 쓸 수 있게 할까요?",
+	pathAsk: (bin, where) => `${where ? `${where}의 PATH` : "사용자 PATH"}에 ${bin} 폴더를 더해요.`,
+	pathFailed: reason => `PATH를 바꾸지 못했어요: ${reason}`,
+	description: "폰의 포켓 파이와 메모·할 일·스킬 맞추기: <owner>/<repo> | home | off [delete]",
+	disconnected: deleted => `연결을 끊었어요. ${deleted ? "이 컴퓨터의 사본도 지웠어요." : "이 컴퓨터의 사본은 남아 있어요."}`,
+};
+
+/** The locale of the environment, or the system's when it names no language ("C", or Windows). */
+export function textsFor(env: Record<string, string | undefined>, system: string): typeof en {
+	const named = env.LC_ALL || env.LC_MESSAGES || env.LANG || "";
+	return (/^[a-z]{2,3}(?![a-z])/i.test(named) ? named : system).toLowerCase().startsWith("ko") ? ko : en;
+}
+
+export const texts = textsFor(process.env, Intl.DateTimeFormat().resolvedOptions().locale);

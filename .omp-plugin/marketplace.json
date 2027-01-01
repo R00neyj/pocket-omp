@@ -1,0 +1,16 @@
+{
+  "name": "pocket-omp",
+  "owner": { "name": "R00neyj" },
+  "metadata": { "description": "Pocket omp on your computer" },
+  "plugins": [
+    {
+      "name": "pi-sync",
+      "version": "0.1.0",
+      "description": "Share notes, to-dos and skills with Pocket Pi on your phone, and chat with it in a terminal",
+      "source": "./pc",
+      "homepage": "https://github.com/R00neyj/pocket-omp/tree/main/pc",
+      "license": "MIT",
+      "category": "productivity"
+    }
+  ]
+}

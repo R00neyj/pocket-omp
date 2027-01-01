@@ -1,7 +1,9 @@
 // The folder where omp is Pocket Pi on this computer, and the command that opens it.
 
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { execFile } from "node:child_process";
+import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { promisify } from "node:util";
 import { errorCode, writeAtomic } from "./sync.ts";
 
 const NAME = "pocket-pi";
@@ -24,14 +26,19 @@ The same assistant lives in an app on the user's phone. You share its notes, to-
 - If there is nothing to say, say so briefly. No filler, no flattery.
 `;
 
-const LAUNCHER = {
-	// %USERPROFILE% and not the path itself: cmd reads the file in the console's code page.
-	windows: `@echo off\r\nomp --cwd "%USERPROFILE%\\${NAME}" --continue %*\r\n`,
-	unix: `#!/bin/sh\nexec omp --cwd "$HOME/${NAME}" --continue "$@"\n`,
-};
+function launcher(windows: boolean, profile: string | undefined): string {
+	const omp = profile ? `omp --profile "${profile}"` : "omp";
+	return windows
+		? // %USERPROFILE% and not the path itself: cmd reads the file in the console's code page.
+			`@echo off\r\n${omp} --cwd "%USERPROFILE%\\${NAME}" --continue %*\r\n`
+		: `#!/bin/sh\nexec ${omp} --cwd "$HOME/${NAME}" --continue "$@"\n`;
+}
+
+/** The named profile whose agent directory this is: the extension and the login of one are not in another. */
+export const profileOf = (agentDir: string) => /[\\/]profiles[\\/]([\w.-]+)[\\/]agent[\\/]?$/.exec(agentDir)?.[1];
 
 /** Makes the folder and the command under the user's [home]. Instructions that are already there are the user's own. */
-export async function makeHome(home: string, windows: boolean): Promise<{ folder: string; kept: boolean; bin: string }> {
+export async function makeHome(home: string, windows: boolean, profile?: string): Promise<{ folder: string; kept: boolean; bin: string }> {
 	const folder = join(home, NAME);
 	await mkdir(folder, { recursive: true });
 	let kept = false;
@@ -42,6 +49,49 @@ export async function makeHome(home: string, windows: boolean): Promise<{ folder
 		kept = true;
 	}
 	const bin = join(home, ".local", "bin");
-	await writeAtomic(join(bin, windows ? `${NAME}.cmd` : NAME), windows ? LAUNCHER.windows : LAUNCHER.unix, 0o755);
+	await writeAtomic(join(bin, windows ? `${NAME}.cmd` : NAME), launcher(windows, profile), 0o755);
 	return { folder, kept, bin };
+}
+
+/** The file where the user's shell sets PATH, or undefined when it is not one known here. */
+export function shellFile(home: string, env: Record<string, string | undefined>, platform: string): string | undefined {
+	const shell = basename(env.SHELL ?? "");
+	if (shell === "zsh") return join(env.ZDOTDIR || home, ".zshrc");
+	// A login shell, as macOS opens them, does not read .bashrc.
+	if (shell === "bash" && platform === "linux") return join(home, ".bashrc");
+}
+
+const PATH_LINE = 'export PATH="$HOME/.local/bin:$PATH"';
+
+export async function addToShell(file: string) {
+	const text = await readFile(file, "utf8").catch(error => {
+		if (errorCode(error) === "ENOENT") return "";
+		throw error;
+	});
+	if (text.split(/\r?\n/).includes(PATH_LINE)) return;
+	await appendFile(file, `${text && !text.endsWith("\n") ? "\n" : ""}\n# ${NAME}\n${PATH_LINE}\n`);
+}
+
+/**
+ * Adds a folder to PATH in the registry [key] of the user. setx cuts PATH at 1024 characters, and .NET's own
+ * function would write the variables in it expanded; here that function only tells other programs of the change.
+ */
+const windowsPathScript = (key: string) => `
+$ErrorActionPreference = 'Stop'
+$bin = $env:POCKET_PI_BIN
+$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('${key}', $true)
+$old = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+$parts = @($old.Split(';') | Where-Object { $_ })
+if (-not ($parts | Where-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\\') -ieq $bin })) {
+  $key.SetValue('Path', (($parts + $bin) -join ';'), 'ExpandString')
+  [Environment]::SetEnvironmentVariable('POCKET_PI_BIN', $null, 'User')
+}
+`;
+
+export async function addToWindowsPath(bin: string, key = "Environment") {
+	await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", windowsPathScript(key)], {
+		env: { ...process.env, POCKET_PI_BIN: bin },
+		windowsHide: true,
+		timeout: 30_000,
+	});
 }
