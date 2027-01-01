@@ -195,10 +195,17 @@ class Screen(private val helper: Helper, private val store: Store, private val l
         _question.value = question
         try {
             // Right away where the user is looking at this or the omp app. Elsewhere, or when they leave it open, a notification.
-            if (!showAtOnce()) helper.notices.ask(question)
-            val answer = question.answer.get(QUESTION_S, TimeUnit.SECONDS) ?: throw Trouble("STOPPED")
-            return answer
-        } catch (_: TimeoutException) {
+            var shown = showAtOnce()
+            if (!shown) helper.notices.ask(question)
+            for (waited in LOOK_S..QUESTION_S step LOOK_S) {
+                try {
+                    return question.answer.get(LOOK_S, TimeUnit.SECONDS) ?: throw Trouble("STOPPED")
+                } catch (_: TimeoutException) {
+                    // The notification is easily missed, so it comes up as soon as they return to one of the two apps.
+                    if (!shown) shown = showAtOnce()
+                    if (!shown && waited == REMIND_S) helper.notices.ask(question)
+                }
+            }
             throw Trouble("UNANSWERED", question.app)
         } finally {
             _question.value = null
@@ -286,6 +293,10 @@ class Screen(private val helper: Helper, private val store: Store, private val l
         const val PROTOCOL = 1
         private const val MAX_ACTIONS = 100
         private const val QUESTION_S = 120L
+        /** How often to look whether the user came back while a question waits. */
+        private const val LOOK_S = 2L
+        /** When an unanswered notification pops up once more. */
+        private const val REMIND_S = 30L
         private val ABOUT_APP = setOf("BLOCKED", "REFUSED", "UNANSWERED")
         private val KNOWN = ABOUT_APP + setOf("OFF", "NOT_SET_UP", "WITH_USER", "LOCKED", "SCREEN_OFF", "STOPPED", "LOOK_FIRST")
     }
