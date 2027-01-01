@@ -4,7 +4,7 @@ plugins {
 }
 
 // The release tag is this with a "v" in front; see docs/release.md.
-val appVersion = "0.1.5"
+val appVersion = "0.1.9"
 // -Pdev builds an app of its own, to try things beside the real one without touching its data.
 val dev = providers.gradleProperty("dev").isPresent
 val releaseKeystore: String? = System.getenv("OMP_KEYSTORE_FILE")?.takeIf { it.isNotEmpty() }
@@ -16,7 +16,6 @@ android {
         // Must stay exactly as long as "com.termux": package binaries are relocated in place.
         applicationId = if (dev) "sh.omp.dev" else "sh.omp.app"
         manifestPlaceholders["label"] = if (dev) "omp dev" else "@string/app_name"
-        manifestPlaceholders["control"] = if (dev) "omp dev 화면 조작" else "omp 화면 조작"
         minSdk = 30
         // 29+ forbids exec() of files in the app data directory, which is where omp lives.
         targetSdk = 28
@@ -41,6 +40,8 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    // Libraries ship strings in about 80 languages; the app's own resources have these two.
+    androidResources { localeFilters += listOf("en", "ko") }
     buildFeatures {
         compose = true
         buildConfig = true

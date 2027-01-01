@@ -8,8 +8,58 @@ import androidx.compose.runtime.setValue
 import kotlinx.serialization.json.JsonObject
 import sh.omp.app.companion.AppContext
 import sh.omp.app.companion.News
+import java.math.BigInteger
+import java.security.MessageDigest
 
-data class Diff(val path: String, val old: String?, val new: String)
+/** Enough of a text to tell whether a file still holds exactly it, without keeping it. */
+data class Fingerprint(val bytes: Long, val sha256: String) {
+    companion object {
+        fun of(content: ByteArray) = Fingerprint(content.size.toLong(), BigInteger(1, MessageDigest.getInstance("SHA-256").digest(content)).toString(16))
+        fun of(text: String) = of(text.toByteArray())
+    }
+}
+
+/**
+ * [old] and [new] may be cut down to what is shown; [whole] then is all of the new text, and [counts] the lines
+ * added and removed before the cut.
+ */
+data class Diff(val path: String, val old: String?, val new: String, val whole: Fingerprint? = null, val counts: Pair<Int, Int>? = null)
+
+/** changedLines, which draws and counts a diff, looks at no more changed lines than this. */
+private const val LINES_SHOWN = 200
+
+/** A diff that changedLines reads the same as the whole texts, without holding all of them. */
+internal fun compactDiff(path: String, old: String?, new: String): Diff {
+    val before = if (old.isNullOrEmpty()) emptyList() else old.lines()
+    val after = if (new.isEmpty()) emptyList() else new.lines()
+    val shorter = minOf(before.size, after.size)
+    var head = 0
+    while (head < shorter && before[head] == after[head]) head++
+    var tail = 0
+    while (tail < shorter - head && before[before.size - 1 - tail] == after[after.size - 1 - tail]) tail++
+    var removed = before.subList(head, before.size - tail)
+    var added = after.subList(head, after.size - tail)
+    val counts = added.size to removed.size
+    if (removed.size >= LINES_SHOWN) {
+        removed = removed.subList(0, LINES_SHOWN)
+        added = emptyList()
+    } else if (added.size > LINES_SHOWN - removed.size) {
+        var end = LINES_SHOWN - removed.size
+        // Ending on the same line, the two would lose it as one they have in common. A lone empty line would be lost too.
+        while (end < added.size && (added[end - 1] == removed.lastOrNull() || end == 1 && added[0].isEmpty())) end++
+        added = added.subList(0, end)
+    }
+    // A lone empty line would read as no text at all, so it keeps a common neighbour, which must not be a lone empty line either.
+    if (removed.singleOrNull() == "" || added.singleOrNull() == "") {
+        // Where only an empty line came or went, the line after it is not empty: it would have been the common one.
+        val following = before.subList(before.size - tail, before.size).take(1)
+        val preceding = if (tail > 0) emptyList() else before.subList(before.subList(0, head).indexOfLast(String::isNotEmpty).coerceAtLeast(0), head)
+        removed = preceding + removed + following
+        added = preceding + added + following
+    }
+    val shown = added.joinToString("\n")
+    return Diff(path, old?.let { removed.joinToString("\n") }, shown, if (shown == new) null else Fingerprint.of(new), counts)
+}
 
 sealed interface Entry {
     /** [at] is known for messages sent with the time, which only the assistant's are. */
@@ -38,6 +88,8 @@ sealed interface Entry {
         /** For a call to a connected service: its id, and which of its tools. */
         val service: String? = null,
         val action: String? = null,
+        /** All of the file at [path], from a call that wrote it whole: omp sends no diff for that. */
+        val wrote: Fingerprint? = null,
     ) : Entry {
         val running get() = status == "pending" || status == "in_progress"
     }
@@ -57,7 +109,16 @@ data class ConfigOption(val id: String, val name: String, val category: String?,
     val currentName get() = choices.firstOrNull { it.value == current }?.name ?: current
 }
 data class Command(val name: String, val description: String, val hint: String?)
-data class Usage(val used: Int, val size: Int, val cost: Double?)
+data class Usage(val used: Int, val size: Int, val cost: Double?) {
+    /** omp's own levels: a share or a number of tokens, whichever comes first. */
+    val fill get() = when {
+        used >= 500_000 || size > 0 && used >= size * 0.9 -> Fill.Full
+        used >= 150_000 || size > 0 && used >= size * 0.5 -> Fill.Much
+        else -> Fill.Fine
+    }
+}
+
+enum class Fill { Fine, Much, Full }
 
 private const val STEPS_KEPT = 50
 
@@ -189,7 +250,7 @@ class Transcript {
             .filter { it.isNotEmpty() && it != title.trimEnd() }
             .distinct().joinToString("\n")
         val diffs = content.filter { it.string("type") == "diff" }
-            .map { Diff(it.string("path").orEmpty(), it.string("oldText"), it.string("newText").orEmpty()) }
+            .map { compactDiff(it.string("path").orEmpty(), it.string("oldText"), it.string("newText").orEmpty()) }
         val input = update.obj("rawInput")?.takeIf { "service_" in title }
         val next = old.copy(
             title = title,
@@ -201,6 +262,7 @@ class Transcript {
             diffs = diffs.ifEmpty { old.diffs },
             intent = update.obj("_meta")?.string("intent") ?: old.intent,
             path = update.objects("locations").firstOrNull()?.string("path") ?: old.path,
+            wrote = update.takeIf { it.string("kind") == "edit" }?.obj("rawInput")?.string("content")?.let { Fingerprint.of(it) } ?: old.wrote,
         )
         val now = if (live) System.currentTimeMillis() else null
         val timed = next.copy(startedAt = next.startedAt ?: now.takeIf { at < 0 }, endedAt = next.endedAt ?: now.takeIf { !next.running })

@@ -1,5 +1,8 @@
 package sh.omp.app
 
+import sh.omp.app.ui.Limits
+import sh.omp.app.acp.Limit
+import sh.omp.app.acp.AccountLimits
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,6 +19,7 @@ import sh.omp.app.acp.Entry
 import sh.omp.app.acp.PermissionPrompt
 import sh.omp.app.acp.Prompt
 import sh.omp.app.acp.Transcript
+import sh.omp.app.i18n.t
 import sh.omp.app.ui.Composer
 import sh.omp.app.ui.Hub
 import sh.omp.app.ui.HubState
@@ -71,9 +75,17 @@ fun TaskSample(name: String) {
         }
     }
     TaskScreen(
-        TaskView(transcript, running, System.currentTimeMillis() - 72_000, prompts, draft.takeIf { name != "task-new" }),
+        TaskView(transcript, running, System.currentTimeMillis() - 72_000, prompts, draft.takeIf { name != "task-new" }, limits = { delay(500); LIMITS }),
         TaskActions({}, { draft = it }, { text, _ -> transcript.entries += Entry.User(text) }, {}, { _, _ -> }, {}),
     )
+}
+
+internal val LIMITS = (System.currentTimeMillis() + 7_500_000).let { soon ->
+    Limits(listOf(AccountLimits("anthropic", "me@example.com", listOf(
+        Limit("Claude 5 Hour", null, 0.62, null, null, "percent", soon),
+        Limit("Claude 7 Day", null, 0.07, null, null, "percent", soon + 300_000_000),
+        Limit("Extra usage", null, null, 4.5, null, "usd", null),
+    ))))
 }
 
 /** The hub of the README's picture. */
@@ -88,7 +100,7 @@ internal fun ShowHub(korean: Boolean) {
                 HubState.Done("a", say("회의록 정리", "Meeting notes"), say("답변 완료", "Answered"), say("12분 전", "12 min ago")) {},
                 HubState.Done("b", say("README 다듬기", "Polish the README"), say("파일 2개 변경", "2 files changed"), say("오전 9:20", "9:20 AM")) {},
             ),
-            assistant = HubState.Assistant(say("파이", "Pi"), say("오후 3시 회의 30분 전이에요", "Your 3 PM meeting starts in 30 minutes"), say("방금", "now"), 1, false) {},
+            assistant = HubState.Assistant(say("포켓 파이", "Pocket Pi"), say("오후 3시 회의 30분 전이에요", "Your 3 PM meeting starts in 30 minutes"), say("방금", "now"), 1, false) {},
         )
     }
     Hub(state, {}, {}) { SampleComposer("my-app") }
@@ -108,6 +120,10 @@ private fun Transcript.fill(name: String) {
         usage(967_000, 1_000_000, 1234.5)
         return
     }
+    if (name == "task-draw") {
+        entries += Entry.Agent(DRAWN, null)
+        return
+    }
     entries += Entry.User("환불 금액이 음수로 나오는 문제를 고치고 배포해 줘")
     entries += tool(1, "Edit refund.ts", "refund.ts 수정", kind = "edit", diffs = listOf(Diff("src/refund.ts", "a\n  total - discount - discount\nb", "a\n  total - discount\nb")))
     entries += tool(2, "npm test", "테스트 실행", output = "24 passed")
@@ -120,6 +136,38 @@ private fun Transcript.fill(name: String) {
     usage(420_000, 1_000_000, 1.84)
 }
 
+/** Diagrams and formulas, the last of each written wrong. */
+private val DRAWN = """
+질량과 에너지는 ${'$'}E=mc^2${'$'}이고, ${'$'}\frac{a}{b}${'$'}처럼 높은 것과 ${'$'}\sum_{i=1}^n x_i${'$'}도 줄 안에 들어가요. 값은 ${'$'}5예요.
+
+${'$'}${'$'}
+\int_0^\infty e^{-x^2}\,dx=\frac{\sqrt{\pi}}{2},\quad f(x)=\begin{cases}1&\text{양수일 때}\\0&\text{그 외}\end{cases}
+${'$'}${'$'}
+
+```mermaid
+flowchart LR
+  A[요청] --> B{되돌릴 수 있나}
+  B -->|예| C[바로 실행]
+  B -->|아니요| D[묻기]
+  D -->|허용| C
+```
+
+```mermaid
+sequenceDiagram
+  participant U as 사용자
+  participant P as 포켓 파이
+  U->>P: 아침 소식
+  P-->>U: 오늘 할 일
+```
+
+틀린 식 ${'$'}\frac{a}{${'$'}
+
+```mermaid
+이건 도표가 아님
+둘째 줄
+```
+""".trimIndent()
+
 @Composable
 fun SampleComposer(name: String = "아주-긴-이름의-프로젝트-very-long-name") {
     val transcript = remember { Transcript().apply { options("Claude Opus 5.6") } }
@@ -127,5 +175,5 @@ fun SampleComposer(name: String = "아주-긴-이름의-프로젝트-very-long-n
     val root = remember { File("/projects") }
     var project by remember { mutableStateOf(File(root, name)) }
     val projects = Projects(root, project) { project = it }
-    Composer(transcript, false, draft, projects.hint(), { draft = it }, { _, _ -> draft = "" }, {}, { _, _ -> }, projects = projects)
+    Composer(transcript, false, draft, t("hub.input"), { draft = it }, { _, _ -> draft = "" }, {}, { _, _ -> }, projects = projects)
 }

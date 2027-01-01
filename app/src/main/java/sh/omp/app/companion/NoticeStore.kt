@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import sh.omp.app.hideSecrets
 import sh.omp.app.screen.BlockedApps
 import java.io.File
@@ -18,8 +19,12 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 
 /** What became of a notice. [Read] does not tell whether it was answered. */
 enum class Seen { Unread, Read, Answered }
@@ -29,9 +34,16 @@ data class Notice(val app: String, val appName: String, val title: String, val t
 /** How a notice's state is written for the agent. */
 internal val Seen.word get() = name.lowercase()
 
-/** What the briefing is told: answered conversations are done with. */
-internal fun briefLines(notices: List<Notice>): List<String> =
-    notices.filter { it.seen != Seen.Answered }.map { "${it.appName} [${it.seen.word}] · ${it.title}: ${it.text}" }
+/**
+ * What the briefing is told: answered conversations are done with. The time tells a message from before the user said they
+ * answered from one that came after. Of a long conversation the end stays, which is new.
+ */
+internal fun briefLines(notices: List<Notice>, zone: ZoneId = ZoneId.systemDefault()): List<String> =
+    notices.filter { it.seen != Seen.Answered }.map { "${NOTICE_TIME.format(it.at.atZone(zone))} ${it.appName} [${it.seen.word}] · ${it.title}: ${it.text.takeLast(NOTICE_TEXT)}" }
+
+private val NOTICE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+/** The briefing cuts each line at its end. */
+private const val NOTICE_TEXT = 200
 
 /** Opened, or taken back by its own app. Swiping it away says nothing about having read it. */
 private fun meansRead(reason: Int) = reason == NotificationListenerService.REASON_CLICK ||
@@ -63,6 +75,11 @@ internal const val MAX_NOTICES = 500
 internal val NOTICE_AGE: Duration = Duration.ofDays(7)
 private const val MAX_TITLE = 200
 private const val MAX_TEXT = 1000
+
+/** Raise when [hideSecrets] learns new shapes: files written under an older number are hidden again when loaded. */
+private const val HIDING_VERSION = 1
+/** A burst of notifications is written once, this long after its first. */
+private const val WRITE_DELAY_MS = 2000L
 
 private val CODE_WORDS = Regex(
     "인증|확인\\s*(번호|코드)|보안\\s*(번호|코드)|승인\\s*번호|일회용\\s*(비밀번호|암호)|OTP|" +
@@ -146,45 +163,76 @@ internal fun JsonElement?.objects(): List<JsonObject> = (this as? JsonArray)?.fi
 
 /**
  * The notices of the apps the user chose, kept for 7 days. Nothing is chosen at first. Safe to call from any
- * thread; the file is written on [writer], in order.
+ * thread; the file is read and written on [writer], in order, or read by the first caller if that comes sooner.
+ * [later] runs a write that may wait, on [writer] as well.
  */
 class NoticeStore internal constructor(
     private val file: File,
     private val self: String,
     private val now: () -> Instant,
     private val writer: Executor,
+    private val later: (Runnable) -> Unit = writer::execute,
 ) {
-    constructor(context: Context) : this(
-        File(context.filesDir, "companion/notices.json"), context.packageName, Instant::now, Executors.newSingleThreadExecutor(),
+    constructor(context: Context) : this(context, Executors.newSingleThreadScheduledExecutor())
+
+    private constructor(context: Context, writer: ScheduledExecutorService) : this(
+        File(context.filesDir, "companion/notices.json"), context.packageName, Instant::now, writer,
+        { writer.schedule(it, WRITE_DELAY_MS, TimeUnit.MILLISECONDS) },
     )
 
     private val chosen = MutableStateFlow<Set<String>>(emptySet())
-    val apps: StateFlow<Set<String>> = chosen
+    val apps: StateFlow<Set<String>>
+        get() {
+            load()
+            return chosen
+        }
     private var entries: List<Stored> = emptyList()
+    @Volatile
+    private var loaded = false
+    /** There are changes the file does not have yet. */
+    private var dirty = false
+    /** A write given to [later] has not run yet. */
+    private var waiting = false
 
     init {
-        val root = file.readJson()
-        chosen.value = (root?.get("apps") as? JsonArray)?.mapNotNull { it.string() }?.toSet().orEmpty()
-        val loaded = root?.get("notices").objects().mapNotNull { o ->
+        // Ahead of the first use, so that starting the app does not wait for the file.
+        writer.execute(::load)
+    }
+
+    private fun load() {
+        if (loaded) return
+        synchronized(this) {
+            if (loaded) return
+            read()
+            loaded = true
+        }
+    }
+
+    private fun read() {
+        val root = file.readJson() ?: return
+        chosen.value = (root["apps"] as? JsonArray)?.mapNotNull { it.string() }?.toSet().orEmpty()
+        val outdated = ((root["hiding"] as? JsonPrimitive)?.intOrNull ?: 0) < HIDING_VERSION
+        fun JsonElement?.hidden() = string().orEmpty().let { if (outdated) hideSecrets(it) else it }
+        val stored = root["notices"].objects()
+        val read = stored.mapNotNull { o ->
             val at = o["at"].string()?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return@mapNotNull null
             Stored(
                 o["key"].string() ?: return@mapNotNull null,
                 Notice(
-                    o["app"].string() ?: return@mapNotNull null, o["name"].string().orEmpty(),
-                    // Stored by an earlier version, which hid nothing.
-                    hideSecrets(o["title"].string().orEmpty()), hideSecrets(o["text"].string().orEmpty()), at,
+                    o["app"].string() ?: return@mapNotNull null, o["name"].string().orEmpty(), o["title"].hidden(), o["text"].hidden(), at,
                     Seen.entries.firstOrNull { it.word == o["state"].string() } ?: Seen.Unread,
                 ),
             )
         }
-        entries = pruned(loaded, now())
-        val stored = root?.get("notices").objects()
-        if (entries.size != stored.size || loaded.zip(stored).any { (e, o) -> e.notice.title != o["title"].string().orEmpty() || e.notice.text != o["text"].string().orEmpty() }) save()
+        entries = pruned(read, now())
+        // At once, since the file may still hold what is to be hidden or dropped.
+        if (outdated || entries.size != stored.size) save(promptly = true)
     }
 
     /** Returns what is new in it, or null when it is not kept, only shown again or answered by the user. */
     @Synchronized
     fun add(posted: Posted): Notice? {
+        load()
         // Hidden before anything is cut, which could leave half a key that no pattern knows.
         val title = hideSecrets(posted.title).take(MAX_TITLE)
         // Also when the reply itself is not kept, the conversation up to it is answered.
@@ -206,6 +254,7 @@ class NoticeStore internal constructor(
     /** The notification [key] went away for [reason], one of [NotificationListenerService]'s. */
     @Synchronized
     fun removed(key: String, reason: Int) {
+        load()
         if (meansRead(reason)) mark({ it.key == key && it.notice.seen == Seen.Unread }, Seen.Read)
     }
 
@@ -222,6 +271,7 @@ class NoticeStore internal constructor(
     /** Oldest first. */
     @Synchronized
     fun recent(since: Instant): List<Notice> {
+        load()
         val kept = pruned(entries, now())
         if (kept.size != entries.size) {
             entries = kept
@@ -236,48 +286,72 @@ class NoticeStore internal constructor(
      */
     @Synchronized
     fun setChosen(app: String, on: Boolean, warned: Boolean = false) {
+        load()
         if (on && (app == self || !BlockedApps.mayReadNotices(app) || (BlockedApps.isMoney(app) && !warned))) return
         chosen.value = if (on) chosen.value + app else chosen.value - app
         if (!on) entries = entries.filter { it.notice.app != app }
-        save()
+        save(promptly = true)
     }
 
     /** Deletes every stored notice; the chosen apps stay. */
     @Synchronized
     fun forget() {
+        load()
         entries = emptyList()
-        save()
+        save(promptly = true)
     }
 
-    private fun save() {
-        val apps = chosen.value
-        val list = entries
-        writer.execute {
-            val json = JsonObject(
-                mapOf(
-                    "apps" to JsonArray(apps.map(::JsonPrimitive)),
-                    "notices" to JsonArray(
-                        list.map {
-                            JsonObject(
-                                listOfNotNull(
-                                    "key" to JsonPrimitive(it.key),
-                                    "app" to JsonPrimitive(it.notice.app),
-                                    "name" to JsonPrimitive(it.notice.appName),
-                                    "title" to JsonPrimitive(it.notice.title),
-                                    "text" to JsonPrimitive(it.notice.text),
-                                    "at" to JsonPrimitive(it.notice.at.toString()),
-                                    ("state" to JsonPrimitive(it.notice.seen.word)).takeIf { _ -> it.notice.seen != Seen.Unread },
-                                ).toMap(),
-                            )
-                        },
-                    ),
-                ),
+    /** With [promptly] for what the user did or deleted, which must not be lost with the process. */
+    private fun save(promptly: Boolean = false) {
+        dirty = true
+        if (promptly) {
+            writer.execute(::write)
+        } else if (!waiting) {
+            waiting = true
+            later(
+                Runnable {
+                    synchronized(this) { waiting = false }
+                    write()
+                },
             )
-            try {
-                file.replaceWith(json.toString())
-            } catch (_: IOException) {
-                // A full disk; the next notice writes everything again.
-            }
+        }
+    }
+
+    /** On [writer] only. */
+    private fun write() {
+        val apps: Set<String>
+        val list: List<Stored>
+        synchronized(this) {
+            if (!dirty) return
+            dirty = false
+            apps = chosen.value
+            list = entries
+        }
+        val json = JsonObject(
+            mapOf(
+                "hiding" to JsonPrimitive(HIDING_VERSION),
+                "apps" to JsonArray(apps.map(::JsonPrimitive)),
+                "notices" to JsonArray(
+                    list.map {
+                        JsonObject(
+                            listOfNotNull(
+                                "key" to JsonPrimitive(it.key),
+                                "app" to JsonPrimitive(it.notice.app),
+                                "name" to JsonPrimitive(it.notice.appName),
+                                "title" to JsonPrimitive(it.notice.title),
+                                "text" to JsonPrimitive(it.notice.text),
+                                "at" to JsonPrimitive(it.notice.at.toString()),
+                                ("state" to JsonPrimitive(it.notice.seen.word)).takeIf { _ -> it.notice.seen != Seen.Unread },
+                            ).toMap(),
+                        )
+                    },
+                ),
+            ),
+        )
+        try {
+            file.replaceWith(json.toString())
+        } catch (_: IOException) {
+            // A full disk; the next notice writes everything again.
         }
     }
 }

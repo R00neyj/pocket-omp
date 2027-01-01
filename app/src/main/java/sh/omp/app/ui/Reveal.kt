@@ -18,6 +18,7 @@ data class Revealed(val end: Int, val fresh: Int)
 class Reveal(private var end: Int) {
     private val recent = IntArray(FADE_TICKS)
     private var tick = 0
+    private val characters = BreakIterator.getCharacterInstance()
 
     val settled get() = recent.all { it == 0 }
 
@@ -28,7 +29,7 @@ class Reveal(private var end: Int) {
         val waiting = text.length - end
         if (waiting > 0) {
             // Whole characters only: a joined emoji or a syllable must not appear in parts.
-            val characters = BreakIterator.getCharacterInstance().apply { setText(text) }
+            characters.setText(text)
             val next = characters.following((end + maxOf(MIN_STEP, (waiting + CATCH_UP - 1) / CATCH_UP) - 1).coerceAtMost(text.length - 1))
             end = if (next == BreakIterator.DONE) text.length else next
         }

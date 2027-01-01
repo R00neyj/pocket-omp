@@ -6,6 +6,9 @@ import android.content.Context
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
@@ -71,6 +74,8 @@ sealed interface Block {
     data class Item(val marker: String, val indent: Int, val text: String, val done: Boolean? = null) : Block
 
     data class Code(val text: String, val language: String = "") : Block
+    /** TeX on lines of its own. */
+    data class Math(val text: String) : Block
     /** [kind] is set for GitHub's alerts, such as "warning". */
     data class Quote(val kind: String?, val blocks: List<Block>) : Block
     data object Rule : Block
@@ -90,7 +95,16 @@ private val ITEM = Regex("^(\\s*)([-*+]|\\d+[.)])\\s+(.*)")
 // Not CommonMark on purpose: bold and italics must render with a Korean particle attached (**"결제"**를), and
 // `\w` would count Hangul on Android, so italics only refuse ASCII word characters as neighbours.
 private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)|(?<![A-Za-z0-9_*])\\*([^*\\s][^*]*)\\*(?![A-Za-z0-9_])|<?(https?://$URL_PART+)>?" +
-    "|~~(.+?)~~|\\[\\^([^\\]\\s]+)]|!\\[([^\\]]*)]\\(([^)\\s]+)(?:\\s+\"[^\"]*\")?\\)")
+    "|~~(.+?)~~|\\[\\^([^\\]\\s]+)]|!\\[([^\\]]*)]\\(([^)\\s]+)(?:\\s+\"[^\"]*\")?\\)" +
+    // Formulas. A dollar beside a space, a digit or a word is money or a shell variable. The last form is not GitHub's, but models write it.
+    // \x24 is the dollar, which Kotlin would read as the start of a name.
+    """|(?<![\\\x24])\x24\x24([^\x24]+)\x24\x24|(?<![\\\x24A-Za-z0-9])\x24`([^`]+)`\x24""" +
+    """|(?<![\\\x24A-Za-z0-9])\x24(?![\s\x24])((?:\\.|[^\x24\\\n`])+)(?<!\s)\x24(?![A-Za-z0-9\x24])|\\\((.+?)\\\)""")
+
+/** The TeX of a match of [INLINE], or null when it is something else. */
+private fun formula(match: MatchResult): String? = match.groupValues.drop(FORMULA_GROUPS).firstOrNull(String::isNotEmpty)?.trim()?.ifEmpty { null }
+
+private const val FORMULA_GROUPS = 11
 
 /**
  * A Korean particle follows an address without a space, so Hangul ends one, except where a name in it begins.
@@ -186,10 +200,17 @@ private fun alignments(line: String): List<Block.Align>? {
 private fun startsBlock(line: String) = line.trimStart().startsWith("```") || line.trimStart().startsWith(">") || HEADER.containsMatchIn(line) || ITEM.containsMatchIn(line)
 
 /** For one line in a list, where the marks would only be noise. */
-internal fun plainText(source: String): String = INLINE.replace(source.lineSequence().joinToString("\n") { it.replace(LEADING, "") }) { match ->
+internal fun plainText(source: String): String = INLINE.replace(source.lineSequence().mapNotNull(::unmarked).joinToString("\n")) { match ->
     val (code, bold, label, _, italic, _, struck, note, alt, picture) = match.destructured
     if (note.isNotEmpty()) "" else if (picture.isNotEmpty()) alt
     else code.ifEmpty { bold.ifEmpty { label.ifEmpty { italic.ifEmpty { struck.ifEmpty { match.value } } } } }
+}
+
+/** Null for a line that only draws something. */
+private fun unmarked(line: String): String? {
+    if (RULE.matches(line)) return null
+    val row = (if (line.trimStart().startsWith("|")) cells(line) else null) ?: return line.replace(LEADING, "")
+    return if (row.all(DELIMITER::matches)) null else row.filter(String::isNotBlank).joinToString(" · ")
 }
 
 private val LEADING = Regex("^\\s*(#{1,6}\\s+|[-*+]\\s+|>\\s?)")
@@ -208,7 +229,50 @@ private const val DEEPEST = 8
 
 fun parseMarkdown(source: String): List<Block> = parse(source, 0)
 
-private fun parse(source: String, depth: Int): List<Block> {
+/**
+ * [parseMarkdown] for a text that grows at its end. Nothing after a blank line outside every fence, quote and
+ * details can change what stands before it, so that part is parsed once.
+ */
+internal class StreamingMarkdown {
+    private var settled = ""
+    private val done = ArrayList<Block>()
+
+    fun blocks(source: String): List<Block> {
+        if (!source.startsWith(settled)) {
+            settled = ""
+            done.clear()
+        }
+        val tail = source.substring(settled.length)
+        var lines = 0
+        var count = 0
+        val open = parse(tail, 0) { line, blocks ->
+            lines = line
+            count = blocks
+        }
+        val all = ArrayList<Block>(done.size + open.size)
+        all.addAll(done)
+        all.addAll(open)
+        if (lines > 0) {
+            done.addAll(open.subList(0, count))
+            settled = source.substring(0, settled.length + lineStart(tail, lines))
+        }
+        return all
+    }
+}
+
+/** Where line [index] of [text] begins, the lines being those of [String.lines]. */
+private fun lineStart(text: String, index: Int): Int {
+    var at = 0
+    repeat(index) {
+        while (text[at] != '\n' && text[at] != '\r') at++
+        if (text[at] == '\r' && at + 1 < text.length && text[at + 1] == '\n') at++
+        at++
+    }
+    return at
+}
+
+/** [settle] hears of each finished blank line at this level: the lines and blocks up to it are final. */
+private fun parse(source: String, depth: Int, settle: ((lines: Int, blocks: Int) -> Unit)? = null): List<Block> {
     val blocks = ArrayList<Block>()
     val paragraph = ArrayList<String>()
     fun flush() {
@@ -229,8 +293,23 @@ private fun parse(source: String, depth: Int): List<Block> {
             // An unclosed fence is one still streaming in.
             while (i < lines.size && !(lines[i].trim().startsWith(fence) && lines[i].trim().all { it == '`' })) code += lines[i++]
             i++
-            blocks += Block.Code(code.joinToString("\n"), language)
+            val text = code.joinToString("\n")
+            blocks += if (language.equals("math", ignoreCase = true)) Block.Math(text) else Block.Code(text, language)
             continue
+        }
+        val mathEnd = if (trimmed.startsWith("$$")) "$$" else if (trimmed.startsWith("\\[")) "\\]" else null
+        if (mathEnd != null) {
+            // A blank line ends TeX too, so what is not closed by then is only text.
+            val body = StringBuilder(trimmed.drop(2))
+            var next = i
+            while (body.indexOf(mathEnd) < 0 && next < lines.size && lines[next].isNotBlank()) body.append('\n').append(lines[next++])
+            val end = body.indexOf(mathEnd)
+            if (end >= 0 && body.substring(end + 2).isBlank() && body.substring(0, end).isNotBlank()) {
+                flush()
+                i = next
+                blocks += Block.Math(body.substring(0, end).trim())
+                continue
+            }
         }
         if (depth < DEEPEST && QUOTE.containsMatchIn(line)) {
             flush()
@@ -283,7 +362,10 @@ private fun parse(source: String, depth: Int): List<Block> {
         val item = ITEM.find(line)
         val note = FOOTNOTE.find(line)
         when {
-            line.isBlank() -> flush()
+            line.isBlank() -> {
+                flush()
+                if (i < lines.size) settle?.invoke(i, blocks.size)
+            }
             RULE.matches(line) -> {
                 flush()
                 blocks += Block.Rule
@@ -320,7 +402,9 @@ internal fun inline(text: String, colors: Colors, fresh: Int = 0, ink: Color = c
         append(text, at, match.range.first)
         at = match.range.last + 1
         val (code, bold, label, url, italic, bare, struck, note, alt, picture) = match.destructured
+        val formula = formula(match)
         when {
+            formula != null -> appendInlineContent(FORMULA + formula, match.value)
             code.isNotEmpty() -> withStyle(SpanStyle(fontFamily = Type.code.fontFamily, fontSize = Type.code.fontSize, background = colors.card)) {
                 if (ADDRESS.matches(code) && trimAddress(code) == code) link(code, code) else append(code)
             }
@@ -385,45 +469,63 @@ internal fun LinkSheet(url: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun Blocks(source: String, modifier: Modifier, fresh: Int) = Blocks(remember(source) { parseMarkdown(source) }, modifier, fresh)
+private fun Blocks(source: String, modifier: Modifier, fresh: Int) {
+    val markdown = remember { StreamingMarkdown() }
+    Blocks(remember(source) { markdown.blocks(source) }, modifier, fresh)
+}
+
+/** A long document: only the blocks on screen are composed. */
+@Composable
+internal fun LazyMarkdown(blocks: List<Block>, modifier: Modifier, header: (@Composable () -> Unit)? = null) = AskBeforeOpening {
+    LazyColumn(modifier, contentPadding = PaddingValues(space16)) {
+        if (header != null) item { header() }
+        items(blocks.size) { BlockView(blocks[it], blocks.getOrNull(it - 1), 0) }
+    }
+}
 
 @Composable
 private fun Blocks(blocks: List<Block>, modifier: Modifier, fresh: Int) {
-    val colors = colors
     Column(modifier) {
-        blocks.forEachIndexed { i, block ->
-            // 8 between paragraphs, 4 between list lines, and 8 more above a heading.
-            val top = when {
-                i == 0 -> 0.dp
-                block is Block.Item && blocks[i - 1] is Block.Item -> space4
-                block is Block.Header -> space16
-                else -> space8
-            }
-            val spaced = Modifier.padding(top = top)
-            val fading = if (i == blocks.lastIndex) fresh else 0
-            when (block) {
-                is Block.Paragraph -> Text(remember(block, colors, fading) { inline(block.text, colors, fading) }, spaced, style = Type.body)
-                is Block.Header -> Text(remember(block, colors, fading) { inline(block.text, colors, fading) }, spaced, style = Type.bodyStrong)
-                is Block.Item -> Row(Modifier.padding(start = space16 * block.indent, top = top)) {
-                    // Bullets sit in the 16dp list indent; a longer number widens it.
-                    if (block.done == null) Text(block.marker, Modifier.widthIn(min = space16).padding(end = space4), color = colors.ink3, style = Type.body)
-                    else Icon(
-                        if (block.done) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, t(if (block.done) "markdown.done" else "markdown.open"),
-                        Modifier.padding(top = 3.dp, end = space8).size(16.dp), tint = colors.ink3,
-                    )
-                    Text(remember(block, colors, fading) { inline(block.text, colors, fading) }, style = Type.body)
-                }
-                is Block.Code -> CodeBlock(block, spaced)
-                is Block.Quote -> Quote(block, spaced, fading)
-                is Block.Details -> Details(block, spaced, fading)
-                is Block.Rule -> HorizontalDivider(Modifier.padding(top = top + space4, bottom = space4), color = colors.line)
-                is Block.Footnote -> Text(
-                    remember(block, colors) { inline("[^${block.name}] ${block.text}", colors, 0, colors.ink3) }, spaced, style = Type.caption, color = colors.ink3,
-                )
-                is Block.Picture -> Picture(block.path, block.alt, spaced)
-                is Block.Table -> Table(block, spaced, fading)
-            }
+        blocks.forEachIndexed { i, block -> BlockView(block, blocks.getOrNull(i - 1), if (i == blocks.lastIndex) fresh else 0) }
+    }
+}
+
+@Composable
+private fun BlockView(block: Block, previous: Block?, fading: Int) {
+    val colors = colors
+    // 8 between paragraphs, 4 between list lines, and 8 more above a heading; less above one within a part.
+    val top = when {
+        previous == null -> 0.dp
+        block is Block.Item && previous is Block.Item -> space4
+        block is Block.Header -> if (block.level < 3) space16 else space12
+        else -> space8
+    }
+    val spaced = Modifier.padding(top = top)
+    when (block) {
+        is Block.Paragraph -> TalkText(remember(block, colors, fading) { inline(block.text, colors, fading) }, spaced, style = Type.body)
+        is Block.Header -> TalkText(
+            remember(block, colors, fading) { inline(block.text, colors, fading) }, spaced, style = Type.bodyStrong,
+            color = if (block.level < 3) Color.Unspecified else colors.ink2,
+        )
+        is Block.Item -> Row(Modifier.padding(start = space16 * block.indent, top = top)) {
+            // Bullets sit in the 16dp list indent; a longer number widens it.
+            if (block.done == null) Text(block.marker, Modifier.widthIn(min = space16).padding(end = space4), color = colors.ink3, style = Type.body)
+            else Icon(
+                if (block.done) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, t(if (block.done) "markdown.done" else "markdown.open"),
+                Modifier.padding(top = 3.dp, end = space8).size(16.dp), tint = colors.ink3,
+            )
+            TalkText(remember(block, colors, fading) { inline(block.text, colors, fading) }, style = Type.body)
         }
+        is Block.Code -> if (block.language.equals("mermaid", ignoreCase = true)) Diagram(block.text, spaced) { CodeBlock(block, spaced) } else CodeBlock(block, spaced)
+        is Block.Math -> Formula(block.text, spaced)
+        is Block.Quote -> Quote(block, spaced, fading)
+        is Block.Details -> Details(block, spaced, fading)
+        is Block.Rule -> HorizontalDivider(Modifier.padding(top = top + space4, bottom = space4), color = colors.line)
+        is Block.Footnote -> TalkText(
+            remember(block, colors) { inline("[^${block.name}] ${block.text}", colors, 0, colors.ink3) }, spaced, style = Type.caption, color = colors.ink3,
+        )
+        is Block.Picture -> Picture(block.path, block.alt, spaced)
+        is Block.Table -> Table(block, spaced, fading)
     }
 }
 
@@ -435,7 +537,7 @@ private fun CodeBlock(code: Block.Code, modifier: Modifier) = Column(modifier.fi
         Text(code.language, Modifier.weight(1f), style = Type.caption, color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
         CompositionLocalProvider(LocalContentColor provides colors.ink3) { OmpIconButton(Icons.Outlined.ContentCopy, t("markdown.copy_code"), { copy(context, code.text) }) }
     }
-    Text(
+    TalkText(
         remember(code, colors) { highlight(code.text, code.language, colors) },
         Modifier.fillMaxWidth().sideScroll().padding(start = space12, end = space12, bottom = space12), style = Type.code, softWrap = false,
     )
@@ -468,9 +570,9 @@ private fun Details(details: Block.Details, modifier: Modifier, fresh: Int) = Co
     ) {
         Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(16.dp), tint = colors.ink3)
         val summary = details.summary.ifEmpty { t("markdown.details") }
-        Text(remember(summary, colors) { inline(summary, colors) }, Modifier.weight(1f), style = Type.bodyStrong)
+        TalkText(remember(summary, colors) { inline(summary, colors) }, Modifier.weight(1f), style = Type.bodyStrong)
     }
-    if (open) Blocks(details.blocks, Modifier.padding(start = space24), fresh)
+    if (open || LocalFind.current != null) Blocks(details.blocks, Modifier.padding(start = space24), fresh)
 }
 
 internal fun copy(context: Context, text: String) {
@@ -519,7 +621,7 @@ private fun Table(table: Block.Table, modifier: Modifier, fresh: Int) {
                 val column = i % columns
                 // The row already speaks the text; a link stays reachable on its own.
                 val semantics = if (text.hasLinkAnnotations(0, text.length)) Modifier else Modifier.clearAndSetSemantics {}
-                Text(
+                TalkText(
                     text,
                     semantics.padding(
                         start = if (column == 0) 0.dp else space8,
@@ -528,12 +630,13 @@ private fun Table(table: Block.Table, modifier: Modifier, fresh: Int) {
                         bottom = space8,
                     ),
                     color = if (i < columns) colors.ink2 else colors.ink,
-                    textAlign = when (table.aligns[column]) {
-                        Block.Align.Start -> TextAlign.Start
-                        Block.Align.Center -> TextAlign.Center
-                        Block.Align.End -> TextAlign.End
-                    },
-                    style = if (i < columns) Type.captionStrong else Type.body,
+                    style = (if (i < columns) Type.captionStrong else Type.body).copy(
+                        textAlign = when (table.aligns[column]) {
+                            Block.Align.Start -> TextAlign.Start
+                            Block.Align.Center -> TextAlign.Center
+                            Block.Align.End -> TextAlign.End
+                        },
+                    ),
                 )
             }
         },

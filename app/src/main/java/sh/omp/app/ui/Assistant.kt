@@ -36,7 +36,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import sh.omp.app.App
 import sh.omp.app.acp.Entry
+import sh.omp.app.companion.Memories
 import sh.omp.app.companion.News
+import sh.omp.app.companion.isDream
 import sh.omp.app.companion.Schedule
 import sh.omp.app.companion.Watch
 import sh.omp.app.i18n.Language
@@ -73,6 +75,7 @@ class Assistant(
     val delegate: (News) -> Unit, val handled: (News) -> Unit, val settings: () -> Unit,
     /** How the composer begins, once; see [sh.omp.app.Quick]. */
     val start: String? = null, val started: () -> Unit = {},
+    val memories: Memories? = null,
 ) {
     /** The schedule a step has just made, which is shown as a card instead of a step. */
     internal fun schedule(entries: List<Entry>): Upcoming? {
@@ -177,13 +180,18 @@ internal fun WhenSaid(entry: Entry.User, lines: List<Line>, at: Int) {
 internal fun NewsCard(news: News, assistant: Assistant?) = Card(Modifier.fillMaxWidth()) {
     var later by remember(news.id) { mutableStateOf(false) }
     Text(news.title, style = Type.heading, color = colors.ink)
-    if (news.body.isNotBlank()) Text(news.body, style = Type.body, color = colors.ink2)
+    if (news.body.isNotBlank()) Markdown(news.body)
     news.late?.let { Text(t("omp.schedule.late", "duration" to Format.duration(it.toMillis(), LocalLanguage.current)), style = Type.caption, color = colors.ink3) }
     for (proposal in news.proposals) Column(Modifier.padding(top = space8)) {
         Text(proposal.title, style = Type.bodyStrong, color = if (proposal.done) colors.ink3 else colors.ink)
         // The whole request is shown: it was written from text others may have a hand in.
         Text(proposal.prompt, style = Type.caption, color = colors.ink3)
         if (proposal.done) Text(t("omp.delegated"), style = Type.caption, color = colors.run)
+    }
+    // There is nothing to deal with in a dream, only something to take back.
+    if (news.isDream()) {
+        assistant?.memories?.let { DreamtChanges(it, news.id) }
+        return@Card
     }
     val open = news.proposals.count { !it.done }
     if (news.handled) Text(t("omp.handled"), Modifier.padding(top = space4), style = Type.caption, color = colors.ink3)

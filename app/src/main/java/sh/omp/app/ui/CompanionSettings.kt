@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -76,30 +77,50 @@ private val CALENDAR = arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permi
 private class LaunchableApp(val id: String, val name: String)
 
 @Composable
-internal fun CompanionSettings(app: App, onBack: () -> Unit) {
-    var picking by rememberSaveable { mutableStateOf(false) }
+internal fun CompanionSettings(app: App, scroll: ScrollState, onOpen: (Sub) -> Unit, onBack: () -> Unit) {
+    val chosen by app.settings.companionName.collectAsState()
+    val name = chosen ?: t("omp.name")
+    SettingsPage(t("settings.companion", "name" to name), onBack, scroll) {
+        Named(app, chosen, name)
+        Text(t("companion.sent_to_ai"), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.ink2)
+        Morning(app)
+        LookingAfter(app)
+        NightTidying(app)
+        RowCard {
+            NavRow(t("settings.notes"), t("settings.notes_detail"), { onOpen(Sub.Notes) }, valueLines = 2)
+            NavRow(t("settings.access"), t("settings.access_detail"), { onOpen(Sub.Access) }, valueLines = 2)
+        }
+        Reach()
+    }
+}
+
+/** What the assistant keeps: apart from its settings, since this grows with use. */
+@Composable
+internal fun NotesPage(app: App, onBack: () -> Unit) {
     var skills by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState()
-    if (skills) {
-        SkillsPage(app) { skills = false }
-    } else if (picking) {
+    if (skills) SkillsPage(app) { skills = false }
+    else SettingsPage(t("settings.notes"), onBack, scroll) {
+        RowCard { NavRow(t("skills.title"), t("skills.detail"), { skills = true }) }
+        Planned(app)
+        ToDo(app)
+        Remembered(app)
+        Outline(app)
+    }
+}
+
+/** All the phone lets omp see and do. [first] holds the rows that lead to pages of their own. */
+@Composable
+internal fun AccessPage(app: App, onBack: () -> Unit, first: @Composable () -> Unit) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    if (picking) {
         BackHandler { picking = false }
         AppPicker(app) { picking = false }
-    } else {
-        val chosen by app.settings.companionName.collectAsState()
-        val name = chosen ?: t("omp.name")
-        SettingsPage(t("settings.companion", "name" to name), onBack, scroll) {
-            Named(app, chosen, name)
-            Text(t("companion.sent_to_ai"), Modifier.padding(horizontal = space4), style = Type.caption, color = colors.ink2)
-            Morning(app)
-            LookingAfter(app)
-            AccessRows(app) { picking = true }
-            Reach()
-            Planned(app)
-            Card(Modifier.fillMaxWidth()) { NavRow(t("skills.title"), t("skills.detail"), { skills = true }) }
-            ToDo(app)
-            Remembered(app)
-        }
+    } else SettingsPage(t("settings.access"), onBack, scroll) {
+        first()
+        AccessRows(app) { picking = true }
+        PhoneStorage()
     }
 }
 
@@ -107,7 +128,7 @@ internal fun CompanionSettings(app: App, onBack: () -> Unit) {
 @Composable
 private fun Named(app: App, chosen: String?, name: String) {
     var editing by remember { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth()) { NavRow(t("companion.name"), name, { editing = true }) }
+    RowCard { NavRow(t("companion.name"), name, { editing = true }) }
     if (editing) ModalBottomSheet(
         { editing = false }, sheetState = feltSheetState(),
         containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
@@ -132,7 +153,7 @@ internal fun Morning(app: App) {
     val schedules by app.schedules.all.collectAsState()
     val morning = morningNews(schedules, LocalLanguage.current)
     var opened by remember { mutableStateOf<Editing?>(null) }
-    Card(Modifier.fillMaxWidth()) {
+    RowCard {
         MarkRow(Mark.Switch, t("companion.morning"), t("companion.morning_detail"), morning.enabled, { on ->
             app.schedules.add(morning.copy(enabled = on, zone = ZoneId.systemDefault()))
         })
@@ -151,7 +172,7 @@ private fun LookingAfter(app: App) {
         lookAfter.update(next)
         app.schedules.arm()
     }
-    Card(Modifier.fillMaxWidth()) {
+    RowCard {
         MarkRow(Mark.Switch, t("companion.care"), t("companion.care_detail"), care.on, { on -> change { it.copy(on = on) } })
         if (care.on) NavRow(t("companion.care_limit"), t("companion.care_times", "count" to care.limit), { picking = true })
     }
@@ -203,11 +224,11 @@ internal fun rememberAccess(): Access {
 @Composable
 private fun AccessRows(app: App, onPickApps: () -> Unit) {
     val access = rememberAccess()
-    Card(Modifier.fillMaxWidth()) {
+    RowCard {
         NavRow(t("companion.calendar"), t(if (access.calendar) "companion.allowed" else "companion.off"), access.changeCalendar)
     }
     val chosen by app.notices.apps.collectAsState()
-    Card(Modifier.fillMaxWidth()) {
+    RowCard {
         NavRow(t("companion.notices"), t(if (access.listening) "companion.allowed" else "companion.off"), access.changeNotices)
         if (access.listening) {
             NavRow(t("companion.apps"), t("companion.apps_count", "count" to chosen.size), onPickApps)
@@ -229,10 +250,10 @@ private fun Planned(app: App) {
     val planned = upcoming(app, schedules.filter { it.id != Schedule.MORNING })
     var shown by remember { mutableStateOf<Upcoming?>(null) }
     Heading(t("companion.planned"), Modifier.padding(horizontal = space4))
-    Card(Modifier.fillMaxWidth()) {
+    RowCard {
         if (planned.isEmpty()) Empty(t("companion.planned_empty"))
         planned.forEach { NavRow(it.name, it.detail, { shown = it }, valueLines = 4) }
-        if (watches.any { it.minutesBefore == null }) Text(t("watch.limit", "count" to WATCH_RUNS_A_DAY), style = Type.caption, color = colors.ink3)
+        if (watches.any { it.minutesBefore == null }) Text(t("watch.limit", "count" to WATCH_RUNS_A_DAY), Modifier.padding(bottom = space8), style = Type.caption, color = colors.ink3)
     }
     shown?.let { it.sheet { shown = null } }
 }
@@ -243,7 +264,7 @@ private fun Reach() {
     val context = LocalContext.current
     val label = t("omp.input", "name" to t("omp.name"))
     Heading(t("reach.title"), Modifier.padding(horizontal = space4))
-    Card(Modifier.fillMaxWidth()) {
+    RowCard {
         val widgets = AppWidgetManager.getInstance(context)
         if (widgets.isRequestPinAppWidgetSupported) NavRow(t("reach.widget"), null, {
             widgets.requestPinAppWidget(ComponentName(context, QuickWidget::class.java), null, null)
@@ -254,21 +275,25 @@ private fun Reach() {
             ) {}
         })
         NavRow(t("reach.assist"), null, { context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) })
-        Text(t("reach.assist_detail"), style = Type.caption, color = colors.ink3)
+        Text(t("reach.assist_detail"), Modifier.padding(bottom = space8), style = Type.caption, color = colors.ink3)
     }
 }
 
 @Composable
 private fun Remembered(app: App) {
     val memories by app.memories.all.collectAsState()
+    val past by app.memories.past.collectAsState()
     val language = LocalLanguage.current
+    var changes by remember { mutableStateOf(false) }
     Heading(t("companion.memories"), Modifier.padding(horizontal = space4))
-    Card(Modifier.fillMaxWidth()) {
+    RowCard {
         if (memories.isEmpty()) Empty(t("companion.memories_empty"))
         memories.asReversed().forEach {
             Removable(it.text, null, t("companion.remove")) { deleted(language, language.text("companion.removed_memory"), app.memories.remove(it.id)) }
         }
+        if (past.isNotEmpty()) NavRow(t("dream.changes"), t("dream.changes_count", "count" to past.size), { changes = true })
     }
+    if (changes) ChangesSheet(app.memories, null) { changes = false }
 }
 
 @Composable
@@ -278,7 +303,7 @@ private fun ToDo(app: App) {
     val language = LocalLanguage.current
     val dates = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(language.locale)
     Heading(t("companion.todos"), Modifier.padding(horizontal = space4))
-    Card(Modifier.fillMaxWidth()) {
+    RowCard {
         if (open.isEmpty()) Empty(t("companion.todos_empty"))
         open.forEach {
             Removable(it.text, it.due?.let { due -> t("companion.todo_due", "date" to dates.format(due)) }, t("companion.remove_todo")) {
@@ -289,7 +314,7 @@ private fun ToDo(app: App) {
 }
 
 @Composable
-private fun Removable(title: String, detail: String?, label: String, onRemove: () -> Unit) = Row(
+internal fun Removable(title: String, detail: String?, label: String, onRemove: () -> Unit) = Row(
     Modifier.fillMaxWidth().heightIn(min = 48.dp),
     Arrangement.spacedBy(space8), Alignment.CenterVertically,
 ) {

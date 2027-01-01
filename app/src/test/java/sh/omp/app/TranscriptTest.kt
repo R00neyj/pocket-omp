@@ -5,8 +5,13 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
+import sh.omp.app.acp.AgentTask
 import sh.omp.app.acp.Entry
+import sh.omp.app.acp.Fingerprint
 import sh.omp.app.acp.Transcript
+import sh.omp.app.acp.compactDiff
+import sh.omp.app.ui.changedLines
+import sh.omp.app.ui.changesIn
 
 class TranscriptTest {
     private val transcript = Transcript()
@@ -40,6 +45,54 @@ class TranscriptTest {
         transcript.entries += Entry.User("hi")
         chunk("user_message_chunk", "hi", "u")
         assertEquals(1, transcript.entries.size)
+    }
+
+    @Test
+    fun aCutDownDiffShowsTheSameLinesAndRemembersTheWholeText() {
+        val long = (1..500).joinToString("\n") { "line $it" }
+        val cases = listOf(
+            null to long,
+            long to "",
+            long to long.replace("line 250", "changed"),
+            long to long.replace("line 250\n", "line 250\n\n"),
+            "\n$long" to long,
+            "a\nx\nz" to "a\n" + "b\n".repeat(198) + "x\n" + "c\n".repeat(50) + "z",
+            "x" to "b\n".repeat(198) + "x\nx\nend",
+            // Room for one added line, and it is empty.
+            (1..199).joinToString("\n") { "old $it" } to "\nnew\nend",
+            "a\n" + (1..199).joinToString("\n") { "old $it" } + "\nz" to "a\n\nnew\nz",
+            // An empty line beside an empty one.
+            "x\n\nb" to "x\n\n\nb",
+            "x\n\n\nb" to "x\n\nb",
+            "x\n" to "x\n\n",
+            "\nb" to "\n\nb",
+            "\n" to "\n\n",
+            "x\n\n" to "x\n",
+        )
+        for ((old, new) in cases) {
+            val diff = compactDiff("f", old, new)
+            assertEquals(changedLines(old.orEmpty(), new), changesIn(diff))
+            assertEquals(Fingerprint.of(new), diff.whole ?: Fingerprint.of(diff.new))
+        }
+    }
+
+    @Test
+    fun aTaskUsesTheScreenUntilItSaysItIsDone() {
+        val task = AgentTask("a", "/")
+        fun call(title: String) { task.transcript.entries += Entry.Tool("t${task.transcript.entries.size}", title, "other", "completed") }
+        fun state() = task.usesScreen to task.leftScreen
+        call("bash")
+        assertEquals(false to false, state())
+        call("mcp__phone_app_open")
+        call("bash")
+        assertEquals(true to false, state())
+        call("mcp__phone_screen_done")
+        call("bash")
+        assertEquals(false to true, state())
+        call("mcp__phone_screen_read")
+        assertEquals(true to false, state())
+        task.transcript.entries += Entry.User("next")
+        assertEquals(false to false, state())
     }
 
     @Test

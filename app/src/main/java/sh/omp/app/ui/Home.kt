@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -37,7 +39,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,6 +128,11 @@ fun Home(app: App) {
         return
     }
     val view = LocalView.current
+    // A field that keeps the focus behind a sheet would bring its closed keyboard back with it.
+    val focused = LocalWindowInfo.current.isWindowFocused
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(focused) { if (!focused && !typing) focusManager.clearFocus() }
     LaunchedEffect(view) {
         merge(omp.moments, app.agy.moments).collect {
             view.feel(when (it) { Moment.Reply -> Tap.Reply; Moment.AgentReply -> Tap.Agent; Moment.Ask -> Tap.Ask; Moment.Fail -> Tap.Fail })
@@ -139,6 +148,10 @@ fun Home(app: App) {
     wanted?.let { ControlQuestion({ it.complete(true) }) { it.complete(false) } }
     val skillAsked by app.skills.asked.collectAsState()
     skillAsked?.let { key(it) { SkillApproval(it) } }
+    val syncAsked by app.sync.asked.collectAsState()
+    syncAsked?.let { key(it) { SyncApproval(it) } }
+    val eraseAsked by app.erasing.asked.collectAsState()
+    eraseAsked?.let { key(it) { EraseApproval(it) } }
     LaunchedEffect(omp) {
         omp.screens.collect {
             when (it) {
@@ -155,11 +168,19 @@ fun Home(app: App) {
     // Kept here, so that it survives a turn between one column and two.
     var draft by rememberSaveable { mutableStateOf("") }
     val pictures = remember { mutableStateListOf<Attachment>() }
+    val hubNotices = remember { Notices() }
+    val texts = remember { SessionTexts(app.environment.sessions) }
+    // The conversation a search was opened in, and the search.
+    var sought by rememberSaveable { mutableStateOf<kotlin.Pair<String, String>?>(null) }
+    LaunchedEffect(page) { if (page == Page.Hub) sought = null }
+    val language = LocalLanguage.current
+    val syncing = app.sync.view.collectAsState().value.state.connected
     val show: @Composable (Page) -> Unit = { shown ->
         when (shown) {
             Page.Hub -> Hub(
                 hubState(app, if (agyVersion != null) listOf(omp, app.agy) else listOf(omp), ::openOn), onSettings = { openSettings(Sub.List) },
-                onRetry = { omp.restart() },
+                onRetry = { omp.restart() }, pull = if (syncing) ({ synced(app.sync.pull(), hubNotices, language) { openSettings(Sub.Sync) } }) else null, notices = hubNotices,
+                texts = texts, onFind = { id, query -> sought = id to query },
             ) {
                 val agent = controller(engine)
                 val projects = Projects(app.environment.projects, agent.project, agent::chooseProject)
@@ -175,7 +196,7 @@ fun Home(app: App) {
                 Column {
                     if (!agent.engine.extras) EngineProblem(agent) { openSettings(Sub.Ai) }
                     Composer(
-                        transcript, running = false, draft, if (agent.engine.extras) projects.hint() else "${agent.engine.id} · ${projects.hint()}", { draft = it },
+                        transcript, running = false, draft, if (agent.engine.extras) t("hub.input") else "${agent.engine.id} · ${t("hub.input")}", { draft = it },
                         appCommands = agent.engine.extras, images = pictures,
                         onSend = { text, images ->
                             val began = agent.begin(text, images)
@@ -200,7 +221,7 @@ fun Home(app: App) {
                     upcoming(app, schedules), agent.working.map { (it.transcript.title ?: "") to { agent.show(it) } },
                     { item -> item.proposals.filterNot { it.done }.forEach { omp.hand(it.prompt) }; app.news.add(item.copy(proposals = item.proposals.map { it.copy(done = true) })) },
                     { item -> app.news.add(item.copy(handled = true)) },
-                    { openSettings(Sub.Companion) }, starting, { starting = null },
+                    { openSettings(Sub.Companion) }, starting, { starting = null }, app.memories,
                 )
                 val front = agent.visible
                 // As they were when the page came to the front; reading clears them right after.
@@ -228,11 +249,13 @@ fun Home(app: App) {
                 if (assistant != null && !introduced && remember { introNeeded(app) }) AssistantIntro(app, assistant.name, app.settings::introduceCompanion)
                 else key(task) {
                     CompositionLocalProvider(LocalFolder provides task?.let { File(it.cwd) }) { TaskScreen(
-                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }, agent.models, assistant, agent.engine.extras, agent.sharedLink.takeIf { agent.isShared(task) }, task?.images ?: pictures, unread, if (assistant != null) newsSince else Long.MAX_VALUE),
+                        TaskView(agent.transcript, agent.running, task?.startedAt ?: 0, agent.prompts, task?.draft, (ScreenService::resume).takeIf { paused && task?.usesScreen == true }, agent.models, assistant, agent.engine.extras, agent.sharedLink.takeIf { agent.isShared(task) }, task?.images ?: pictures, unread, if (assistant != null) newsSince else Long.MAX_VALUE,
+                            remember(task, sought) { sought?.takeIf { it.first == task?.id }?.let { Find(it.second) } }, limits = if (agent.engine.extras) ({ askLimits(app) }) else null),
                         TaskActions(
-                            { page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, { option, value -> agent.setOption(task, option, value) }, { page = Page.Files },
+                            { page = Page.Hub }, { task?.draft = it }, agent::send, agent::cancel, { option, value -> agent.setOption(task, option, value) }, { page = Page.Files }, endFind = { sought = null },
                             openShare = { sharedLink = it; page = Page.Shared }, endShare = { agent.endSharing() },
                             delete = task?.takeIf { agent.engine.extras && !it.companion && !agent.running && !agent.isShared(it) }?.let { open -> { page = Page.Hub; agent.delete(open.id) } },
+                            usage = { openSettings(Sub.Usage) },
                         ),
                     ) }
                 }
@@ -340,6 +363,7 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
     fun open(owner: AgentController, task: AgentTask) = { owner.show(task); onOpen(owner) }
     /** The small caption that tells the second engine's work apart. */
     fun caption(owner: AgentController) = owner.engine.id.takeUnless { owner.engine.extras }
+    fun project(cwd: String) = File(cwd).takeIf { it != app.environment.projects }?.name
     fun labelled(owner: AgentController, text: String?) = listOfNotNull(caption(owner), text).joinToString(" · ").ifEmpty { null }
     val waiting = agents.flatMap { owner -> owner.waiting.map { owner to it } }.sortedBy { it.second.waitingSince }.map { (owner, task) ->
         val prompt = task.prompts.first()
@@ -348,7 +372,7 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
             // A new request must not inherit the state of the one before it.
             key = "${task.id} ${System.identityHashCode(prompt)}", title = labelled(owner, task.transcript.title ?: untitled)!!,
             command = when (prompt) { is PermissionPrompt -> prompt.detail; is FormPrompt -> prompt.message },
-            approve = once?.let { { (prompt as PermissionPrompt).reply(it.id) } }, question = (prompt as? PermissionPrompt)?.let { asked -> asked.command?.let { language.question(it, asked.folder) } }, open = open(owner, task),
+            approve = once?.let { { (prompt as PermissionPrompt).reply(it.id) } }, question = (prompt as? PermissionPrompt)?.let { asked -> asked.command?.let { language.question(it, asked.folder) } }, project = project(task.cwd), open = open(owner, task),
         )
     }
     val thinking = t("hub.activity.thinking")
@@ -357,20 +381,23 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
         val activity = task.activity?.let(language::toolName)
         HubState.Running(
             task.id, task.transcript.title ?: untitled, if (owner.engine.extras) activity else labelled(owner, activity ?: thinking),
-            task.startedAt, plan.count { it.status == "completed" }, plan.size, task.transcript.agents.toList(), open(owner, task),
+            task.startedAt, plan.count { it.status == "completed" }, plan.size, task.transcript.agents.toList(), project(task.cwd), open(owner, task),
         )
     }
     val finished = agents.map { owner ->
         owner to owner.sessions.filterNot { it.id == owner.fresh?.id || it.cwd == owner.companionHome.path || owner.isRunning(it.id) || owner.isWaiting(it.id) }
     }
     val unread by app.settings.unread.collectAsState()
-    val done = mergeSessions(finished).map { (owner, session) ->
+    val putAway by app.settings.archived.collectAsState()
+    val (archived, done) = mergeSessions(finished).map { (owner, session) ->
+        val away = session.id in putAway
         val changed = owner.task(session.id)?.takeIf { it.transcript.entries.isNotEmpty() }?.changedFiles
         HubState.Done(
             session.id, session.title, labelled(owner, changed?.let { if (it > 0) language.text("hub.done.changed", "count" to it) else answered }),
-            Format.moment(session.updatedAt, language), if (owner.engine.extras) ({ owner.delete(session.id) }) else null, unread[session.id] ?: 0,
+            Format.moment(session.updatedAt, language), if (owner.engine.extras) ({ owner.delete(session.id) }) else null, unread[session.id] ?: 0, project(session.cwd),
+            rename = { owner.rename(session.id, it) }, archive = { app.settings.setArchived(session.id, !away) }, archived = away,
         ) { owner.openSession(session); onOpen(owner) }
-    }
+    }.partition { it.archived }
     val news by app.news.all.collectAsState()
     val seen by app.settings.newsSeen.collectAsState()
     val chat = agent.companion
@@ -383,7 +410,7 @@ private fun hubState(app: App, agents: List<AgentController>, onOpen: (AgentCont
         name = name ?: t("omp.name"),
         last = if (freshNews) newest!!.title else ((said as? Entry.Agent)?.text?.let(::plainText) ?: (said as? Entry.User)?.text)?.let { Format.title(it) },
         time = (if (freshNews) newest!!.at else at?.let(Instant::ofEpochMilli))?.let { Format.moment(it.toString(), language) },
-        news = news.count { it.at.toEpochMilli() > seen } + (chat?.let { unread[it.id] } ?: 0), running = chat?.running == true,
+        news = news.count { it.at.toEpochMilli() > seen } + (chat?.let { unread[it.id] } ?: 0), running = chat?.running == true, id = chat?.id.orEmpty(),
     ) { agent.openCompanion(); onOpen(agent) }
-    return HubState(waiting, running, done, (agent.status as? AgentStatus.Failed)?.message, assistant, rememberNotificationFix())
+    return HubState(waiting, running, done, (agent.status as? AgentStatus.Failed)?.message, assistant, rememberNotificationFix(), archived)
 }

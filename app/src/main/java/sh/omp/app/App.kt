@@ -6,8 +6,12 @@ import sh.omp.app.acp.AgyEngine
 import sh.omp.app.acp.OmpEngine
 import sh.omp.app.acp.ProjectChoice
 import sh.omp.app.env.Agy
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import sh.omp.app.companion.Briefing
+import sh.omp.app.companion.EraseQuestions
 import sh.omp.app.companion.Memories
 import sh.omp.app.companion.Shared
 import sh.omp.app.companion.ServiceNews
@@ -28,8 +32,8 @@ import sh.omp.app.env.Environment
 import sh.omp.app.i18n.Appearance
 import sh.omp.app.i18n.Languages
 import sh.omp.app.i18n.speaking
+import sh.omp.app.sync.Sync
 import sh.omp.app.mcp.DeviceTools
-import sh.omp.app.screen.BackLink
 import sh.omp.app.mcp.McpServer
 import sh.omp.app.mcp.instructions
 import java.io.File
@@ -39,8 +43,6 @@ import kotlinx.coroutines.launch
 
 class App : Application() {
     lateinit var environment: Environment
-        private set
-    lateinit var background: BackLink
         private set
     lateinit var settings: Settings
         private set
@@ -67,11 +69,15 @@ class App : Application() {
         private set
     lateinit var skills: Skills
         private set
+    val erasing = EraseQuestions()
     lateinit var todos: Todos
         private set
     lateinit var news: NewsStore
         private set
     lateinit var connections: Connections
+        private set
+    /** Notes, to-dos and skills through the user's own private repository; off until the user sets it up. */
+    lateinit var sync: Sync
         private set
 
     /** Where an intent asked the app to open; taken by the first screen that sees it. */
@@ -99,7 +105,7 @@ class App : Application() {
         todos = Todos(this)
         news = NewsStore(this)
         skills = Skills(this, companionFolder(environment.home))
-        background = BackLink(this)
+        sync = Sync(this)
         connections = Connections(File(filesDir, "connections.json"), MainScope())
         serviceName = { id -> connections.services.value.firstOrNull { it.id == id }?.name }
         thread(name = "shared-prune") { Shared.prune(File(environment.home, "shared")) }
@@ -112,6 +118,13 @@ class App : Application() {
         agent = AgentController(this, environment, settings, tools, memories, skills, news, OmpEngine(environment, tools), project, fleet)
         agy = AgentController(this, environment, settings, tools, memories, skills, news, AgyEngine(environment, agyInstall), project, fleet)
         schedules.arm(retry = true)
+        MainScope().launch {
+            combine(environment.progress, agyInstall.progress) { tools, agy -> tools ?: agy }.conflate().collect {
+                KeepAliveService.installing(this@App, it)
+                // Android drops notifications that change more often.
+                if (it != null) delay(500)
+            }
+        }
         MainScope().launch { watches.refresh() }
         Briefing.notices = { since -> briefLines(notices.recent(since)) }
         Briefing.skill = { skills.text("briefing") }
@@ -120,7 +133,7 @@ class App : Application() {
         Briefing.services = { since -> serviceNews.read(since).map { it.title to it.lines } }
         Briefing.tasks = {
             agent.waiting.map { "Waiting for the user's answer: ${it.transcript.title}" } + agent.working.map { "Running: ${it.transcript.title}" } +
-                agent.sessions.filter { it.cwd != agent.companionHome.path }.take(10).map { "Finished or stopped, last active ${it.updatedAt}: ${it.title}" }
+                agent.sessions.filter { it.cwd != agent.companionHome.path && it.id !in settings.archived.value }.take(10).map { "Finished or stopped, last active ${it.updatedAt}: ${it.title}" }
         }
     }
 }

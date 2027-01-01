@@ -50,12 +50,17 @@ import sh.omp.app.QuickWidget
 import sh.omp.app.Settings
 import sh.omp.app.companion.AppContext
 import sh.omp.app.companion.COMPANION
+import sh.omp.app.companion.DreamStore
 import sh.omp.app.companion.Memories
+import sh.omp.app.companion.Memory
 import sh.omp.app.companion.News
 import sh.omp.app.companion.NewsStore
+import sh.omp.app.companion.weekOf
 import sh.omp.app.companion.writeInstructions
 import sh.omp.app.companion.Skills
+import sh.omp.app.companion.chatFiles
 import sh.omp.app.companion.companionFolder
+import sh.omp.app.companion.eraseFiles
 import sh.omp.app.env.Environment
 import sh.omp.app.mcp.McpServer
 import sh.omp.app.screen.ScreenService
@@ -67,6 +72,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeParseException
 import java.util.Base64
+import java.util.concurrent.TimeUnit
 
 sealed interface AgentStatus {
     data object Stopped : AgentStatus
@@ -105,6 +111,9 @@ internal class Sharing(val task: AgentTask) {
 private const val SHARED_LOOK_MS = 2_000L
 /** The wake lock lapses after an hour, which an idle share would pass without anyone renewing it. */
 private const val SHARED_AWAKE_LOOKS = 300
+
+/** How long a stopped engine may take to leave before it is killed. */
+private const val END_SECONDS = 5L
 
 /** How long a command waits for omp's list of them. */
 private const val COMMANDS_WAIT = 5_000L
@@ -202,7 +211,10 @@ class AgentTask(val id: String, val cwd: String, /** The one lasting chat with t
     private val turn get() = transcript.entries.let { all -> all.subList(all.indexOfLast { it is Entry.User } + 1, all.size) }
     val activity: Entry.Tool? get() = transcript.entries.asReversed().asSequence().filterIsInstance<Entry.Tool>().firstOrNull { it.running }
     val changedFiles: Int get() = turn.filterIsInstance<Entry.Tool>().flatMap { it.diffs }.distinctBy { it.path }.size
-    internal val usesScreen get() = turn.any { it is Entry.Tool && ("screen_" in it.title || "app_open" in it.title) }
+    private val lastOnScreen get() = turn.lastOrNull { it is Entry.Tool && ("screen_" in it.title || "app_open" in it.title) } as Entry.Tool?
+    /** Until it says with screen_done that it needs the screen no more. */
+    internal val usesScreen get() = lastOnScreen?.let { SCREEN_DONE !in it.title } == true
+    internal val leftScreen get() = lastOnScreen?.let { SCREEN_DONE in it.title } == true
 
     internal fun settle() {
         prompts.toList().forEach { it.cancel() }
@@ -210,6 +222,8 @@ class AgentTask(val id: String, val cwd: String, /** The one lasting chat with t
         transcript.finishTurn()
     }
 }
+
+private const val SCREEN_DONE = "screen_done"
 
 /**
  * Runs one engine's process and holds its conversations. State is confined to the main thread.
@@ -329,7 +343,13 @@ class AgentController(
         settle()
         status = AgentStatus.Stopped
         keepAlive()
-        old.process.destroy()
+        end(old.process)
+    }
+
+    /** Also kills a process that ignores being asked to leave. Only this one: a replacement may already run. */
+    private fun end(process: Process) {
+        process.destroy()
+        scope.launch(Dispatchers.IO) { if (!process.waitFor(END_SECONDS, TimeUnit.SECONDS)) process.destroyForcibly() }
     }
 
     /** Stops and drops the list too, when the engine itself is removed. */
@@ -363,7 +383,13 @@ class AgentController(
                     if (connection !== next) break
                     val id = params.string("sessionId") ?: continue
                     // A new session reports its commands before the reply that names it.
-                    if (method == "session/update") params.obj("update")?.let(task(id, if (id == settings.companion) companionHome.path else project.path).transcript::apply)
+                    if (method == "session/update") params.obj("update")?.let { update ->
+                        val target = task(id, if (id == settings.companion) companionHome.path else project.path)
+                        target.transcript.apply(update)
+                        // The name the user gave outlasts the engine's own.
+                        if (!engine.extras && update.string("sessionUpdate") == "session_info_update") settings.name(id)?.let { target.transcript.title = it }
+                        if (update.string("status") == "completed") leaveScreen(target)
+                    }
                     else if (engine.extras) tasks[id]?.transcript?.let { chore(it, method, params) }
                 }
             }
@@ -478,7 +504,7 @@ class AgentController(
         val old = connection
         connection = null
         settle()
-        old?.process?.destroy()
+        old?.process?.let(::end)
         keepAlive()
         val log = old?.stderr?.let { synchronized(it) { it.joinToString("\n") } }.orEmpty()
         status = AgentStatus.Failed(listOf(cause.message.orEmpty(), log).filter { it.isNotBlank() }.joinToString("\n\n"))
@@ -518,7 +544,25 @@ class AgentController(
         settings.setTitle(session, null)
         settings.setUnread(session, 0)
         refreshSessions()
-        if (!deleted || sessions.any { it.id == session }) tell(null, say("session.delete_failed"))
+        if (!deleted || sessions.any { it.id == session }) tell(null, say("session.delete_failed")) else settings.setArchived(session, false)
+    }
+
+    /** Gives a conversation the name the user chose. omp writes it into the session, open or not; agy has no way to, so the app keeps it. */
+    fun rename(session: String, name: String) = act {
+        if (isShared(tasks[session])) return@act tell(null, say("session.rename_busy"))
+        var kept = name
+        if (engine.extras) {
+            try {
+                // omp tidies what it is given, and answers with what it kept.
+                kept = request("session/set_title") { put("sessionId", session); put("title", name) }.string("title") ?: name
+            } catch (_: RpcException) {
+                return@act tell(null, say("session.rename_failed"))
+            } catch (_: IOException) {
+                return@act tell(null, say("session.rename_failed"))
+            }
+        } else settings.setName(session, name)
+        tasks[session]?.transcript?.title = kept
+        refreshSessions()
     }
 
     /** An empty conversation kept ready for the hub's composer, so its model can be seen and chosen before sending. */
@@ -619,18 +663,70 @@ class AgentController(
         if (show) current = task
     }
 
-    private suspend fun companionTask(): AgentTask = opening.withLock {
-        companion?.let { return it }
+    /** The notes as the open chat with the assistant was last told them. */
+    @Volatile
+    private var knownNotes: List<Memory> = emptyList()
+
+    private suspend fun companionTask(): AgentTask = opening.withLock { companion ?: openChat() }
+
+    /** The chat something is being deleted from; it takes no messages meanwhile. */
+    private var erasing: AgentTask? = null
+
+    /**
+     * Deletes the messages [ids] from the assistant's chat once it has answered. omp writes the file while the chat is
+     * open, so it is closed, changed and opened again. If the app or omp ends before, it is done as the chat next opens.
+     */
+    fun eraseFromChat(ids: Set<String>) {
+        settings.toErase += ids
+        val target = companion ?: return
+        act(target) {
+            snapshotFlow { target.running }.first { !it }
+            opening.withLock {
+                if (tasks[target.id] !== target || settings.toErase.isEmpty()) return@act
+                erasing = target
+                try {
+                    discard(target.id)
+                    val next = openChat()
+                    next.draft = target.draft
+                    next.images += target.images
+                    if (current === target) current = next
+                    tell(next, say("erase.done"))
+                } finally {
+                    erasing = null
+                }
+            }
+        }
+    }
+
+    /** Only while the chat is closed. */
+    private suspend fun erase(chat: String) {
+        val ids = settings.toErase
+        if (ids.isEmpty()) return
+        val times = withContext(Dispatchers.IO) { eraseFiles(chatFiles(environment.sessions, chat), ids) }
+        val dreams = DreamStore(context)
+        // The outline may name what was erased.
+        times.map { weekOf(it, ZoneId.systemDefault()) }.toSet().forEach { week ->
+            dreams.forget(week)
+            dreams.forget(week.take(7))
+        }
+        settings.toErase -= ids
+    }
+
+    /** Holding [opening]. */
+    private suspend fun openChat(): AgentTask {
+        settings.companion?.let { erase(it) }
+        val outline = DreamStore(context).state.value.outline
         withContext(Dispatchers.IO) {
             // First, as it unlinks a folder that was replaced by a link.
             skills.write()
-            writeInstructions(companionHome, settings.companionName.value ?: say("omp.name"), memories.all.value)
+            knownNotes = memories.all.value
+            writeInstructions(companionHome, settings.companionName.value ?: say("omp.name"), knownNotes, outline)
         }
         val task = settings.companion?.let { reopen(it, companionHome) } ?: create(companionHome)
         settings.companion = task.id
         task.transcript.title = settings.companionName.value ?: say("omp.name")
         news.all.value.sortedBy { it.at }.forEach { place(task.transcript, it) }
-        task
+        return task
     }
 
     /** News stands where the user was in the chat when it arrived: after as many of their messages as there were. */
@@ -660,7 +756,10 @@ class AgentController(
         if (!target.companion) return text
         val last = target.transcript.entries.dropLast(1).filterIsInstance<Entry.User>().lastOrNull()?.at?.let(Instant::ofEpochMilli)
         val shown = news.all.value.count { last == null || it.at.isAfter(last) }
-        return AppContext.attach(text, Instant.now(), last, ZoneId.systemDefault(), shown)
+        val notes = memories.all.value
+        val changed = AppContext.noteChanges(knownNotes, notes)
+        knownNotes = notes
+        return AppContext.attach(text, Instant.now(), last, ZoneId.systemDefault(), shown, changed)
     }
 
     fun show(task: AgentTask) {
@@ -717,7 +816,7 @@ class AgentController(
             SessionInfo(
                 id = id,
                 cwd = it.string("cwd").orEmpty(),
-                title = it.string("title")?.ifBlank { null } ?: settings.title(id) ?: say("hub.untitled"),
+                title = settings.name(id) ?: it.string("title")?.ifBlank { null } ?: settings.title(id) ?: say("hub.untitled"),
                 updatedAt = it.string("updatedAt").orEmpty(),
             )
         }
@@ -739,6 +838,7 @@ class AgentController(
     }
 
     private fun send(target: AgentTask, text: String, images: List<Attachment> = emptyList()) {
+        if (erasing === target) return refuse(target, text, images, say("erase.busy"))
         if (!engine.extras || !isCommand(text)) return if (isShared(target)) refuse(target, text, images, say("collab.elsewhere")) else deliver(target, text, images)
         act(target) {
             // A conversation just opened has not been told its commands yet.
@@ -892,6 +992,8 @@ class AgentController(
 
     private fun deliver(target: AgentTask, text: String, images: List<Attachment>, command: Boolean = false) {
         val steer = target.running
+        // Gone on with, it belongs in the list again, where its answer is seen.
+        settings.setArchived(target.id, false)
         if (!command && target.transcript.title == null) Format.title(text)?.let {
             target.transcript.title = it
             settings.setTitle(target.id, it)
@@ -948,6 +1050,12 @@ class AgentController(
         return true
     }
 
+    /** [target] goes on without the screen: gives it back to the user, unless another one still works there. */
+    private fun leaveScreen(target: AgentTask) {
+        if (!target.running || !target.leftScreen || target.prompts.isNotEmpty() || fleet.any { it.workingScreen }) return
+        if (ScreenService.release(Quick.TASK + engine.id)) current = target
+    }
+
     private fun markRunning(target: AgentTask, value: Boolean) {
         target.running = value
         if (value) {
@@ -981,7 +1089,6 @@ class AgentController(
 
     private fun cancel(target: AgentTask) {
         val peer = connection?.peer ?: return
-        if (target.usesScreen && fleet.none { other -> other.tasks.values.any { it !== target && it.running && it.usesScreen } }) ScreenService.stopped()
         target.prompts.toList().forEach { it.cancel() }
         scope.launch(Dispatchers.IO) {
             try {
@@ -1040,8 +1147,13 @@ class AgentController(
             val auto = once != null && settings.approval.value == Settings.Approval.Auto
             val rule = if (auto) standing(asking.cwd, input) else null
             val command = input?.string("command")
-            val unmissed = auto && command != null && FIELDS.containsAll(input.keys) && withContext(Dispatchers.IO) {
-                deletesOnlyTemporary(command, environment.root.path, environment.temporary, ::realPath)
+            val unmissed = auto && command != null && FIELDS.containsAll(input.keys) && run {
+                val entries = withContext(Dispatchers.Main) { asking.transcript.entries.toList() }
+                val folder = input.string("cwd").let { if (it == null || it == ".") asking.cwd else if (it.startsWith("/")) it else "${asking.cwd}/$it" }
+                withContext(Dispatchers.IO) {
+                    val written by lazy { written(entries) }
+                    losesNothing(command, environment.root.path, environment.temporary, ::realPath, folder) { unchanged(it, written) }
+                }
             }
             val prompt = PermissionPrompt(
                 title = tool ?: title,

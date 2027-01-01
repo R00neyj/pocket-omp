@@ -21,7 +21,7 @@ An **unofficial** app for using [omp](https://omp.sh) on an Android phone, witho
 
 - **Develop on the phone:** installs tools such as Node.js, Python and Git on the device and lets omp work with them. No PC or server needed
 - **Control the screen:** reads and taps in the apps you allow. Touch the screen and it stops
-- **Pi, an agent:** one lasting chat that speaks up at the times you set, or when an app you chose sends a notification, and hands work to omp. You can rename it
+- **Pocket Pi, an agent:** one lasting chat that speaks up at the times you set, or when an app you chose sends a notification, and hands work to omp. You can rename it
 - **Connected services:** use Notion, Gmail, Google Drive and Docs in a conversation. They start read-only, and Gmail goes no further than drafts. Search for other services to add them. Google needs [a client you create yourself](docs/connections.md) (docs in Korean)
 - **Choice of engine:** use Google's Antigravity CLI (agy) instead of omp
 - **Korean and English:** add other languages with a [language pack](docs/design/foundations/i18n.md) (docs in Korean)
@@ -35,6 +35,8 @@ You need Android 11 or later on a 64-bit (arm64) device, and a subscription or A
 2. Follow the app to install omp and tools, and connect an AI
 
 New versions arrive in Settings > About.
+
+On iPhone or iPad, try [Tern](https://stencil.so/tern), which drives your computer's sessions remotely.
 
 ## Before you use it
 
@@ -67,6 +69,8 @@ This app would not exist without these projects.
 | [Kotlin](https://kotlinlang.org), [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines), [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) | Apache 2.0 |
 | [Apache Commons Compress](https://commons.apache.org/proper/commons-compress/) | Apache 2.0 |
 | [XZ for Java](https://tukaani.org/xz/java.html) | 0BSD |
+| [Mermaid](https://mermaid.js.org) | MIT |
+| [MathJax](https://www.mathjax.org) | Apache 2.0 |
 | [Pretendard](https://github.com/orioncactus/pretendard), [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | OFL 1.1 |
 
 The license texts are in the app under Settings > About > Open-source licenses. Tools you install follow their own licenses.

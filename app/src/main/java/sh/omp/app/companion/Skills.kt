@@ -39,9 +39,9 @@ private const val QUESTION_MS = 2 * 60_000L
 
 internal fun validSkillName(name: String) = name.length <= MAX_SKILL_NAME && SKILL_NAME.matches(name)
 
-private fun cleanText(text: String) = text.replace("\r\n", "\n").replace(UNSEEN, "").trim()
+internal fun cleanText(text: String) = text.replace("\r\n", "\n").replace(UNSEEN, "").trim()
 
-private fun cleanDescription(description: String) = cleanText(description.replace(Regex("\\s+"), " "))
+internal fun cleanDescription(description: String) = cleanText(description.replace(Regex("\\s+"), " "))
 
 /** A skill that came with the app. */
 data class BuiltinSkill(val name: String, val description: String, val body: String)
@@ -70,6 +70,9 @@ data class SkillChange(val name: String, val description: String, val text: Stri
     val new get() = !builtin && before == null
 }
 
+/** Something the user wrote: a skill of their own, or with [builtin] their changes to one of the app's. */
+data class OwnText(val name: String, val description: String, val text: String, val builtin: Boolean)
+
 class SkillQuestion(val change: SkillChange, val answer: CompletableDeferred<Boolean>)
 
 private data class Kept(val name: String, val description: String, val text: String?, val off: Boolean)
@@ -97,6 +100,14 @@ class Skills internal constructor(private val file: File, private val builtins: 
     private val asking = Mutex()
 
     fun find(name: String): Skill? = list.value.firstOrNull { it.name == name }
+
+    /** Whether what was kept is there to read, so that having none is the user's doing. */
+    fun stored() = file.readJson() != null
+
+    fun isBuiltin(name: String) = builtins.any { it.name == name }
+
+    /** All the user's text there is, on or off, for sync. */
+    fun written(): List<OwnText> = kept.value.mapNotNull { OwnText(it.name, if (isBuiltin(it.name)) "" else it.description, it.text ?: return@mapNotNull null, isBuiltin(it.name)) }
 
     /** The effective instructions of a skill, or null if there is none or it is turned off. */
     fun text(name: String): String? = find(name)?.takeIf { it.on }?.effective

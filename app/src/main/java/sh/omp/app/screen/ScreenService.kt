@@ -28,6 +28,7 @@ import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.view.accessibility.AccessibilityWindowInfo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,6 +51,9 @@ import kotlin.math.roundToInt
 
 class ScreenException(message: String) : Exception(message)
 
+/** What the agent is told of the screen, with a picture where words do not do. */
+class Seen(val text: String, val jpeg: ByteArray? = null)
+
 /**
  * Reads and drives the screen for the agent, only while the user has control switched on.
  * All coordinates given to and taken from the agent are in screenshot pixels.
@@ -59,6 +63,12 @@ class ScreenService : AccessibilityService() {
 
     @Volatile
     private var elements = emptyList<Element>()
+    /**
+     * The list the agent got last. Null once that may no longer be what it knows. Which conversation got it cannot be
+     * told: all of them share one address, so the short answer built on it always points to screen_read.
+     */
+    @Volatile
+    private var lastRead: String? = null
     /** The app driven last. */
     private var target: String? = null
     private val windowManager get() = getSystemService(WindowManager::class.java)
@@ -78,11 +88,47 @@ class ScreenService : AccessibilityService() {
         return super.onUnbind(intent)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    /** When an app last changed what it shows. Kept up to date only while the agent acts. */
+    @Volatile
+    private var changedAt = 0L
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.packageName != packageName) changedAt = SystemClock.uptimeMillis()
+    }
+
+    /** Every app reports every change to a service that listens for them, so it listens only during an action. */
+    private fun listen(closely: Boolean) {
+        val info = serviceInfo ?: return
+        val types = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or if (closely) CHANGES else 0
+        if (info.eventTypes == types) return
+        info.eventTypes = types
+        info.notificationTimeout = if (closely) 0 else 200
+        serviceInfo = info
+    }
+
+    /** Waits until the app in front has shown the same for a moment, at most until [end]. */
+    private suspend fun settle(end: Long) {
+        while (true) {
+            val now = SystemClock.uptimeMillis()
+            val left = minOf(changedAt + STILL_MS, end) - now
+            if (left <= 0) return
+            delay(left)
+        }
+    }
+
+    /**
+     * The same for a window that slides in, which tells nobody. Until it is there, the system says it is still where it
+     * started, partly or wholly off the screen, and everything in it with it.
+     */
+    private suspend fun settleWindow(end: Long) {
+        settle(end)
+        val screen = windowManager.maximumWindowMetrics.bounds
+        while (SystemClock.uptimeMillis() < end && !screen.contains(Rect().also(root()::getBoundsInScreen))) delay(50)
+        settle(end)
+    }
+
     override fun onInterrupt() = Unit
 
-    /** The screen tools work on Agent-VScreen's screen, where the user's touches and apps do not concern the agent. */
-    private val background get() = (application as App).background.enabled.value
     private val language get() = (application as App).languages.select(null)
     private val settings get() = (application as App).settings
     private val window by lazy { ControlWindow(this, ::onTouch) }
@@ -113,6 +159,27 @@ class ScreenService : AccessibilityService() {
             window.vibrate(Tap.On)
         }
     }
+    /** The screen was given back while its task still works; what is in front since then is the user's own doing. */
+    @Volatile
+    private var released = false
+    /** For an agent that turned to other work without saying so: the card goes, but nobody is pulled out of an app. */
+    private val letGoAlone = object : Runnable {
+        override fun run() {
+            if (!window.shown || gate.card != null) return
+            if (question != null || waiting || paused.value || approvals.value.isNotEmpty()) main.postDelayed(this, IDLE_MS) else letGo()
+        }
+    }
+
+    private fun letGo() {
+        // The limit on actions in a row still counts across it.
+        val count = actions
+        dismiss()
+        actions = count
+        released = true
+        touched = true
+        forgetScreen()
+    }
+
     private val locked get() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
     /** Touches before this moment are the agent's own gestures. */
     @Volatile
@@ -144,7 +211,7 @@ class ScreenService : AccessibilityService() {
     }
 
     /** Puts the step over the app and refuses the screen to the agent from here on. */
-    suspend fun handOver(card: Handover, moved: String? = null): String = withContext(Dispatchers.Main) {
+    suspend fun handOver(card: Handover): String = withContext(Dispatchers.Main) {
         active()
         // The card would take the place of the question.
         requireNoApproval()
@@ -153,15 +220,13 @@ class ScreenService : AccessibilityService() {
         }
         val locked = locked
         val front = rootInActiveWindow?.packageName?.toString()
-        // An app moved over from the background screen may not be in front yet.
-        if (moved != null) target = moved
-        else if (!locked && front != null && front != packageName && front != home) target = front
+        if (!locked && front != null && front != packageName && front != home) target = front
         gate.hold(card)
         main.removeCallbacks(goOnAlone)
         _paused.value = false
         waiting = false
         folded = false
-        elements = emptyList()
+        forgetScreen()
         window.toTop()
         if (locked) {
             // The facts stay off the lock screen.
@@ -208,9 +273,12 @@ class ScreenService : AccessibilityService() {
 
     private fun onTouch() {
         // After a hand-over the touches are the point.
-        if (background || gate.card != null || question != null || SystemClock.uptimeMillis() < ownTouchUntil || (application as App).agent.visible) return
+        if (gate.card != null || question != null || SystemClock.uptimeMillis() < ownTouchUntil || (application as App).agent.visible) return
         when {
-            approvals.value.isNotEmpty() -> touched = true
+            approvals.value.isNotEmpty() -> {
+                touched = true
+                lastRead = null
+            }
             waiting -> Unit
             paused.value -> waitForQuiet()
             else -> {
@@ -224,7 +292,7 @@ class ScreenService : AccessibilityService() {
         _paused.value = true
         touched = true
         actions = 0
-        elements = emptyList()
+        forgetScreen()
         window.unmark()
         pausedText = title to why
         this.goesOn = goesOn
@@ -248,10 +316,7 @@ class ScreenService : AccessibilityService() {
         showGoingOn()
     }
 
-    /** In the background Agent-VScreen shows its own window, and no card of ours covers the user's screen. */
-    private fun showGoingOn() {
-        if (background) window.hide() else window.show(text("resuming"), text("caption"), PlanetState.Run, listOf(stopAction))
-    }
+    private fun showGoingOn() = window.show(text("resuming"), text("caption"), PlanetState.Run, listOf(stopAction))
 
     private fun openApp() = startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
@@ -297,6 +362,7 @@ class ScreenService : AccessibilityService() {
                 showHandover()
             }
             paused.value -> showPaused()
+            released -> window.hide()
             else -> showGoingOn()
         }
     }
@@ -304,8 +370,10 @@ class ScreenService : AccessibilityService() {
     /** Clears every open state; what still waits for the user gets no answer. */
     private fun dismiss() {
         main.removeCallbacks(goOnAlone)
+        main.removeCallbacks(letGoAlone)
         approvals.value = emptyList()
         actions = 0
+        lastRead = null
         _paused.value = false
         heldBack = false
         waiting = false
@@ -323,27 +391,19 @@ class ScreenService : AccessibilityService() {
         heldBack = true
         _paused.value = true
         touched = true
-        elements = emptyList()
+        forgetScreen()
         pausedText = text("paused") to text("handover_paused_why")
         goesOn = false
     }
 
-    /** Before each step: waits while the user has the phone, checks the apps on screen, says what happens next. */
-    private suspend fun step(doing: String, looks: Boolean = false): AccessibilityNodeInfo {
-        waitForUser()
-        if (looks) touched = false else {
-            requireUntouched()
-            countAction()
-        }
-        val root = root()
-        visibleApps(root).forEach { permit(it) }
-        announce(doing, root.packageName.toString())
-        // The question may have taken a while.
-        return root()
+    /** After the user had the phone, neither the ids nor the list the agent holds can be trusted. */
+    private fun forgetScreen() {
+        elements = emptyList()
+        lastRead = null
     }
 
-    /** Waits while a command is asked about or the screen is paused. */
-    private suspend fun waitForUser() {
+    /** Before each step: waits while the user has the phone, checks the apps on screen, says what happens next. */
+    private suspend fun step(doing: String, looks: Boolean = false): AccessibilityNodeInfo {
         if (approvals.value.isNotEmpty()) {
             withTimeoutOrNull(PAUSE_MS) { approvals.first { it.isEmpty() } } ?: throw ScreenException("The user has not answered a question about a command yet; nothing was done. Stop here and tell them.")
             active()
@@ -352,37 +412,23 @@ class ScreenService : AccessibilityService() {
             withTimeoutOrNull(PAUSE_MS) { paused.first { !it } } ?: throw ScreenException("The user is using the phone; nothing was done. Stop here and tell them how to go on.")
             active()
         }
-    }
-
-    private suspend fun countAction() {
-        if (++actions <= MAX_ACTIONS) return
-        withContext(Dispatchers.Main) { pause(text("many", "count" to MAX_ACTIONS), text("many_why"), goesOn = false) }
-        throw ScreenException("$MAX_ACTIONS actions in a row; the user was asked whether to go on. Call screen_read, which waits for them.")
-    }
-
-    /** [step] for the background screen. */
-    suspend fun backStep(acts: Boolean) {
-        waitForUser()
-        if (locked) throw ScreenException("The phone is locked.")
-        if (acts) {
-            requireNoApproval()
-            countAction()
+        if (looks) touched = false else {
+            requireUntouched()
+            if (++actions > MAX_ACTIONS) {
+                withContext(Dispatchers.Main) { pause(text("many", "count" to MAX_ACTIONS), text("many_why"), goesOn = false) }
+                throw ScreenException("$MAX_ACTIONS actions in a row; the user was asked whether to go on. Call screen_read, which waits for them.")
+            }
         }
-        // The user answered in the app; the card that called them there has done its work.
-        if (waiting) withContext(Dispatchers.Main) {
-            waiting = false
-            window.hide()
-        }
-    }
-
-    /** [permit] for the background screen, where nobody can ask on a locked phone. */
-    suspend fun backPermit(app: String) {
-        if (app !in settings.allowedApps.value && locked) throw ScreenException("The phone is locked, so the user cannot be asked about $app.")
-        permit(app)
+        val root = root()
+        visibleApps(root).forEach { permit(it) }
+        announce(doing, root.packageName.toString())
+        // The question may have taken a while.
+        return root()
     }
 
     private fun requireUntouched() {
         requireNoApproval()
+        if (released) throw ScreenException("The screen was given back to the user, so the ids are out of date; nothing was done. Start again with app_open, or screen_read if the app is still in front.")
         if (touched) throw ScreenException("The user used the phone in between; nothing was done. Call screen_read, which waits until they are done, then go on.")
     }
 
@@ -393,6 +439,7 @@ class ScreenService : AccessibilityService() {
     private suspend fun announce(doing: String, app: String) = withContext(Dispatchers.Main) {
         if (!_control.value || paused.value || approvals.value.isNotEmpty()) return@withContext
         waiting = false
+        released = false
         window.show(doing, text("in_app", "app" to appName(app)), PlanetState.Run, listOf(stopAction))
     }
 
@@ -460,18 +507,60 @@ class ScreenService : AccessibilityService() {
         BlockedApps.refusal(app, packageName)?.let { throw ScreenException(it) }
     }
 
-    private fun showsPassword(node: AccessibilityNodeInfo): Boolean =
-        node.isVisibleToUser && (node.isPassword || (0 until node.childCount).any { i -> node.getChild(i)?.let(::showsPassword) == true })
+    /**
+     * Finds what shows below an element. On a web page a box can have no height of its own while its content runs over,
+     * so there it also looks through some that do not show themselves.
+     */
+    private class Shown(private var hidden: Int = 600) {
+        fun below(node: AccessibilityNodeInfo, inPage: Boolean = false, through: Int = 0, act: (AccessibilityNodeInfo, inPage: Boolean) -> Unit) {
+            val page = inPage || isPage(node)
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: continue
+                if (Build.VERSION.SDK_INT < 33) child.refresh()
+                if (child.isVisibleToUser) act(child, page) else if (page && through < 4 && hidden-- > 0) below(child, true, through + 1, act)
+            }
+        }
+    }
 
-    suspend fun read(): String = describe(step(text("reading"), looks = true))
+    private fun showsPassword(root: AccessibilityNodeInfo): Boolean {
+        // Giving up early would let a password into a picture.
+        val shown = Shown(hidden = 10_000)
+        var found = false
+        fun visit(node: AccessibilityNodeInfo, inPage: Boolean) {
+            if (node.isPassword) found = true
+            if (!found) shown.below(node, inPage, act = ::visit)
+        }
+        visit(root, false)
+        return found
+    }
+
+    suspend fun read(): Seen = withPicture(describe(step(text("reading"), looks = true)))
+
+    /** The last list has a large part that says nothing, such as a page still loading, a game or a map. */
+    private var hollow = false
+
+    private suspend fun withPicture(list: String): Seen {
+        if (!hollow) return Seen(list)
+        val picture = try {
+            screenshot()
+        } catch (_: ScreenException) {
+            return Seen(list)
+        }
+        return Seen("$list\nPart of this screen has no elements to list, so a screenshot comes with it. Its pixels are the coordinates screen_tap takes.", picture)
+    }
 
     private fun describe(root: AccessibilityNodeInfo): String {
+        val screen = windowManager.maximumWindowMetrics.bounds.let { it.width() * it.height() }
+        var labels = 0
+        hollow = false
         val found = ArrayList<Element>()
         val out = StringBuilder("app: ${root.packageName}\n")
         val factor = scale
-        fun visit(node: AccessibilityNodeInfo, depth: Int) {
-            if (found.size >= MAX_ELEMENTS || !node.isVisibleToUser) return
+        val shown = Shown()
+        fun visit(node: AccessibilityNodeInfo, depth: Int, inPage: Boolean) {
+            if (found.size >= MAX_ELEMENTS) return
             val label = label(node)
+            if (label.isNotEmpty()) labels++
             val useful = label.isNotEmpty() || node.isClickable || node.isLongClickable || node.isEditable || node.isScrollable || node.isCheckable
             if (useful) {
                 val bounds = Rect().also(node::getBoundsInScreen)
@@ -490,14 +579,17 @@ class ScreenService : AccessibilityService() {
                 out.append('\n')
                 found += Element(node, signature(node))
             }
-            for (i in 0 until node.childCount) node.getChild(i)?.let {
-                if (Build.VERSION.SDK_INT < 33) it.refresh()
-                visit(it, if (useful) depth + 1 else depth)
+            val listed = found.size
+            shown.below(node, inPage) { child, page -> visit(child, if (useful) depth + 1 else depth, page) }
+            if (found.size == listed && isPage(node)) {
+                val bounds = Rect().also(node::getBoundsInScreen)
+                if (bounds.width() * bounds.height() > screen / 4) hollow = true
             }
         }
-        visit(root, 0)
+        visit(root, 0, false)
+        if (labels == 0) hollow = true
         elements = found
-        return out.toString()
+        return out.toString().also { lastRead = it }
     }
 
     /** Passwords never leave the phone, not even through descriptions. */
@@ -523,7 +615,7 @@ class ScreenService : AccessibilityService() {
     }
 
     /** Presses several elements of one screen in order; stops at the first that changed. */
-    suspend fun tapAll(ids: List<Int>): String {
+    suspend fun tapAll(ids: List<Int>): Seen {
         val pressed = ArrayList<String>()
         ids.forEachIndexed { done, id ->
             elements.getOrNull(id)?.let { pressed += label(it.node).ifEmpty { "element $id" } }
@@ -534,10 +626,10 @@ class ScreenService : AccessibilityService() {
             }
         }
         // Naming what was pressed lets the agent notice a wrong id by itself.
-        return "Tapped: ${pressed.joinToString()}\n" + after()
+        return after().let { Seen("Tapped: ${pressed.joinToString()}\n${it.text}", it.jpeg) }
     }
 
-    suspend fun tap(id: Int?, x: Int?, y: Int?, long: Boolean): String {
+    suspend fun tap(id: Int?, x: Int?, y: Int?, long: Boolean): Seen {
         press(id, x, y, long)
         return after()
     }
@@ -573,7 +665,109 @@ class ScreenService : AccessibilityService() {
         return Rect((x - half).toInt(), (y - half).toInt(), (x + half).toInt(), (y + half).toInt())
     }
 
-    suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int): String {
+    /**
+     * Scrolls the list or page [id] is in, or the largest one, and returns all it passed: a call for each screen would
+     * have the agent think for seconds about every one. Each screen goes through [step] as an action of its own.
+     */
+    suspend fun scroll(id: Int?, up: Boolean, until: String?, screens: Int): Seen {
+        val passed = Passed(up)
+        val wanted = until?.trim()?.ifEmpty { null }
+        var count = 0
+        val ended = try {
+            val root = step(text("collecting"), looks = true)
+            var list = id?.let { element(it) }?.let { from -> generateSequence(from) { it.parent }.firstOrNull { it.isScrollable } } ?: largestList(root)
+                ?: throw ScreenException("Nothing on this screen scrolls.")
+            var shown = lines(list)
+            passed.add(shown)
+            var why: String? = null
+            while (why == null) {
+                if (wanted != null && shown.any { it.contains(wanted, ignoreCase = true) }) why = "Found \"$wanted\"; it is on the screen now."
+                else if (count >= screens) why = "Stopped after $count screens; there may be more. Call it again to go on."
+                else if (passed.full) why = "Stopped because this is a lot of text; there is more. Call it again to go on."
+                else {
+                    step(text("collecting"))
+                    val began = SystemClock.uptimeMillis()
+                    if (!move(list, up)) why = END
+                    else {
+                        delay(FIRST_MS)
+                        settle(began + MOST_MS)
+                        // Not a step: that would forgive a touch of the user meanwhile.
+                        requireUntouched()
+                        root().let(::visibleApps).forEach { permit(it) }
+                        val now = root()
+                        // Some apps build the list anew.
+                        if (!list.refresh()) list = largestList(now) ?: throw ScreenException("The list is gone from the screen.")
+                        val next = lines(list)
+                        if (next == shown) why = END else {
+                            count++
+                            passed.add(next)
+                            shown = next
+                        }
+                    }
+                }
+            }
+            why
+        } catch (e: ScreenException) {
+            // What was read so far is still true.
+            if (count == 0) throw e
+            return Seen("$passed\n\nStopped after $count screens: ${e.message}")
+        }
+        val now = after(brief = false)
+        return Seen("Scrolled $count screens. From top to bottom:\n$passed\n\n$ended\nThe screen now, with ids to act on:\n${now.text}", now.jpeg)
+    }
+
+    /** Sideways lists and pages that turn are left alone: scrolling them forward leads somewhere else. */
+    private fun largestList(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var best: AccessibilityNodeInfo? = null
+        var size = 0
+        val shown = Shown()
+        fun visit(node: AccessibilityNodeInfo, inPage: Boolean) {
+            val name = node.className?.toString().orEmpty()
+            if (node.isScrollable && "Pager" !in name && "Horizontal" !in name) {
+                val area = Rect().also(node::getBoundsInScreen).let { it.width() * it.height() }
+                // Of equal ones the inner scrolls.
+                if (area >= size) {
+                    best = node
+                    size = area
+                }
+            }
+            shown.below(node, inPage, act = ::visit)
+        }
+        visit(root, false)
+        return best
+    }
+
+    /** Whether there was somewhere to go, as far as the app says. */
+    private suspend fun move(list: AccessibilityNodeInfo, up: Boolean): Boolean {
+        val known = list.actionList
+        val action = (if (up) listOf(AccessibilityAction.ACTION_SCROLL_UP, AccessibilityAction.ACTION_SCROLL_BACKWARD)
+        else listOf(AccessibilityAction.ACTION_SCROLL_DOWN, AccessibilityAction.ACTION_SCROLL_FORWARD)).firstOrNull { it in known }
+        if (action != null) return list.performAction(action.id)
+        // At its end a list offers only the way back.
+        if (known.any { it == AccessibilityAction.ACTION_SCROLL_FORWARD || it == AccessibilityAction.ACTION_SCROLL_BACKWARD }) return false
+        val bounds = Rect().also(list::getBoundsInScreen)
+        val (from, to) = (bounds.top + bounds.height() * 0.8f to bounds.top + bounds.height() * 0.25f).let { if (up) it.second to it.first else it }
+        gesture(bounds.exactCenterX(), from, bounds.exactCenterX(), to, 350)
+        return true
+    }
+
+    /** The words in [list], a line for each element that has any. */
+    private fun lines(list: AccessibilityNodeInfo): List<String> {
+        val out = ArrayList<String>()
+        val shown = Shown()
+        fun visit(node: AccessibilityNodeInfo, above: String, inPage: Boolean) {
+            if (out.size >= MAX_ELEMENTS) return
+            val label = label(node)
+            val state = if (node.isCheckable) if (node.isChecked) " [checked]" else " [unchecked]" else ""
+            // A row often says all its parts at once, and then each part again.
+            if (label.isNotEmpty() && label !in above || state.isNotEmpty()) out += label + state
+            shown.below(node, inPage) { child, page -> visit(child, label.ifEmpty { above }, page) }
+        }
+        visit(list, "", false)
+        return out
+    }
+
+    suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int): Seen {
         step(text("scrolling"))
         mark(around(x1 / scale, y1 / scale), MARK_MS)
         unmark()
@@ -581,13 +775,36 @@ class ScreenService : AccessibilityService() {
         return after()
     }
 
-    suspend fun type(id: Int?, text: String, submit: Boolean): String {
+    /**
+     * An address bar takes text without being focused, but then does not go anywhere on enter; some open another field
+     * when they are. So the field is focused as a finger would, and the text goes where the cursor is then.
+     */
+    private suspend fun focused(field: AccessibilityNodeInfo): AccessibilityNodeInfo {
+        if (field.isFocused) return field
+        val name = field.viewIdResourceName
+        val began = SystemClock.uptimeMillis()
+        ownTouchUntil = Long.MAX_VALUE
+        val pressed = field.performAction(AccessibilityNodeInfo.ACTION_CLICK) || field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        ownTouchUntil = SystemClock.uptimeMillis() + 300
+        if (!pressed) return field
+        delay(FIRST_MS)
+        settle(began + MOST_MS)
+        active()
+        requireUntouched()
+        val now = root().findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        val still = field.refresh()
+        return if (now?.isEditable == true && (!still || now.viewIdResourceName == name)) now else field
+    }
+
+    suspend fun type(id: Int?, text: String, submit: Boolean): Seen {
         val root = step(text("typing"))
-        val node = if (id != null) element(id) else root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        if (node?.isEditable != true) throw ScreenException("Not an input field. Give the id of an editable element.")
-        if (node.isPassword) throw ScreenException("This is a password field. Ask the user to fill it in.")
-        mark(Rect().also(node::getBoundsInScreen), MARK_MS)
+        val field = if (id != null) element(id) else root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (field?.isEditable != true) throw ScreenException("Not an input field. Give the id of an editable element.")
+        if (field.isPassword) throw ScreenException("This is a password field. Ask the user to fill it in.")
+        mark(Rect().also(field::getBoundsInScreen), MARK_MS)
         unmark()
+        val node = focused(field)
+        if (node.isPassword) throw ScreenException("This is a password field. Ask the user to fill it in.")
         val arguments = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
         if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)) throw ScreenException("The field does not accept text.")
         if (submit && !node.performAction(AccessibilityAction.ACTION_IME_ENTER.id)) {
@@ -596,30 +813,52 @@ class ScreenService : AccessibilityService() {
         return after()
     }
 
-    suspend fun key(name: String): String {
+    suspend fun key(name: String): Seen {
         val action = KEYS[name] ?: throw ScreenException("Unknown key: $name")
         requireUntouched()
         if (!performGlobalAction(action)) throw ScreenException("The system refused the key.")
         return after()
     }
 
-    suspend fun open(packageName: String): String {
+    suspend fun open(packageName: String): Seen {
         requireAllowed(packageName)
         val intent = packageManager.getLaunchIntentForPackage(packageName) ?: throw ScreenException("No app $packageName. See app_list.")
         if (paused.value) step(text("reading"), looks = true)
         permit(packageName)
         active()
         startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        delay(1200)
-        return after()
+        withTimeoutOrNull(START_MS) { while (rootInActiveWindow?.packageName != packageName) delay(50) }
+        // A start shows an empty window or a logo first, and that keeps still too.
+        delay(LOGO_MS)
+        // Opening an app is how a conversation starts on the screen, so it may hold no list yet.
+        return after(brief = false)
     }
 
-    private suspend fun after(): String {
-        delay(700)
+    /** The screen after an action; with [brief], only a note when it lists the same as the agent got last. */
+    private suspend fun after(brief: Boolean = true): Seen {
+        val began = SystemClock.uptimeMillis()
+        delay(FIRST_MS)
         return try {
-            read()
+            settleWindow(began + MOST_MS)
+            var root = step(text("reading"), looks = true)
+            // Taken after step, which may wait through a pause that forgets it.
+            val before = lastRead
+            // Listed again either way, so the ids lead to the nodes there are now.
+            var now = describe(root)
+            // Slow apps have not begun yet, and having the agent look again takes far longer than waiting here.
+            if (hollow || now == before) {
+                val seen = changedAt
+                val end = began + if (hollow) MOST_MS else LATE_MS
+                while (changedAt == seen && SystemClock.uptimeMillis() < end) delay(50)
+                settleWindow(began + MOST_MS)
+                root = step(text("reading"), looks = true)
+                now = describe(root)
+            }
+            if (brief && now == before) {
+                Seen("app: ${root.packageName}\nScreen unchanged: it lists the same as the last list you were given, and those element ids still work. If you do not have that list, call screen_read.")
+            } else withPicture(now)
         } catch (e: ScreenException) {
-            "Done. ${e.message}"
+            Seen("Done. ${e.message}")
         }
     }
 
@@ -645,38 +884,74 @@ class ScreenService : AccessibilityService() {
 
     suspend fun screenshot(): ByteArray {
         if (showsPassword(step(text("reading"), looks = true))) throw ScreenException("A password field is on screen, so no screenshot was taken. Use screen_read.")
-        withContext(Dispatchers.Main) { window.setVisible(false) }
-        delay(80)
-        val bitmap = suspendCancellableCoroutine<Bitmap?> { next ->
-            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
-                override fun onSuccess(result: ScreenshotResult) {
-                    val image = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
-                    result.hardwareBuffer.close()
-                    next.resume(image)
+        var image: Bitmap? = null
+        try {
+            try {
+                withContext(Dispatchers.Main) { window.setVisible(false) }
+                // The system hides them some frames later, and under load many.
+                withTimeoutOrNull(HIDDEN_MS) { while (windows.any { it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }) delay(16) }
+                delay(80)
+                image = capture()
+            } finally {
+                withContext(NonCancellable + Dispatchers.Main) { window.setVisible(true) }
+            }
+            val bitmap = image ?: throw ScreenException("Screenshot refused; the window may be protected, or the last one was under a second ago.")
+            return withContext(Dispatchers.Default) {
+                val factor = scale
+                val scaled = Bitmap.createScaledBitmap(bitmap, (bitmap.width * factor).roundToInt(), (bitmap.height * factor).roundToInt(), true)
+                try {
+                    ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+                } finally {
+                    // At a factor of 1 it is the source itself.
+                    if (scaled !== bitmap) scaled.recycle()
                 }
-
-                override fun onFailure(code: Int) = next.resume(null)
-            })
-        }
-        withContext(Dispatchers.Main) { window.setVisible(true) }
-        bitmap ?: throw ScreenException("Screenshot refused; the window may be protected, or the last one was under a second ago.")
-        return withContext(Dispatchers.Default) {
-            val factor = scale
-            val scaled = Bitmap.createScaledBitmap(bitmap, (bitmap.width * factor).roundToInt(), (bitmap.height * factor).roundToInt(), true)
-            ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+            }
+        } finally {
+            image?.recycle()
         }
     }
 
+    private suspend fun capture(): Bitmap? = suspendCancellableCoroutine { next ->
+        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+            override fun onSuccess(result: ScreenshotResult) {
+                val hardware = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                val image = hardware?.copy(Bitmap.Config.ARGB_8888, false)
+                hardware?.recycle()
+                result.hardwareBuffer.close()
+                // Nobody takes it when the call was cancelled meanwhile.
+                next.resume(image) { _, unused, _ -> unused?.recycle() }
+            }
+
+            override fun onFailure(code: Int) = next.resume(null)
+        })
+    }
+
     companion object {
-        const val LONG_SIDE = 1280f
+        private const val LONG_SIDE = 1280f
         private const val MAX_ELEMENTS = 500
         private const val MAX_ACTIONS = 100
         private const val ABOUT_FITS = 90
         private const val MARK_MS = 280L
+        private const val CHANGES = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_VIEW_SCROLLED or AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        /** An app needs this long to begin with what it was told. */
+        private const val FIRST_MS = 150L
+        /** Nothing changed for this long: it is done. */
+        private const val STILL_MS = 150L
+        /** Something that never keeps still, such as a video, is read as it is. */
+        private const val MOST_MS = 1_500L
+        /** How long to wait for a change that has not begun. */
+        private const val LATE_MS = 700L
+        private const val START_MS = 2_500L
+        private const val LOGO_MS = 300L
+        private const val HIDDEN_MS = 600L
+        private const val END = "This is the end, unless the app is still loading more."
+
+        private fun isPage(node: AccessibilityNodeInfo) = node.className?.endsWith("WebView") == true
         private const val PAUSE_MS = 5 * 60_000L
         private const val QUESTION_MS = 2 * 60_000L
         /** How long the user must leave the screen alone before the agent goes on by itself. */
         private const val QUIET_MS = 5_000L
+        private const val IDLE_MS = 60_000L
         /** Longer than the longest gesture, a long press of 700 ms. */
         private const val ARM_MS = 800L
         private val CONTROL = Regex("[\\p{Cc}\\p{Cf}]+")
@@ -738,7 +1013,6 @@ class ScreenService : AccessibilityService() {
         /** Main thread only. */
         fun setControl(on: Boolean) {
             val target = service ?: return
-            if (!on) (target.application as App).background.end(release = true)
             _control.value = on
             if (on) {
                 controlRefused = false
@@ -749,19 +1023,32 @@ class ScreenService : AccessibilityService() {
         /** The user wrote to the agent, which lifts what waited for their word. Main thread only. */
         fun newMessage() {
             controlRefused = false
+            // It may start another conversation, which has seen nothing.
+            service?.lastRead = null
             val current = service?.takeIf { it.heldBack } ?: return
             current.heldBack = false
             _paused.value = false
         }
 
-        /** The user stopped the only task at work on the screen. Main thread only. */
-        fun stopped() {
-            service?.let { (it.application as App).background.end(release = true) }
+        /** Around each screen action. Once there has been none for a while, the card goes. */
+        fun acting(now: Boolean) {
+            val current = service ?: return
+            current.main.removeCallbacks(current.letGoAlone)
+            current.listen(closely = now)
+            if (!now) current.main.postDelayed(current.letGoAlone, IDLE_MS)
+        }
+
+        /** The agent needs the screen no more, though it still works. Whether this app was opened again. Main thread only. */
+        fun release(route: String): Boolean {
+            val current = service ?: return false
+            if (gate.card != null || (!current.window.shown && !_paused.value)) return false
+            val back = bringBack(route)
+            current.letGo()
+            return back
         }
 
         /** Nobody is being acted for: hides the card until the next action, unless it hands a step over. Main thread only. */
         fun rest() {
-            service?.let { (it.application as App).background.end(release = false) }
             if (gate.card == null) service?.dismiss()
         }
 
@@ -785,6 +1072,7 @@ class ScreenService : AccessibilityService() {
             }
             _paused.value = true
             current.touched = true
+            current.lastRead = null
             current.window.hide()
         }
 
@@ -830,8 +1118,7 @@ class ScreenService : AccessibilityService() {
                 current.handedFrom = route
                 return true
             }
-            // The user never left their own app, so there is nothing to come back from.
-            if (current.background || _paused.value || current.locked) return false
+            if (_paused.value || current.released || current.locked) return false
             val front = current.rootInActiveWindow?.packageName?.toString()
             if (front == null || (front != current.target && front != current.home)) return false
             (current.application as App).route.value = route
@@ -841,14 +1128,14 @@ class ScreenService : AccessibilityService() {
 
         /** Approving brings this app to the front, where the agent can do nothing; this goes back to its work. */
         fun returnToTarget() {
-            val current = service?.takeIf { _control.value && !it.background } ?: return
+            val current = service?.takeIf { _control.value && !it.released } ?: return
             val intent = current.target?.let(current.packageManager::getLaunchIntentForPackage) ?: return
             current.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
 
         fun active(): ScreenService {
-            val current = service ?: throw ScreenException("Screen access is off. Ask the user to enable it in the omp app's settings, under 화면 조작.")
-            if (!_control.value) throw ScreenException("The user has not switched screen control on. Ask them to do it in the omp app's settings, under 화면 조작.")
+            val current = service ?: throw ScreenException("Screen access is off. Ask the user to enable it in the omp app's settings, under 권한 > 화면 조작.")
+            if (!_control.value) throw ScreenException("The user has not switched screen control on. Ask them to do it in the omp app's settings, under 권한 > 화면 조작.")
             return current
         }
     }

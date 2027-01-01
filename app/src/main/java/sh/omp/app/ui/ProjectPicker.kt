@@ -2,8 +2,17 @@ package sh.omp.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -11,7 +20,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import sh.omp.app.i18n.t
@@ -20,10 +35,22 @@ import java.io.File
 /** The folder new conversations start in: one inside [root], or [root] itself for no project. */
 class Projects(val root: File, val current: File, val choose: (File) -> Unit) {
     val name: String? get() = current.name.takeIf { current != root }
+}
 
-    /** What the composer says; a long name must not push out what sending does. */
-    @Composable
-    fun hint(): String = name?.let { t("hub.input_in", "project" to if (it.codePointCount(0, it.length) > 16) it.substring(0, it.offsetByCodePoints(0, 15)).trimEnd() + "…" else it) } ?: t("hub.input")
+/** Above the composer: where the new conversation will work, and the way to another project or a new one. */
+@Composable
+internal fun ProjectChip(projects: Projects, onOpen: () -> Unit) {
+    val name = projects.name
+    val label = t("project.title")
+    Row(
+        Modifier.padding(start = space4).pressable(onOpen, shape = RoundedCornerShape(12.dp), role = Role.Button).heightIn(min = 48.dp).padding(horizontal = space8)
+            .semantics(mergeDescendants = true) { if (name != null) contentDescription = label },
+        Arrangement.spacedBy(space8), Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Folder, null, Modifier.size(16.dp), tint = colors.ink3)
+        Text(name ?: label, Modifier.weight(1f, fill = false), style = Type.captionStrong, color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(Icons.Outlined.ExpandMore, null, Modifier.size(16.dp), tint = colors.ink3)
+    }
 }
 
 /** Why [name] cannot be a new folder in [taken], as a string key; null when it can. */

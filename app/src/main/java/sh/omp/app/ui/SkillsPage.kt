@@ -56,7 +56,7 @@ internal fun SkillsPage(app: App, onBack: () -> Unit) {
         val (builtin, own) = skills.partition { it.builtin != null }
         for ((heading, rows) in listOf("skills.own" to own, "skills.builtin" to builtin)) {
             Heading(t(heading), Modifier.padding(horizontal = space4))
-            Card(Modifier.fillMaxWidth()) {
+            RowCard {
                 if (rows.isEmpty()) Empty(t("skills.own_empty"))
                 rows.forEach {
                     val marks = listOfNotNull(
@@ -89,7 +89,7 @@ private fun SkillPage(app: App, skill: Skill, onBack: () -> Unit) {
             return@SettingsPage
         }
         Text(about(skill), Modifier.padding(horizontal = space4), style = Type.body, color = colors.ink2)
-        Card(Modifier.fillMaxWidth()) { MarkRow(Mark.Switch, t("skills.use"), null, skill.on, { app.skills.setOn(skill.name, it) }) }
+        RowCard { MarkRow(Mark.Switch, t("skills.use"), null, skill.on, { app.skills.setOn(skill.name, it) }) }
         skill.builtin?.let { Body(t("skills.base_text"), it.body) }
         skill.text?.let { Body(t(if (skill.builtin == null) "skills.text" else "skills.user_text"), it) }
         OmpButton(t(if (skill.text == null) "skills.add_change" else "skills.edit"), { draft = skill.text.orEmpty() }, kind = ButtonKind.Quiet)
@@ -115,7 +115,13 @@ private fun Body(title: String, text: String) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SkillApproval(question: SkillQuestion) {
+internal fun SkillApproval(
+    question: SkillQuestion,
+    /** The change was made on another device. */
+    fromSync: Boolean = false,
+    earlierDescription: String? = null,
+    onDismiss: () -> Unit = { question.answer.complete(false) },
+) {
     val change = question.change
     var armed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(300 + APPROVE_DELAY_MS); armed = true }
@@ -127,7 +133,7 @@ internal fun SkillApproval(question: SkillQuestion) {
         },
     )
     ModalBottomSheet(
-        { question.answer.complete(false) }, sheetState = feltSheetState(),
+        onDismiss, sheetState = feltSheetState(),
         containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
         CompositionLocalProvider(LocalOnCard provides true) {
@@ -136,14 +142,16 @@ internal fun SkillApproval(question: SkillQuestion) {
                 Arrangement.spacedBy(space8),
             ) {
                 Text(title, Modifier.semantics { heading() }, style = Type.heading, color = colors.ink)
+                if (fromSync) Text(t("sync.skill_from"), style = Type.body, color = colors.ink)
                 val name = if (change.builtin) t("skill.${change.name}.name") + " (${change.name})" else change.name
                 val about = if (change.builtin) t("skill.${change.name}.description") else change.description
                 Text(t("approval.skill.name", "name" to name), style = Type.body, color = colors.ink)
                 Text(t("approval.skill.when", "description" to about), style = Type.body, color = colors.ink)
+                earlierDescription?.let { Text(t("sync.skill_earlier", "description" to it), style = Type.caption, color = colors.ink2) }
                 if (!change.on) Text(t("approval.skill.off"), style = Type.caption, color = colors.ink2)
                 change.text?.let { Written(t("approval.skill.text"), it) }
                 change.before?.let { Written(t(if (change.remove) "approval.skill.lost" else "approval.skill.before"), it) }
-                if (!change.remove) Text(t("approval.skill.note"), style = Type.caption, color = colors.ink2)
+                if (!change.remove) Text(t(if (fromSync) "sync.skill_note" else "approval.skill.note"), style = Type.caption, color = colors.ink2)
                 CompositionLocalProvider(LocalTap provides Tap.None) {
                     OmpButton(
                         t(if (!change.remove) "approval.skill.save" else if (change.builtin) "approval.skill.remove_change" else "approval.skill.delete"),

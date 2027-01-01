@@ -1,5 +1,11 @@
 package sh.omp.app.ui
 
+import sh.omp.app.acp.Fill
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.runtime.FloatState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
@@ -107,6 +113,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -117,6 +124,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -166,6 +174,7 @@ import kotlin.math.abs
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.drawWithContent
 import sh.omp.app.i18n.t
+import java.util.WeakHashMap
 
 
 /** One row of the conversation: a message, or a run of thinking and tool calls folded together. */
@@ -187,7 +196,7 @@ private fun lines(entries: List<Entry>): List<Line> {
 }
 
 /** What the conversation screen shows, free of the agent so that extreme values can be tried. */
-class TaskView(
+internal class TaskView(
     val transcript: Transcript,
     val running: Boolean,
     val startedAt: Long,
@@ -207,6 +216,10 @@ class TaskView(
     /** How many replies, and since when news, had not been seen as this page opened. */
     val unread: Int = 0,
     val newsSince: Long = Long.MAX_VALUE,
+    /** The search this conversation was opened with. */
+    val find: Find? = null,
+    /** Asks for what is left of the accounts' limits. Null where omp does not know them. */
+    val limits: (suspend () -> Limits)? = null,
 )
 
 class TaskActions(
@@ -216,25 +229,31 @@ class TaskActions(
     val stop: () -> Unit,
     val option: (ConfigOption, String) -> Unit,
     val files: () -> Unit,
+    val endFind: () -> Unit = {},
     val openShare: (String) -> Unit = {},
     val endShare: () -> Unit = {},
     /** Null while the conversation cannot be deleted. */
     val delete: (() -> Unit)? = null,
+    /** Opens the page with all usage. */
+    val usage: () -> Unit = {},
 )
 
 @Composable
-fun TaskScreen(view: TaskView, actions: TaskActions) {
+internal fun TaskScreen(view: TaskView, actions: TaskActions) {
     val typing = remember { FocusRequester() }
     Box(Modifier.fillMaxSize().background(colors.pane)) {
         Column(Modifier.systemBarsPadding().imePadding()) {
             if (view.assistant != null) AssistantTop(view.assistant, view.running, actions.back) else Top(view.transcript.title, actions)
+            // A title found by itself leaves nothing to show in here.
+            view.find?.let { if (it.found?.isEmpty() != true) FindBar(it, actions.endFind) }
             if (view.running && view.resume != null) Banner(t("screen_control.paused_here"), t("screen_control.resume"), view.resume)
             Talk(view, actions, Modifier.weight(1f))
             if (view.running) Live(view)
             if (view.running) SubAgents(view.transcript.agents)
             Todos(view.transcript.plan)
             Notice(appNotices, Modifier.padding(horizontal = space16, vertical = space4))
-            if (view.draft != null) Composer(view.transcript, view.running, view.draft, view.assistant?.let { t("omp.input", "name" to it.name) } ?: t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, images = view.images, catalog = view.catalog, start = view.assistant?.start, onStarted = { view.assistant?.started?.invoke() }, appCommands = view.appCommands)
+            if (view.draft != null) Composer(view.transcript, view.running, view.draft, view.assistant?.let { t("omp.input", "name" to it.name) } ?: t("conversation.input"), actions.draft, actions.send, actions.stop, actions.option, typing, images = view.images, catalog = view.catalog, start = view.assistant?.start, onStarted = { view.assistant?.started?.invoke() }, appCommands = view.appCommands, limits = view.limits, onUsage = actions.usage,
+                light = if (!view.running || view.assistant != null) null else if (view.prompts.isEmpty()) PlanetState.Run else PlanetState.Wait)
         }
         Approval(view.prompts) { typing.requestFocus() }
     }
@@ -290,7 +309,7 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
     // Where the first thing not seen yet stands; it stays there while the page is open.
     var newFrom by remember(transcript) { mutableStateOf<Int?>(null) }
     LaunchedEffect(transcript, transcript.live, view.unread, view.newsSince) {
-        if (!transcript.live) return@LaunchedEffect
+        if (!transcript.live || view.find != null) return@LaunchedEffect
         val at = firstUnread(lines, view.unread, view.newsSince) ?: return@LaunchedEffect
         newFrom = lines[at].start
         snapshotFlow { list.layoutInfo.totalItemsCount > at }.first { it }
@@ -302,13 +321,39 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
         info.visibleItemsInfo.firstOrNull { it.index == at }?.let { list.scrollToItem(at, it.size - info.viewportSize.height + near * 2) }
         following = !list.canScrollBackward
     }
-    Box(modifier.fillMaxWidth()) {
+    val find = view.find
+    val listTop = remember { floatArrayOf(0f) }
+    if (find != null) {
+        LaunchedEffect(find, transcript.live, lines.size) {
+            if (!transcript.live) return@LaunchedEffect
+            val all = lines
+            val found = withContext(Dispatchers.Default) {
+                all.filter { line -> when (val entry = line.entries.first()) { is Entry.User -> find.words.inTalk(entry.text); is Entry.Agent -> find.words.inTalk(plainText(entry.text)); else -> false } }.map { it.start }
+            }
+            // The one being looked at stays so when more is said.
+            val shown = find.line
+            find.found = found
+            find.at = found.indexOf(shown).coerceAtLeast(0)
+        }
+        LaunchedEffect(find, find.line) {
+            val at = lines.indexOfFirst { it.start == (find.line ?: return@LaunchedEffect) }
+            if (at < 0) return@LaunchedEffect
+            snapshotFlow { list.layoutInfo.totalItemsCount > at }.first { it }
+            following = false
+            list.scrollToItem(at)
+            // Its texts say where they are once they are laid out.
+            withFrameNanos {}
+            withFrameNanos {}
+            find.reach(list, listTop[0])
+        }
+    }
+    CompositionLocalProvider(LocalFind provides find) { Box(modifier.fillMaxWidth()) {
         if (lines.isEmpty() && view.draft != null && view.assistant != null) Text(
             t("omp.welcome"), Modifier.align(Alignment.Center).padding(horizontal = space32), style = Type.body, color = colors.ink3, textAlign = TextAlign.Center,
         )
         if (lines.isEmpty() && view.draft == null) Text(t("conversation.preparing"), Modifier.align(Alignment.Center), style = Type.body, color = colors.ink3)
         LazyColumn(
-            Modifier.fillMaxSize().fadingEdges(), list, reverseLayout = true, contentPadding = PaddingValues(start = space16, end = space16, top = space12, bottom = space24),
+            Modifier.fillMaxSize().onGloballyPositioned { listTop[0] = it.positionInRoot().y }.fadingEdges(), list, reverseLayout = true, contentPadding = PaddingValues(start = space16, end = space16, top = space12, bottom = space24),
             verticalArrangement = Arrangement.spacedBy(space12, Alignment.Bottom),
         ) {
             itemsIndexed(lines, key = { _, it -> it.start }) { i, line ->
@@ -319,7 +364,7 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
                     if (height[0] > 0 && grown != 0 && (!following || list.isScrollInProgress) && list.firstVisibleItemIndex == 0) list.dispatchRawDelta(grown.toFloat())
                     height[0] = it.size.height
                 }
-                Column(hold.fillMaxWidth()) {
+                CompositionLocalProvider(LocalFindHere provides (find != null && line.start == find.line)) { Column(hold.fillMaxWidth()) {
                 if (line.start == newFrom) NewFrom()
                 when (val entry = line.entries.first()) {
                     is Entry.User -> Column(verticalArrangement = Arrangement.spacedBy(space12)) {
@@ -343,13 +388,13 @@ private fun Talk(view: TaskView, actions: TaskActions, modifier: Modifier) {
                         val card = view.assistant?.schedule(line.entries)
                         if (card != null) ScheduleCard(card, view.assistant) else Steps(line.entries, last = i <= 1)
                     }
-                } }
+                } } }
             }
         }
         if (!following && list.canScrollBackward) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = space8).background(colors.raised, CircleShape)) {
             OmpIconButton(Icons.Outlined.ArrowDownward, t("conversation.scroll_down"), { following = true })
         }
-    }
+    } }
 }
 
 /** The index in [lines], newest first, of the oldest line not seen: [unread] turns back, or the oldest news after [since]. */
@@ -430,9 +475,10 @@ private fun Mine(entry: Entry.User) = BoxWithConstraints(Modifier.fillMaxWidth()
             .clickable(enabled = long || open, onClick = withHaptic { open = !open }).padding(horizontal = space12, vertical = space8),
     ) {
         if (entry.text.isNotEmpty()) SelectionContainer {
-            Text(
-                entry.text, style = Type.body, color = colors.ink, maxLines = if (open) Int.MAX_VALUE else MINE_LINES,
-                overflow = TextOverflow.Ellipsis, onTextLayout = { long = it.hasVisualOverflow },
+            // What a search found may be further down than the lines shown.
+            TalkText(
+                remember(entry.text) { AnnotatedString(entry.text) }, style = Type.body, color = colors.ink,
+                maxLines = if (open || LocalFind.current != null) Int.MAX_VALUE else MINE_LINES, overflow = TextOverflow.Ellipsis, onTextLayout = { long = it.hasVisualOverflow },
             )
         }
         if (entry.images > 0) Text(t("conversation.images", "count" to entry.images), style = Type.caption, color = colors.ink3)
@@ -475,9 +521,12 @@ private const val STEPS_OPEN = 6
 @Composable
 private fun Changes(diffs: List<Diff>) {
     if (diffs.isEmpty()) return
-    val lines = remember(diffs) { diffs.flatMap { changedLines(it.old.orEmpty(), it.new) } }
-    val added = lines.count { it.first == '+' }
-    val removed = lines.size - added
+    var added = 0
+    var removed = 0
+    for (diff in diffs) changesOf(diff).let {
+        added += it.added
+        removed += it.removed
+    }
     Text(
         buildAnnotatedString {
             if (added > 0) withStyle(SpanStyle(colors.add)) { append("+" + Format.count(added)) }
@@ -548,14 +597,29 @@ private fun Step(tool: Entry.Tool) {
 private fun DiffView(diff: Diff) = Column(Modifier.fillMaxWidth().background(colors.card, RoundedCornerShape(8.dp)).padding(horizontal = space12, vertical = space8)) {
     Text(diff.path, style = Type.code, color = colors.ink3, maxLines = 1, overflow = TextOverflow.StartEllipsis)
     Column(Modifier.sideScroll()) {
-        remember(diff) { changedLines(diff.old.orEmpty(), diff.new) }.forEach { (sign, line) ->
+        changesOf(diff).lines.forEach { (sign, line) ->
             Text("$sign $line", style = Type.code, softWrap = false, color = if (sign == '+') colors.add else colors.red)
         }
     }
 }
 
+/** [lines] are only the first of those that [added] and [removed] count. */
+internal data class Changed(val lines: List<Pair<Char, String>>, val added: Int, val removed: Int)
+
+private const val DIFF_LINES = 200
+/** Rows leave the list and come back, and a long file takes a while to compare. Only composition uses it. */
+private val compared = WeakHashMap<Diff, Changed>()
+
+private fun changesOf(diff: Diff) = compared.getOrPut(diff) { changesIn(diff) }
+
+/** A diff that was cut down brings its own counts: its text no longer has all the lines. */
+internal fun changesIn(diff: Diff): Changed {
+    val shown = changedLines(diff.old.orEmpty(), diff.new)
+    return diff.counts?.let { (added, removed) -> Changed(shown.lines, added, removed) } ?: shown
+}
+
 /** The differing middle of two texts, after their common first and last lines. */
-internal fun changedLines(old: String, new: String): List<Pair<Char, String>> {
+internal fun changedLines(old: String, new: String): Changed {
     val before = if (old.isEmpty()) emptyList() else old.lines()
     val after = if (new.isEmpty()) emptyList() else new.lines()
     val shorter = minOf(before.size, after.size)
@@ -563,7 +627,14 @@ internal fun changedLines(old: String, new: String): List<Pair<Char, String>> {
     while (head < shorter && before[head] == after[head]) head++
     var tail = 0
     while (tail < shorter - head && before[before.size - 1 - tail] == after[after.size - 1 - tail]) tail++
-    return (before.subList(head, before.size - tail).map { '-' to it } + after.subList(head, after.size - tail).map { '+' to it }).take(200)
+    val removed = before.size - tail - head
+    val added = after.size - tail - head
+    val gone = minOf(removed, DIFF_LINES)
+    val came = minOf(added, DIFF_LINES - gone)
+    val lines = ArrayList<Pair<Char, String>>(gone + came)
+    for (i in head until head + gone) lines += '-' to before[i]
+    for (i in head until head + came) lines += '+' to after[i]
+    return Changed(lines, added, removed)
 }
 
 /** What is happening now, with work that runs side by side drawn as branches. */
@@ -571,12 +642,14 @@ internal fun changedLines(old: String, new: String): List<Pair<Char, String>> {
 private fun Live(view: TaskView) {
     val transcript = view.transcript
     val tools = transcript.entries.takeLastWhile { it !is Entry.User }.filterIsInstance<Entry.Tool>().filter { it.running }
+    // The planet is the assistant's own; elsewhere light runs along the composer's edge.
+    val planet = view.assistant != null
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = space4, bottom = space4)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            MiniPlanet(if (view.prompts.isEmpty()) PlanetState.Run else PlanetState.Wait, colors.isLight)
+        Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (planet) MiniPlanet(if (view.prompts.isEmpty()) PlanetState.Run else PlanetState.Wait, colors.isLight)
             Text(
                 transcript.chore?.let { t(it.key, *it.args.toTypedArray()) } ?: tools.singleOrNull()?.let(LocalLanguage.current::toolName) ?: t("hub.activity.thinking").takeIf { tools.isEmpty() } ?: t("conversation.steps_now", "count" to tools.size),
-                Modifier.weight(1f).padding(horizontal = space8), style = Type.caption, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Modifier.weight(1f).padding(start = if (planet) space8 else 0.dp, end = space8), style = Type.caption, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(elapsed(view.startedAt), style = Type.captionNumber, color = colors.ink3, softWrap = false)
         }
@@ -588,6 +661,8 @@ private fun Live(view: TaskView) {
                 Branch(
                     if (i == shown.lastIndex && rest > 0) t("conversation.more_agents", "count" to rest + 1) else LocalLanguage.current.toolName(tool),
                     agent = tool.title.startsWith("task", ignoreCase = true) && !(i == shown.lastIndex && rest > 0), last = i == shown.lastIndex,
+                    // Down from the middle of the planet, or from the first letter.
+                    from = if (planet) 14.dp else 4.dp,
                 )
             }
         }
@@ -595,15 +670,15 @@ private fun Live(view: TaskView) {
 }
 
 @Composable
-private fun Branch(text: String, agent: Boolean, last: Boolean) {
+private fun Branch(text: String, agent: Boolean, last: Boolean, from: Dp) {
     val line = colors.ink3
     Row(
         Modifier.fillMaxWidth().drawBehind {
-            val x = 14.dp.toPx()
+            val x = from.toPx()
             val turn = 13.dp.toPx()
             drawLine(line, Offset(x, 0f), Offset(x, if (last) turn else size.height), 1.dp.toPx())
-            drawLine(line, Offset(x, turn), Offset(28.dp.toPx(), turn), 1.dp.toPx())
-        }.padding(start = 36.dp, top = space4),
+            drawLine(line, Offset(x, turn), Offset(x + 14.dp.toPx(), turn), 1.dp.toPx())
+        }.padding(start = from + 22.dp, top = space4),
         Arrangement.spacedBy(space8),
     ) {
         if (agent) Text("Agent", style = Type.captionStrong, color = colors.ink3)
@@ -616,14 +691,16 @@ internal class EngineChoice(val current: String, val choose: (String) -> Unit)
 
 private val ENGINES = listOf("omp" to "omp", "agy" to "agy · Antigravity")
 
-/** The one place to write to omp: the hub and every conversation use it. With [projects], + also chooses the folder. */
+/** The one place to write to omp: the hub and every conversation use it. With [projects], the folder is chosen above it. */
 @Composable
 internal fun Composer(
     transcript: Transcript, running: Boolean, draft: String, hint: String, onDraft: (String) -> Unit, onSend: (String, List<Attachment>) -> Unit,
     onStop: () -> Unit, onOption: (ConfigOption, String) -> Unit, typing: FocusRequester = remember { FocusRequester() }, projects: Projects? = null,
     images: SnapshotStateList<Attachment> = remember { mutableStateListOf() }, catalog: Map<String, ModelInfo> = emptyMap(), engines: EngineChoice? = null,
     /** [Quick.TYPE] opens the keyboard, [Quick.SPEAK] listens. */
-    start: String? = null, onStarted: () -> Unit = {}, appCommands: Boolean = false,
+    start: String? = null, onStarted: () -> Unit = {}, appCommands: Boolean = false, limits: (suspend () -> Limits)? = null, onUsage: () -> Unit = {},
+    /** Set while a session works: light on the line of its fill. */
+    light: PlanetState? = null,
 ) {
     val context = LocalContext.current
     val listen = rememberSpeech { heard -> onDraft(listOf(draft.trimEnd(), heard).filter(String::isNotEmpty).joinToString(" ")) }
@@ -647,7 +724,8 @@ internal fun Composer(
     if (draft.startsWith("/") && ' ' !in draft && '\n' !in draft) Commands(if (appCommands) withAppCommands(transcript.commands) else transcript.commands, draft.drop(1)) { onDraft("/$it ") }
     Column(Modifier.padding(start = space12, end = space12, top = space4, bottom = space12)) {
         // A session that has not begun holds only omp's own instructions.
-        Gauge(transcript.usage.takeIf { projects == null }, transcript.compaction, transcript.compactions) { explaining = true }
+        if (projects != null) ProjectChip(projects) { choosingProject = true }
+        else Gauge(transcript.usage, transcript.compaction, transcript.compactions, light) { explaining = true }
         Column(Modifier.fillMaxWidth().background(colors.raised, RoundedCornerShape(24.dp))) {
             Attachments(images) { images -= it }
             BasicTextField(
@@ -662,7 +740,7 @@ internal fun Composer(
                 },
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OmpIconButton(Icons.Outlined.Add, t(if (projects == null) "conversation.attach" else "composer.add"), { if (projects == null) pickImage() else adding = true })
+                OmpIconButton(Icons.Outlined.Add, t(if (engines == null) "conversation.attach" else "composer.add"), { if (engines == null) pickImage() else adding = true })
                 val model = transcript.options.firstOrNull { it.category == "model" }
                 val thinking = transcript.options.firstOrNull { it.category == "thought_level" }
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -675,7 +753,12 @@ internal fun Composer(
                     }
                     if (thinking != null) EffortButton(thinking.current, thinking.choices.map { it.value }, { onOption(thinking, it) }) { choosing = true }
                 }
-                transcript.usage?.cost?.takeIf { it > 0 }?.let { Text(Format.cost(it), Modifier.padding(horizontal = space4), style = Type.captionNumber, color = colors.ink2, softWrap = false) }
+                transcript.usage?.cost?.takeIf { it > 0 }?.let {
+                    Box(
+                        Modifier.pressable({ explaining = true }, shape = RoundedCornerShape(8.dp), role = Role.Button).heightIn(min = 48.dp).widthIn(min = 48.dp).padding(horizontal = space4),
+                        Alignment.Center,
+                    ) { Text(Format.cost(it), style = Type.captionNumber, color = colors.ink2, softWrap = false) }
+                }
                 val ready = draft.isNotBlank() || images.isNotEmpty()
                 if (!ready && !running && listen != null) OmpIconButton(Icons.Outlined.Mic, t("composer.speak"), listen)
                 val stops = running && !ready
@@ -695,11 +778,11 @@ internal fun Composer(
     }
     transcript.usage?.takeIf { explaining }?.let { usage ->
         val compact = "compact".takeIf { name -> !running && transcript.commands.any { it.name == name } }
-        UsageSheet(usage, transcript.compaction, transcript.compactions, compact?.let { { onSend("/$it", emptyList()) } }) { explaining = false }
+        val provider = transcript.options.firstOrNull { it.category == "model" }?.current?.substringBefore('/')
+        UsageSheet(usage, transcript.compaction, transcript.compactions, compact?.let { { onSend("/$it", emptyList()) } }, limits, provider, onUsage) { explaining = false }
     }
-    if (adding && projects != null) PickSheet(t("composer.add"), { adding = false }) {
-        item { Choose(t("project.title"), projects.name ?: t("project.none"), null, false) { adding = false; choosingProject = true } }
-        if (engines != null) item { Choose(t("composer.engine"), engines.current, null, false) { adding = false; choosingEngine = true } }
+    if (adding && engines != null) PickSheet(t("composer.add"), { adding = false }) {
+        item { Choose(t("composer.engine"), engines.current, null, false) { adding = false; choosingEngine = true } }
         item { Choose(t("conversation.attach"), null, null, false) { adding = false; pickImage() } }
     }
     if (choosingProject && projects != null) ProjectSheet(projects) { choosingProject = false }
@@ -730,16 +813,59 @@ private fun rememberSpeech(onHeard: (String) -> Unit): (() -> Unit)? {
 /** omp's own words in every language: people know these from the models themselves. */
 internal fun effort(id: String, name: String): String = id.ifBlank { name }
 
+private const val RUN_MS = 1_800L
+
+/** The colour of what is filled, null while there is nothing to mind. */
+@Composable
+private fun Usage.alarm(): Color? = when (fill) {
+    Fill.Fine -> null
+    Fill.Much -> colors.fire
+    Fill.Full -> colors.red
+}
+
+/**
+ * Along the line of the fill and as thick as it: bright over what is filled, as omp does in Tern, and much fainter past
+ * [filled], as a new conversation has next to nothing filled.
+ */
+private fun DrawScope.light(color: Color, run: FloatState?, filled: Float, y: Float) {
+    if (run == null) {
+        // Standing still, it only colours a line that has no fill of its own.
+        if (filled == 0f) drawLine(color.copy(alpha = .5f), Offset(0f, y), Offset(size.width, y), 2.dp.toPx(), StrokeCap.Round)
+        return
+    }
+    val long = size.width * .4f
+    val end = (size.width + long) * run.floatValue
+    fun part(color: Color, from: Float, to: Float) {
+        val start = maxOf(from, end - long)
+        val stop = minOf(to, end)
+        if (start >= stop) return
+        // Brightest near its head, with a long tail.
+        val brush = Brush.horizontalGradient(0f to color.copy(alpha = 0f), .8f to color, 1f to color.copy(alpha = 0f), startX = end - long, endX = end)
+        drawLine(brush, Offset(start, y), Offset(stop, y), 2.dp.toPx())
+    }
+    part(color.copy(alpha = .75f), 0f, filled)
+    part(color.copy(alpha = .3f), filled, size.width)
+}
+
 /**
  * The conversation's fill, drawn on the composer's upper edge as omp does. The two marks are where omp starts to
  * prepare a summary and where it replaces the older part with it. A tap explains them.
  */
 @Composable
-private fun Gauge(usage: Usage?, compaction: Compaction?, compactions: Int, onOpen: () -> Unit) {
-    val percent = usage?.let { Format.percent(it.used, it.size) } ?: return Spacer(Modifier.height(space4))
+private fun Gauge(usage: Usage?, compaction: Compaction?, compactions: Int, light: PlanetState?, onOpen: () -> Unit) {
+    // Stands still while something waits for the user.
+    val run = if (light == PlanetState.Run) rememberTurn(RUN_MS) else null
+    val shine = if (light == PlanetState.Wait) colors.ompfill else colors.ink
+    val percent = usage?.let { Format.percent(it.used, it.size) } ?: return Spacer(
+        // The first answer has no fill to show yet.
+        Modifier.fillMaxWidth().padding(horizontal = space24).height(space4).drawBehind { if (light != null) light(shine, run, 0f, size.height - 1.dp.toPx()) },
+    )
     // omp makes room by itself, so a high fill is a problem only when it does not.
     val full = compaction == null && percent >= 90
-    val ink = if (full) colors.red else colors.ink
+    // Held back a little, so that the light stands out and the line does not change as work begins.
+    val alarm = usage.alarm()
+    val ink = if (light == PlanetState.Wait) shine else alarm ?: colors.ink.copy(alpha = .6f)
+    val said = if (light == PlanetState.Wait) colors.omp else alarm ?: colors.ink2
     val track = colors.line
     val mark = colors.ink3
     val size = Format.tokens(usage.size)
@@ -755,6 +881,7 @@ private fun Gauge(usage: Usage?, compaction: Compaction?, compactions: Int, onOp
                 val width = this.size.width
                 drawLine(track, Offset(0f, y), Offset(width, y), 2.dp.toPx(), StrokeCap.Round)
                 if (percent > 0) drawLine(ink, Offset(0f, y), Offset(width * percent / 100, y), 2.dp.toPx(), StrokeCap.Round)
+                if (light != null) light(shine, run, width * percent / 100, y)
                 if (at != null) {
                     val tick = 5.dp.toPx()
                     if (prepares != null) drawLine(mark, Offset(width * prepares, y - tick), Offset(width * prepares, y), 1.5.dp.toPx())
@@ -769,7 +896,7 @@ private fun Gauge(usage: Usage?, compaction: Compaction?, compactions: Int, onOp
                 val text = measurable.measure(constraints.copy(minWidth = 0))
                 layout(constraints.maxWidth, text.height) { text.place((constraints.maxWidth * percent / 100 - text.width).coerceAtLeast(0), 0) }
             },
-            style = Type.captionNumber, color = if (full) colors.red else colors.ink2, softWrap = false,
+            style = Type.captionNumber, color = said, softWrap = false,
         )
         if (percent <= 80) Text(if (compactions > 0) "$size ×$compactions" else size, Modifier.align(Alignment.CenterEnd), style = Type.captionNumber, color = colors.ink3, softWrap = false)
     }
@@ -777,12 +904,22 @@ private fun Gauge(usage: Usage?, compaction: Compaction?, compactions: Int, onOp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun UsageSheet(usage: Usage, compaction: Compaction?, compactions: Int, onCompact: (() -> Unit)?, onDismiss: () -> Unit) = ModalBottomSheet(
+private fun UsageSheet(
+    usage: Usage, compaction: Compaction?, compactions: Int, onCompact: (() -> Unit)?, limits: (suspend () -> Limits)?, provider: String?, onUsage: () -> Unit, onDismiss: () -> Unit,
+) = ModalBottomSheet(
     onDismiss, sheetState = feltSheetState(skipPartiallyExpanded = false), containerColor = colors.card, scrimColor = colors.scrim, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
 ) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = space16), Arrangement.spacedBy(space12)) {
         Text(t("conversation.usage_title"), Modifier.semantics { heading() }, style = Type.heading, color = colors.ink)
-        Text(t("conversation.usage_line", "used" to Format.tokens(usage.used), "size" to Format.tokens(usage.size)), style = Type.body, color = colors.ink)
+        val percent = Format.percent(usage.used, usage.size)
+        Row(horizontalArrangement = Arrangement.spacedBy(space12)) {
+            Text(t("conversation.usage_line", "used" to Format.tokens(usage.used), "size" to Format.tokens(usage.size)), Modifier.weight(1f), style = Type.body, color = colors.ink)
+            if (percent != null) Text("$percent%", style = Type.body, color = colors.ink2)
+        }
+        if (percent != null) ShareBar(
+            usage.used.toFloat() / usage.size, usage.alarm() ?: colors.ink,
+            marks = listOfNotNull(compaction?.prepares, compaction?.at).map { it.toFloat() / usage.size },
+        )
         Text(
             if (compaction == null) t("conversation.compaction_off")
             else t("conversation.compaction_why", "at" to Format.tokens(compaction.at), "prepares" to Format.tokens(compaction.prepares)),
@@ -792,6 +929,16 @@ private fun UsageSheet(usage: Usage, compaction: Compaction?, compactions: Int, 
         usage.cost?.takeIf { it > 0 }?.let {
             Text(t("conversation.cost", "cost" to Format.cost(it)), style = Type.body, color = colors.ink)
             Text(t("conversation.cost_note"), style = Type.caption, color = colors.ink3)
+        }
+        if (limits != null) {
+            HorizontalDivider(color = colors.line)
+            var again by remember { mutableIntStateOf(0) }
+            val left by produceState<Limits?>(null, again) {
+                value = null
+                value = limits()
+            }
+            LimitList(left, provider) { again++ }
+            OmpButton(t("usage.all"), { onDismiss(); onUsage() }, kind = ButtonKind.Quiet)
         }
         if (onCompact != null) OmpButton(t("conversation.compact_now"), { onCompact(); onDismiss() }, kind = ButtonKind.Quiet)
     }
@@ -996,7 +1143,8 @@ private const val PHONE_TOOL = "mcp__phone_"
 /** What a step does, in the user's words: the agent's own, else ours for this phone's tools, else the tool's title. */
 internal fun Language.toolName(tool: Entry.Tool): String = tool.intent?.ifBlank { null }
     ?: tool.service?.let { service -> productName(service, tool.action) + " · " + serviceAction(service, tool) }
-    ?: PHONE_TOOLS[tool.title.removePrefix(PHONE_TOOL)]?.let { text(it) }
+    // omp puts what is searched for behind the name: "mcp__phone_chat_search: mango".
+    ?: PHONE_TOOLS[tool.title.removePrefix(PHONE_TOOL).substringBefore(':')]?.let { text(it) }
     ?: OMP_TOOLS[tool.title.trim()]?.let { text(it) }
     ?: text("tool.eval").takeIf { tool.title.trim() == "[py]" || tool.title.trim() == "[js]" }
     ?: tool.title.lineSequence().first().ifBlank { tool.kind }
@@ -1009,8 +1157,9 @@ private fun Language.serviceAction(service: String, tool: Entry.Tool): String {
 private val OMP_TOOLS = listOf("todo", "task", "wait").associateWith { "tool.$it" }
 
 private val PHONE_TOOLS = listOf(
-    "screen_read", "screen_shot", "screen_tap", "screen_swipe", "screen_type", "screen_key", "screen_handover", "app_list", "app_open", "url_open", "package_install", "package_search",
-    "time_now", "calendar_read", "calendar_add", "schedule_create", "schedule_update", "watch_create", "schedule_list", "schedule_remove", "news_read", "news_done", "notifications_read", "task_create", "remember", "forget",
+    "screen_read", "screen_shot", "screen_tap", "screen_scroll", "screen_swipe", "screen_type", "screen_key", "screen_done", "screen_handover", "app_list", "app_open", "url_open", "package_install", "package_search",
+    "time_now", "calendar_read", "calendar_add", "schedule_create", "schedule_update", "watch_create", "schedule_list", "schedule_remove", "news_read", "news_done", "notifications_read", "task_create", "remember", "memory_update", "forget", "chat_search", "chat_erase",
     "skill_save", "skill_list", "skill_remove", "todo_add", "todo_done", "todo_list",
+    "sync_status", "sync_prepare", "sync_connect", "sync_now",
     "service_tools", "service_call", "service_connect",
 ).associateWith { "tool.$it" }

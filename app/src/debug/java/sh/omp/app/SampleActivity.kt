@@ -7,7 +7,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -15,11 +19,49 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import sh.omp.app.companion.News
 import sh.omp.app.i18n.LocalLanguage
 import sh.omp.app.ui.Hub
 import sh.omp.app.ui.HubState
+import sh.omp.app.ui.NewsCard
 import sh.omp.app.ui.OmpTheme
 import sh.omp.app.ui.WelcomeScreen
+import java.time.Instant
+
+private val NEWS = """
+> 오전에 회의가 겹치고, 오후에는 비가 와요
+
+## 결정 필요
+- **오전 10시** 주간 회의와 치과 예약이 겹쳐요
+- 견적서 회신: 어제 온 메일 기준
+
+---
+
+## 오늘 할 일
+- 오후 3시 **결제 모듈 배포**
+- 회의록 정리
+
+---
+
+## 참고
+일정과 웹에서 찾은 내용이에요
+
+### 날씨
+| 날짜 | 하늘 | 기온 |
+|---|---|--:|
+| 오늘 | 오후 비 | 2~7도 |
+| 내일 | 맑음 | -3~4도 |
+
+### 증시
+| 지수 | 종가 | 등락 |
+|---|--:|--:|
+| 나스닥 | 23,105 | +1.2% |
+| S&P 500 | 6,890 | +0.6% |
+
+출처는 [AP](https://apnews.com/markets)예요
+
+메모 반영: 나스닥
+""".trim()
 
 /** Shows screens with the values of docs/design/foundations/data.md: `am start -n sh.omp.app/.SampleActivity -e sample long -e language en -e font 2 -e theme light -e width 360`. */
 class SampleActivity : ComponentActivity() {
@@ -46,6 +88,9 @@ class SampleActivity : ComponentActivity() {
                     when {
                         sample == "parts" -> PartsSample()
                         sample == "notice" -> WelcomeScreen({}, {})
+                        sample == "news" -> Box(Modifier.verticalScroll(rememberScrollState()).systemBarsPadding().padding(16.dp)) {
+                            NewsCard(News("n", Instant.now(), "아침 소식", NEWS, emptyList(), null, null), null)
+                        }
                         sample == "show-hub" -> ShowHub(language.locale.language == "ko")
                         sample.startsWith("task") -> TaskSample(sample)
                         sample.startsWith("settings") -> SettingsSample(sample)

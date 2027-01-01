@@ -1,5 +1,7 @@
 package sh.omp.app
 
+import sh.omp.app.acp.Usage
+import sh.omp.app.acp.Fill
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -10,6 +12,14 @@ import java.time.Instant
 import java.time.ZoneId
 
 class FormatTest {
+    @Test
+    fun aConversationFillsUpByShareOrByTokens() {
+        fun fill(used: Int, size: Int) = Usage(used, size, null).fill
+        assertEquals(listOf(Fill.Fine, Fill.Much, Fill.Much, Fill.Full), listOf(99_999, 100_000, 179_999, 180_000).map { fill(it, 200_000) })
+        assertEquals(listOf(Fill.Fine, Fill.Much, Fill.Much, Fill.Full), listOf(149_999, 150_000, 499_999, 500_000).map { fill(it, 1_000_000) })
+        // The size is not known yet.
+        assertEquals(Fill.Fine, fill(10, 0))
+    }
     private val languages = Languages({ File("src/main/assets", it).inputStream() }, File("no packs")) { pattern, _, args ->
         args.entries.fold(pattern) { text, (name, value) -> text.replace("{$name}", value.toString()) }
     }

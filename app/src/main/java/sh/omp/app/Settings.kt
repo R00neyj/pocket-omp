@@ -108,6 +108,11 @@ class Settings(context: Context) {
         get() = store.getString("companion", null)
         set(value) = store.edit().putString("companion", value).apply()
 
+    /** Messages of the assistant's chat the user agreed to delete, until that is done. */
+    var toErase: Set<String>
+        get() = store.getStringSet("to_erase", null)?.toSet().orEmpty()
+        set(value) = store.edit().putStringSet("to_erase", value).apply()
+
     /** After how many of the user's messages a news card stands in the assistant's chat. */
     fun newsPlace(id: String): Int? = store.getInt("news.$id", -1).takeIf { it >= 0 }
     fun setNewsPlace(id: String, after: Int) = store.edit().putInt("news.$id", after).apply()
@@ -142,9 +147,23 @@ class Settings(context: Context) {
         store.edit().putBoolean("hide_keyboard", on).apply()
     }
 
+    /** Sessions put away from the hub's list, by id. Only this device knows; the conversations stay as they are. */
+    private val _archived = MutableStateFlow(store.getStringSet("archived", null).orEmpty().toSet())
+    val archived: StateFlow<Set<String>> = _archived
+
+    fun setArchived(session: String, archived: Boolean) {
+        if (session in _archived.value == archived) return
+        _archived.value = if (archived) _archived.value + session else _archived.value - session
+        store.edit().putStringSet("archived", _archived.value).apply()
+    }
+
     /** Names for conversations omp has not titled, by session id. */
     fun title(session: String): String? = store.getString("title.$session", null)
     fun setTitle(session: String, title: String?) = store.edit().putString("title.$session", title).apply()
+
+    /** Names the user gave to conversations of an engine that cannot keep them itself. They stand over the engine's own. */
+    fun name(session: String): String? = store.getString("name.$session", null)
+    fun setName(session: String, name: String) = store.edit().putString("name.$session", name).apply()
 
     /** Environment variables for the agent, such as provider API keys. */
     private val _variables = MutableStateFlow(

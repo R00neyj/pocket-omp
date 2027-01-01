@@ -5,7 +5,6 @@ import java.io.File
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
-import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,7 +27,7 @@ private const val MAX_OPEN = 200
 private const val MAX_TODO = 300
 
 /** Done ones stay this long, only so that the news does not bring them up again. */
-private val DONE_AGE: Duration = Duration.ofDays(7)
+internal val DONE_AGE: Duration = Duration.ofDays(7)
 
 /** What the user still has to do. Safe to call from any thread. */
 class Todos internal constructor(private val file: File, private val now: () -> Instant) {
@@ -49,6 +48,9 @@ class Todos internal constructor(private val file: File, private val now: () -> 
         ),
     )
 
+    /** Whether what was kept is there to read, so that an empty list is the user's doing. */
+    fun stored() = file.readJson() != null
+
     /** Oldest first, the done ones of the last days included. */
     val all: StateFlow<List<Todo>> = list
 
@@ -63,7 +65,7 @@ class Todos internal constructor(private val file: File, private val now: () -> 
         // Nothing open is dropped to make room: the user still counts on it.
         require(open().size < MAX_OPEN) { "There are $MAX_OPEN open to-dos; mark or remove some first" }
         var id: String
-        do id = UUID.randomUUID().toString().take(6) while (list.value.any { it.id == id })
+        do id = newId() while (list.value.any { it.id == id })
         val todo = Todo(id, text.trim().take(MAX_TODO), due, now(), null)
         save(list.value + todo)
         return todo
@@ -86,6 +88,13 @@ class Todos internal constructor(private val file: File, private val now: () -> 
         val todo = list.value[at]
         save(list.value.filter { it.id != id })
         return { synchronized(this) { save(list.value.putBack(at, todo) { it.id == id }) } }
+    }
+
+    /** Replaces the whole list in one step, ids kept, for sync. Throws [java.io.IOException] when it cannot be saved. */
+    @Synchronized
+    fun update(change: (List<Todo>) -> List<Todo>) {
+        val next = kept(change(list.value)).sortedBy { it.created }
+        if (next != list.value) save(next)
     }
 
     private fun kept(todos: List<Todo>): List<Todo> {

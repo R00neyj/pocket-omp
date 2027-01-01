@@ -1,5 +1,6 @@
 package sh.omp.app
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -45,13 +46,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        front = this
         app.agents.forEach { it.show(true) }
         ScreenService.onAppOpened()
         app.agents.forEach { it.start() }
+        app.sync.front()
     }
 
     override fun onStop() {
-        app.agents.forEach { it.show(false) }
+        // When the app is opened anew, the old one stops only after the new one has started.
+        if (front === this) {
+            front = null
+            app.agents.forEach { it.show(false) }
+        }
         super.onStop()
+    }
+
+    private companion object {
+        /** Cleared as soon as it stops. */
+        @SuppressLint("StaticFieldLeak")
+        var front: MainActivity? = null
     }
 }

@@ -21,7 +21,7 @@
 
 - **폰에서 개발:** Node.js, Python, Git 같은 도구를 폰 안에 설치하고 omp에게 작업을 맡깁니다. PC나 서버가 필요 없습니다
 - **화면 조작:** 허용한 앱의 화면을 읽고 누릅니다. 화면을 만지면 바로 멈춥니다
-- **에이전트 파이:** 하나로 이어지는 대화입니다. 예약한 시각이나 고른 앱의 알림이 왔을 때 먼저 알려 주고, 할 일은 omp에게 맡깁니다. 이름은 바꿀 수 있습니다
+- **에이전트 포켓 파이:** 하나로 이어지는 대화입니다. 예약한 시각이나 고른 앱의 알림이 왔을 때 먼저 알려 주고, 할 일은 omp에게 맡깁니다. 이름은 바꿀 수 있습니다
 - **서비스 연결:** Notion, Gmail, Google Drive와 Docs를 대화에서 씁니다. 처음에는 읽기만 하고, Gmail은 초안까지만 씁니다. 다른 서비스는 검색해서 추가합니다. Google은 [클라이언트를 직접 만들어야](docs/connections.md) 합니다
 - **엔진 선택:** omp 대신 Google의 Antigravity CLI(agy)를 쓸 수 있습니다
 - **한국어와 영어:** 다른 언어는 [언어팩](docs/design/foundations/i18n.md)으로 추가합니다
@@ -35,6 +35,8 @@
 2. 앱의 안내에 따라 omp와 도구를 설치하고 AI를 연결합니다
 
 새 버전은 설정 > 앱 정보에서 받습니다.
+
+아이폰이나 아이패드에서는 PC의 세션을 원격으로 다루는 [Tern](https://stencil.so/tern)을 써 보세요.
 
 ## 사용 전 확인
 
@@ -67,6 +69,8 @@
 | [Kotlin](https://kotlinlang.org), [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines), [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) | Apache 2.0 |
 | [Apache Commons Compress](https://commons.apache.org/proper/commons-compress/) | Apache 2.0 |
 | [XZ for Java](https://tukaani.org/xz/java.html) | 0BSD |
+| [Mermaid](https://mermaid.js.org) | MIT |
+| [MathJax](https://www.mathjax.org) | Apache 2.0 |
 | [Pretendard](https://github.com/orioncactus/pretendard), [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | OFL 1.1 |
 
 라이선스 원문은 앱의 설정 > 앱 정보 > 오픈소스 라이선스에 있습니다. 설치하는 도구는 각자의 라이선스를 따릅니다.

@@ -327,6 +327,12 @@ fun Pair(
     }
 }
 
+/** A card that holds rows, which bring their own room above and below. */
+@Composable
+internal fun RowCard(content: @Composable ColumnScope.() -> Unit) = CompositionLocalProvider(LocalOnCard provides true) {
+    Column(Modifier.fillMaxWidth().background(colors.card, RoundedCornerShape(16.dp)).padding(horizontal = space12, vertical = space4), content = content)
+}
+
 @Composable
 fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = CompositionLocalProvider(LocalOnCard provides true) {
     Column(

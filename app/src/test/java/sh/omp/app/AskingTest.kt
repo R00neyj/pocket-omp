@@ -10,15 +10,20 @@ import org.junit.rules.TemporaryFolder
 import sh.omp.app.acp.Deed
 import sh.omp.app.acp.deleteSessionFiles
 import sh.omp.app.acp.deleted
-import sh.omp.app.acp.deletesOnlyTemporary
+import sh.omp.app.acp.Diff
+import sh.omp.app.acp.Entry
+import sh.omp.app.acp.Fingerprint
+import sh.omp.app.acp.losesNothing
 import sh.omp.app.acp.question
+import sh.omp.app.acp.unchanged
+import sh.omp.app.acp.written
 import sh.omp.app.i18n.Languages
 import java.io.File
 
 class AskingTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private fun temporary(command: String, real: (String) -> String? = { it.trimEnd('/') }) = deletesOnlyTemporary(command, "/f", listOf("/f/p/tmp", "/f/h/tmp"), real)
+    private fun temporary(command: String, real: (String) -> String? = { it.trimEnd('/') }) = losesNothing(command, "/f", listOf("/f/p/tmp", "/f/h/tmp"), real)
 
     @Test
     fun cleaningUpTemporaryFilesIsNotAsked() {
@@ -46,6 +51,27 @@ class AskingTest {
         assertFalse(temporary("rm -rf /f/p/tmp/link/x") { if (it == "/f/p/tmp/link") "/f/h/projects" else it })
         assertFalse(temporary("rm -rf /f/h/tmp/app") { it.replaceFirst("/f/h/tmp", "/f/h/projects") })
         assertFalse(temporary("rm -rf /f/h/tmp/app/") { if (it == "/f/h/tmp/app/") "/f/h/projects/app" else it.trimEnd('/') })
+    }
+
+    @Test
+    fun aFileTheConversationStillHasIsNotAsked() {
+        fun asked(command: String) = !losesNothing(command, "/f", listOf("/f/p/tmp"), { it.trimEnd('/') }, "/f/h/app") { it == "/f/h/app/try.py" }
+        for (command in listOf("rm try.py", "python try.py && rm -f try.py", "rm /f/h/app/try.py", "cd src; rm /f/h/app/try.py", "rm try.py /f/p/tmp/out.txt")) assertFalse(command, asked(command))
+        for (command in listOf("rm main.py", "rm try.py main.py", "cd src && rm try.py", "rm *.py", "rm ~/try.py", "rm \$f", "rm try.py/", "mv main.py try.py; rm try.py", "rm try.py; git push -f")) assertTrue(command, asked(command))
+    }
+
+    @Test
+    fun aFileChangedSinceIsNotTheOneWritten() {
+        val file = folder.newFile("try.py").apply { writeText("print(1)") }
+        val calls = listOf("print(0)", "print(1)").map { Entry.Tool("a", "", "edit", "completed", diffs = listOf(Diff(file.path, null, it))) }
+        assertTrue(unchanged(file.path, written(calls)))
+        assertFalse(unchanged(file.path, written(calls.take(1))))
+        assertFalse(unchanged(file.path, written(calls.map { it.copy(status = "failed") })))
+        val whole = Entry.Tool("b", "", "edit", "completed", path = file.path, wrote = Fingerprint.of("print(1)"))
+        assertTrue(unchanged(file.path, written(calls.take(1) + whole)))
+        file.writeText("print(2)")
+        assertFalse(unchanged(file.path, written(calls)))
+        assertFalse(unchanged(folder.root.path, written(calls)))
     }
 
     @Test
