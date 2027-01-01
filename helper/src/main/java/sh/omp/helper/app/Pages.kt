@@ -4,11 +4,9 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -58,8 +56,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -305,6 +301,11 @@ private fun Status(helper: Helper, onPair: () -> Unit, onLicenses: () -> Unit) {
         var trouble by remember { mutableStateOf<Trouble?>(null) }
         RowCard {
             MarkRow(Mark.Switch, stringResource(R.string.use), stringResource(R.string.use_why), on, screen::setOn)
+            val pip by helper.store.pip.collectAsState()
+            MarkRow(Mark.Switch, stringResource(R.string.pip), stringResource(R.string.pip_why), pip, {
+                helper.store.setPip(it)
+                if (it && now != Now.Idle) context.startActivity(Intent(context, PipActivity::class.java))
+            })
             NavRow(
                 stringResource(R.string.check),
                 when (trouble?.code) {
@@ -347,18 +348,7 @@ private val NOTES = listOf(R.string.note_sent, R.string.note_blocked, R.string.n
 /** What omp is doing right now, for the user to watch, stop or take over. */
 @Composable
 private fun Live(screen: Screen, now: Now, onTake: () -> Unit) {
-    var picture by remember { mutableStateOf<ImageBitmap?>(null) }
-    val owner = LocalLifecycleOwner.current
-    LaunchedEffect(owner) {
-        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) {
-                withContext(Dispatchers.IO) {
-                    screen.glance()?.let { Base64.decode(it, Base64.NO_WRAP) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-                }?.let { picture = it.asImageBitmap() }
-                delay(1_000)
-            }
-        }
-    }
+    val picture = picture(screen, Lifecycle.State.RESUMED)
     Card(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(space12)) {
             Box(Modifier.width(144.dp).aspectRatio(9f / 16f).clip(RoundedCornerShape(8.dp)).background(colors.pane)) {

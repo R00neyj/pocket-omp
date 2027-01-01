@@ -49,6 +49,8 @@ class Screen(private val helper: Helper, private val store: Store, private val l
 
     /** The apps on the hidden screen at the last look that passed; null when there is none to act on. */
     private var seen: List<String>? = null
+    /** The small window was opened for this work. Closed by the user, it does not come back until the next. */
+    private var watched = false
     private var actions = 0
     private var refused = HashSet<String>()
     /** Why nothing goes on before the user says so. */
@@ -162,12 +164,23 @@ class Screen(private val helper: Helper, private val store: Store, private val l
         seen = apps
         _now.value = Now.Working(apps.first())
         helper.notices.working(apps.first())
+        watch()
         // A picture of a screen that changed meanwhile may show what was not checked, so it is taken between two looks.
         if ((request.optBoolean("shot") || view.getBoolean("hollow")) && !view.getBoolean("password")) {
             val picture = link.send(ask("see").put("shot", true))
             if (picture.getJSONArray("apps").toString() == view.getJSONArray("apps").toString() && !picture.getBoolean("password")) return picture
         }
         return view
+    }
+
+    private fun watch() {
+        if (watched || !store.pip.value) return
+        watched = true
+        try {
+            link.send(ask("watch").put("app", helper.packageName).put("activity", PipActivity::class.java.name))
+        } catch (e: Trouble) {
+            Log.w("helper", "small window", e)
+        }
     }
 
     /** Backs out of an app omp may not be in. */
@@ -182,6 +195,7 @@ class Screen(private val helper: Helper, private val store: Store, private val l
 
     private fun idle() {
         seen = null
+        watched = false
         _now.value = Now.Idle
         helper.notices.quiet()
     }

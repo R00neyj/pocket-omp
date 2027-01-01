@@ -73,7 +73,7 @@ androidComponents.onVariants { variant ->
     val code = tasks.register<Shared>("share${name}Code") {
         folder.set("shared")
         files.from(
-            listOf("Theme", "Parts", "Select", "Haptics", "Planet", "Logo").map { source.resolve("java/sh/omp/app/ui/$it.kt") },
+            listOf("Theme", "Parts", "Select", "Haptics", "Planet", "Logo", "Turn").map { source.resolve("java/sh/omp/app/ui/$it.kt") },
             source.resolve("java/sh/omp/app/screen/BlockedApps.kt"),
         )
     }

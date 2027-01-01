@@ -42,6 +42,8 @@
     <string name="take">Bring to my screen</string>
     <string name="use">Use the hidden screen</string>
     <string name="use_why">Also turn it on in Pocket omp’s screen control settings</string>
+    <string name="pip">Watch in a small window</string>
+    <string name="pip_why">While omp works, shows its screen small over your other apps</string>
     <string name="check">Check the connection</string>
     <string name="checking">Checking</string>
     <string name="check_ok">Connected</string>

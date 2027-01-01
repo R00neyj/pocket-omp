@@ -52,6 +52,15 @@
             android:exported="false"
             android:taskAffinity=""
             android:theme="@style/Theme.Helper.Over" />
+        <!-- Exported for the shell, as above. With nothing on the hidden screen it closes at once. -->
+        <activity
+            android:name=".app.PipActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:supportsPictureInPicture="true"
+            android:taskAffinity="" />
         <receiver android:name=".app.NoticeReceiver" android:exported="false" />
         <!-- Checks its caller itself: a permission would depend on which of the two apps was installed first. -->
         <provider

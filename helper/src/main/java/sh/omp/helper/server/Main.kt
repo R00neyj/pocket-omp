@@ -58,6 +58,7 @@ object Main {
 
     private fun run(request: JSONObject): JSONObject = when (val name = request.getString("do")) {
         "state" -> state()
+        "watch" -> JSONObject().also { screen.watchOnPhone(request.getString("app"), request.getString("activity")) }
         "grant" -> grant(request.getString("app"), request.getString("permission"))
         "ask" -> JSONObject().also { screen.startOnPhone(request.getString("app"), request.getString("activity")) }
         "open" -> {

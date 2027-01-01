@@ -42,6 +42,8 @@
     <string name="take">내 화면으로 가져오기</string>
     <string name="use">보이지 않는 화면 사용</string>
     <string name="use_why">포켓 omp의 화면 조작 설정에서도 켜야 해요</string>
+    <string name="pip">작은 창으로 보기</string>
+    <string name="pip_why">omp가 조작하는 동안 그 화면을 다른 앱 위에 작게 띄워요</string>
     <string name="check">연결 확인</string>
     <string name="checking">확인 중</string>
     <string name="check_ok">연결 정상</string>

@@ -6,6 +6,7 @@ package sh.omp.helper.server;
 import android.annotation.SuppressLint;
 import android.app.ActivityOptions;
 import android.app.KeyguardManager;
+import android.app.PictureInPictureParams;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -22,6 +23,7 @@ import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.util.Rational;
 import android.view.Display;
 
 import org.json.JSONArray;
@@ -47,6 +49,8 @@ final class VirtualScreen {
 
     private static final int DISPLAY_IME_POLICY_HIDE = 2;
 
+    /** The activity that shows this screen to the user in a small window. */
+    private static String watcher;
     private VirtualDisplay display;
     private ImageReader reader;
     private HandlerThread frames;
@@ -106,6 +110,20 @@ final class VirtualScreen {
     /** Brings up an activity of the helper over whatever the user has in front. */
     void startOnPhone(String packageName, String activity) throws Exception {
         start(new Intent().setComponent(new ComponentName(packageName, activity)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), Display.DEFAULT_DISPLAY);
+    }
+
+    /** The same as a small window that leaves the user's app in front. */
+    void watchOnPhone(String packageName, String activity) throws Exception {
+        Bundle options = null;
+        if (Build.VERSION.SDK_INT >= 33) {
+            options = ActivityOptions.makeLaunchIntoPip(new PictureInPictureParams.Builder().setAspectRatio(new Rational(9, 16)).build()).toBundle();
+        }
+        Intent intent = new Intent().setComponent(new ComponentName(packageName, activity)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        int result = startActivity(intent, options);
+        if (result < 0) {
+            throw new IllegalStateException("startActivity failed with code " + result);
+        }
+        watcher = activity;
     }
 
     /** Moves the topmost app to the phone's own screen as it is, and ends this one. */
@@ -219,7 +237,8 @@ final class VirtualScreen {
         List<String> shown = new ArrayList<>();
         for (Object task : tasks(Display.DEFAULT_DISPLAY)) {
             ComponentName activity = (ComponentName) Reflect.field(task, "topActivity");
-            if (activity != null && (boolean) Reflect.field(task, "visible")) {
+            // The small window says nothing about where the user is.
+            if (activity != null && !activity.getClassName().equals(watcher) && (boolean) Reflect.field(task, "visible")) {
                 shown.add(activity.getPackageName());
             }
         }
