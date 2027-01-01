@@ -16,6 +16,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import sh.omp.app.acp.Diff
 import sh.omp.app.acp.Entry
+import sh.omp.app.acp.FormPrompt
 import sh.omp.app.acp.PermissionPrompt
 import sh.omp.app.acp.Prompt
 import sh.omp.app.acp.Transcript
@@ -50,13 +51,14 @@ private fun permission(command: String, why: String?, always: Boolean = true) = 
     why = why, command = command,
 )
 
-/** `task`, `task-ask`, `task-askLong`, `task-long`, `task-empty`, `task-new`, `task-stream`. */
+/** `task`, `task-ask`, `task-askLong`, `task-form`, `task-long`, `task-empty`, `task-new`, `task-stream`. */
 @Composable
 fun TaskSample(name: String) {
     val transcript = remember { Transcript().apply { fill(name) } }
     val prompts = remember {
         mutableStateListOf<Prompt<*>>().apply {
             if (name == "task-ask") { add(permission("npm run deploy -- --prod", "변경한 결제 모듈 배포")); add(permission("git push", null)) }
+            if (name == "task-form") add(FormPrompt("어느 환경에 배포할까요?", Json.parseToJsonElement("""{"properties":{"where":{"type":"string","title":"환경"},"note":{"type":"string","title":"메모"}},"required":["where"]}""").jsonObject))
             if (name == "task-askLong") add(permission((1..60).joinToString("\n") { "echo $it ${"x".repeat(it * 3)}" } + "\nrm -rf ~/projects/old", "아주 긴 명령 ".repeat(20), always = false))
         }
     }

@@ -1117,7 +1117,7 @@ private fun Approval(prompts: List<Prompt<*>>, onRedirect: () -> Unit) {
     AnimatedVisibility(current != null, enter = fadeIn(tween(300)), exit = fadeOut(tween(200))) {
         Box(Modifier.fillMaxSize().background(colors.scrim).pointerInput(Unit) { detectTapGestures {} })
     }
-    Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
+    Box(Modifier.fillMaxSize().imePadding(), Alignment.BottomCenter) {
         AnimatedVisibility(current != null, enter = slideInVertically(tween(300, easing = ENTER)) { it }, exit = slideOutVertically(tween(200)) { it }) {
             val prompt = shown ?: return@AnimatedVisibility
             Column(
