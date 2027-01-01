@@ -80,7 +80,7 @@ internal class Installer(private val app: App) {
         installs.launch {
             try {
                 val result = app.environment.install(names, refresh)
-                if (restart) app.agent.restart()
+                if (restart) app.agent.reload()
                 failed = result
                 tell("notification.installed", say("notification.install_look"))
             } catch (e: InstallException) {
@@ -181,7 +181,7 @@ private fun AgyCard(app: App) {
     }
     fun install() = run {
         agy.install()
-        app.agy.restart()
+        app.agy.reload()
     }
     Card(Modifier.fillMaxWidth()) {
         Heading(listOfNotNull(t("agy.name"), installed).joinToString(" "))
@@ -218,7 +218,7 @@ private fun AgyAccount(app: App) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val login = remember {
-        AgyLogin(scope, app.environment, app.agyInstall, openUrl = { context.browse(it) }, onSignedIn = { app.agy.restart() })
+        AgyLogin(scope, app.environment, app.agyInstall, openUrl = { context.browse(it) }, onSignedIn = { app.agy.reload() })
     }
     DisposableEffect(login) { onDispose { login.close() } }
     login.message?.let { Muted(it) }
@@ -264,7 +264,7 @@ fun AiSettings(app: App, onAdd: () -> Unit) {
 /** A page of its own, so that the list of providers opens and closes like every other page. */
 @Composable
 fun AddAi(app: App, onDone: () -> Unit) {
-    val login = rememberLogin(app) { app.agent.restart(); onDone() }
+    val login = rememberLogin(app) { app.agent.reload(); onDone() }
     LaunchedEffect(login) { login.open() }
     LoginFlow(login)
 }
