@@ -105,6 +105,9 @@ internal enum class Outcome { Told, Nothing, Failed }
 internal data class LastRun(val at: Instant, val outcome: Outcome)
 
 private const val MAX_RESULTS = 100
+/** How long a run that failed or had no network waits before it is tried again. */
+private val SOONEST_RETRY: Duration = Duration.ofMinutes(15)
+private val LATEST_RETRY: Duration = Duration.ofHours(3)
 
 /** A due run not finished yet. It survives the process, so it can be run later and marked late. */
 internal data class Pending(val schedule: Schedule, val due: Instant, val tries: Int)
@@ -182,6 +185,14 @@ internal data class Plan(
     /** What the user sees, in an order that does not change when one is turned off. The check and the nightly tidying have their own switches. */
     fun shown() = (planned.map { it.schedule }.filter { it.given == null && !it.id.startsWith(CARE_RUN) && !it.id.startsWith(DREAM_RUN) } + off)
         .sortedWith(compareBy({ !it.builtIn }, { it.time }, { it.id }))
+
+    /** When to wake next, for a planned run or one not finished: at once with [retry], else the later it already is the less often. */
+    fun wake(now: Instant, retry: Boolean): Instant? {
+        val again = pending.minOfOrNull {
+            if (retry) now else now + Duration.between(it.due, now).dividedBy(2).coerceIn(SOONEST_RETRY, LATEST_RETRY)
+        }
+        return listOfNotNull(planned.minOfOrNull { it.next }, again).minOrNull()
+    }
 
     /**
      * Moves what is due to [pending] and on to its next time. However many times were missed,
@@ -277,8 +288,8 @@ class Schedules(context: Context) {
         .minByOrNull { it.second }?.first
 
     /**
-     * Sets the alarm for the nearest schedule; a missed one goes off at once. With [retry], as at the start of the app,
-     * a run left unfinished also goes off at once.
+     * Sets the alarm for the nearest schedule; a missed one goes off at once. A run left unfinished goes off again after
+     * a while, or with [retry], as at the start of the app, at once.
      */
     fun arm(retry: Boolean = false) {
         val alarms = context.getSystemService(AlarmManager::class.java)
@@ -291,7 +302,7 @@ class Schedules(context: Context) {
         val slots = if (care.on) careSlots(care.limit, morning) else emptyList()
         val night = DreamStore(context).state.value.let { if (it.on) it.time else null }
         save(state.plan.lookingAfter(slots, ZoneId.systemDefault(), now).dreaming(night, ZoneId.systemDefault(), now))
-        val at = if (retry && state.plan.pending.isNotEmpty()) now else state.plan.planned.minOfOrNull { it.next }
+        val at = state.plan.wake(now, retry)
         if (at == null) alarms.cancel(intent)
         else alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toEpochMilli(), intent)
     }

@@ -65,16 +65,22 @@ class BriefService : Service() {
         while (true) {
             val run = schedules.claim(Instant.now()).firstOrNull { it.schedule.id !in tried } ?: break
             tried += run.schedule.id
+            // Begun as often as it may be and never back: it takes the app down with it.
+            if (run.tries >= MAX_TRIES) {
+                schedules.record(run.schedule.id, Outcome.Failed)
+                schedules.finished(run)
+                continue
+            }
             // The next alarm is set first: this run may take minutes or die.
             schedules.arm()
-            // Without a network the run waits for the next alarm or start of the app, and that does not count as a try.
+            // Without a network the run is tried again later, and that does not count as a try.
             if (!online()) continue
             schedules.started(run)
             val outcome = if (run.schedule.id.startsWith(DREAM_RUN)) dreaming.run() else briefing.run(run.schedule, lateness(run.due, Instant.now()))
             outcome?.let { schedules.record(run.schedule.id, it) }
             val done = outcome != Outcome.Failed
             // One more try later, then it is dropped.
-            if (done || run.tries >= 1) schedules.finished(run.copy(tries = run.tries + 1))
+            if (done || run.tries + 1 >= MAX_TRIES) schedules.finished(run.copy(tries = run.tries + 1))
         }
         schedules.arm()
     }
@@ -95,5 +101,6 @@ class BriefService : Service() {
         const val CHANNEL = "brief"
         const val ID = 10
         const val MAX_MS = 10 * 60 * 1000L
+        const val MAX_TRIES = 2
     }
 }

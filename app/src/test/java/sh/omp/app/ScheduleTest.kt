@@ -93,6 +93,21 @@ class ScheduleTest {
     }
 
     @Test
+    fun anUnfinishedRunWakesThePhoneAgainLessAndLessOften() {
+        val due = Instant.parse("2027-01-01T06:00:00Z")
+        val plan = Plan(pending = listOf(Pending(schedule("15:00", emptySet()), due, 0)))
+        fun wait(late: Duration) = Duration.between(due + late, plan.wake(due + late, retry = false))
+        assertEquals(Duration.ofMinutes(15), wait(Duration.ZERO))
+        assertEquals(Duration.ofHours(1), wait(Duration.ofHours(2)))
+        assertEquals(Duration.ofHours(3), wait(Duration.ofDays(2)))
+        assertEquals(due, plan.wake(due, retry = true))
+        // A planned one that comes first is not put off, and nothing left needs no alarm.
+        val soon = Planned(schedule("15:05"), due + Duration.ofMinutes(5))
+        assertEquals(soon.next, plan.copy(planned = listOf(soon)).wake(due, retry = false))
+        assertNull(Plan().wake(due, retry = true))
+    }
+
+    @Test
     fun allDayKeepsItsDateInEveryZone() {
         val utc = Instant.parse("2026-12-31T00:00:00Z")
         for (zone in listOf(seoul, newYork)) {
