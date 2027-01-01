@@ -219,8 +219,10 @@ class AgentTask(val id: String, val cwd: String, /** The one lasting chat with t
     private val lastOnScreen get() = turn.lastOrNull { it is Entry.Tool && ("screen_" in it.title || "app_open" in it.title) } as Entry.Tool?
     internal val usedScreen get() = lastOnScreen != null
     /** The user's screen, until it says with screen_done that it needs it no more. On the hidden one it is in nobody's way. */
-    internal val usesScreen get() = !BackScreen.on && lastOnScreen?.let { SCREEN_DONE !in it.title } == true
-    internal val leftScreen get() = !BackScreen.on && lastOnScreen?.let { SCREEN_DONE in it.title } == true
+    internal val usesScreen get() = !BackScreen.on && needsScreen
+    /** Either screen. */
+    internal val needsScreen get() = lastOnScreen?.let { SCREEN_DONE !in it.title } == true
+    internal val leftScreen get() = lastOnScreen?.let { SCREEN_DONE in it.title } == true
 
     internal fun settle() {
         prompts.toList().forEach { it.cancel() }
@@ -1083,7 +1085,12 @@ class AgentController(
 
     /** [target] goes on without the screen: gives it back to the user, unless another one still works there. */
     private fun leaveScreen(target: AgentTask) {
-        if (!target.running || !target.leftScreen || target.prompts.isNotEmpty() || fleet.any { it.workingScreen }) return
+        if (!target.running || !target.leftScreen) return
+        if (BackScreen.on) {
+            if (fleet.none { agent -> agent.tasks.values.any { it.running && it.needsScreen } }) background.leave()
+            return
+        }
+        if (target.prompts.isNotEmpty() || fleet.any { it.workingScreen }) return
         if (ScreenService.release(Quick.TASK + engine.id)) current = target
     }
 

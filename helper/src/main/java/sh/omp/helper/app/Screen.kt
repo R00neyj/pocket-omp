@@ -49,8 +49,9 @@ class Screen(private val helper: Helper, private val store: Store, private val l
 
     /** The apps on the hidden screen at the last look that passed; null when there is none to act on. */
     private var seen: List<String>? = null
-    /** The small window was opened for this work. Closed by the user, it does not come back until the next. */
-    private var watched = false
+    private val _watched = MutableStateFlow(false)
+    /** The small window was opened for this work and goes when it ends. Closed by the user, it does not come back until the next. */
+    val watched: StateFlow<Boolean> = _watched
     /** The app in use was running for the user, who does not find it until it is given back. */
     private var borrowed = false
     private var actions = 0
@@ -80,6 +81,8 @@ class Screen(private val helper: Helper, private val store: Store, private val l
         when (request.getString("do")) {
             "state" -> return JSONObject().put("protocol", PROTOCOL).put("paired", store.paired.value).put("on", store.on.value)
             "close" -> return JSONObject().also { end() }
+            // The turn ended. The apps stay a while for what the user may still want done, but there is nothing to watch.
+            "rest" -> return JSONObject().also { _watched.value = false }
             // The user wrote to omp again, which ends a hand-over.
             "resume" -> return JSONObject().also {
                 (_now.value as? Now.Handed)?.let { handed -> _now.value = Now.Working(handed.app) }
@@ -123,6 +126,7 @@ class Screen(private val helper: Helper, private val store: Store, private val l
             "hand" -> {
                 val app = (seen ?: throw Trouble("LOOK_FIRST")).first()
                 seen = null
+                _watched.value = false
                 _now.value = Now.Handed(app, request.getString("what"))
                 helper.notices.handed(app, request.getString("what"))
                 JSONObject().put("app", app)
@@ -176,8 +180,8 @@ class Screen(private val helper: Helper, private val store: Store, private val l
     }
 
     private fun watch() {
-        if (watched || !store.pip.value) return
-        watched = true
+        if (_watched.value || !store.pip.value) return
+        _watched.value = true
         try {
             link.send(ask("watch").put("app", helper.packageName).put("activity", PipActivity::class.java.name))
         } catch (e: Trouble) {
@@ -197,7 +201,7 @@ class Screen(private val helper: Helper, private val store: Store, private val l
 
     private fun idle() {
         seen = null
-        watched = false
+        _watched.value = false
         _now.value = Now.Idle
         helper.notices.quiet()
     }
@@ -263,6 +267,7 @@ class Screen(private val helper: Helper, private val store: Store, private val l
             link.send(ask("hand"))
             helper.notices.quiet()
             seen = null
+            _watched.value = false
             _now.value = Now.Idle
             held = null
             link.close()

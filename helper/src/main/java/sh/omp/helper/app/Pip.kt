@@ -44,7 +44,8 @@ class PipActivity : ComponentActivity() {
         setContent {
             OmpTheme {
                 val now by screen.now.collectAsState()
-                LaunchedEffect(now == Now.Idle) { if (now == Now.Idle) finish() }
+                val watched by screen.watched.collectAsState()
+                LaunchedEffect(watched) { if (!watched) finish() }
                 Box(Modifier.fillMaxSize().background(colors.pane).turningOutline(CORNER, working = now is Now.Working, during = Lifecycle.State.STARTED)) {
                     picture(screen, Lifecycle.State.STARTED)?.let { Image(it, null, Modifier.fillMaxSize()) }
                 }

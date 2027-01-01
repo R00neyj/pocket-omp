@@ -221,9 +221,16 @@ class BackScreen(private val app: App) {
     fun rest() {
         if (client == null || closing?.isActive == true) return
         closing = scope.launch {
+            // Only the window the user watches it in goes at once.
+            if (!handed && last != null) tell("rest")
             delay(if (handed) HANDED_MS else KEPT_MS)
             finish()
         }
+    }
+
+    /** The agent goes on without the screen. What was handed to the user stays for them. */
+    fun leave() {
+        if (!handed) close()
     }
 
     /** The user stopped the work. */
