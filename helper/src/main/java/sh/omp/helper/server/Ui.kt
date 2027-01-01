@@ -76,6 +76,12 @@ internal class Ui {
         still(end)
     }
 
+    /** Waits while an app just opened shows only its logo, which has nothing to read. */
+    fun fill(display: Int) {
+        val end = SystemClock.uptimeMillis() + LOGO_MOST_MS
+        while (SystemClock.uptimeMillis() < end && see(display).getBoolean("hollow")) SystemClock.sleep(300)
+    }
+
     private fun still(end: Long) {
         while (true) {
             val left = minOf(changedAt + STILL_MS, end) - SystemClock.uptimeMillis()
@@ -251,6 +257,8 @@ internal class Ui {
         const val WINDOWS_MS = 3_000L
         const val FIRST_MS = 150L
         const val LOGO_MS = 700L
+        /** A game or a map never has anything to read, so this is not long. */
+        const val LOGO_MOST_MS = 3_000L
         const val STILL_MS = 150L
         const val MOST_MS = 1_500L
         /** How long to wait for a change that has not begun. */

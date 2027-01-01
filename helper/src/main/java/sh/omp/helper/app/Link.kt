@@ -121,6 +121,7 @@ class Link(private val context: Context, private val store: Store) {
             throw Trouble("LOST")
         }
         val reply = JSONObject(line)
+        reply.optString("first").ifEmpty { null }?.let { Log.w(TAG, "the first look at the phone failed: $it") }
         if (!reply.getBoolean("ok")) throw Trouble(reply.getString("code"), reply.optString("error"))
         return reply
     }

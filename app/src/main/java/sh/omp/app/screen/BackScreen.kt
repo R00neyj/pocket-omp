@@ -285,7 +285,7 @@ class BackScreen(private val app: App) {
             // Its ids no longer stand for anything that was looked at.
             last = null
             if (code in WAITING) waits = true
-            throw ScreenException(wording(code.orEmpty(), answer.first.string("app")))
+            throw ScreenException(wording(code.orEmpty(), answer.first.string("app"), answer.first.string("why")))
         }
         answer
     }
@@ -382,7 +382,7 @@ class BackScreen(private val app: App) {
         val on get() = chosen.value
 
         /** What the agent is told for a code of the helper's. */
-        internal fun wording(code: String, app: String?): String = when (code) {
+        internal fun wording(code: String, app: String?, why: String? = null): String = when (code) {
             "NOT_SET_UP" -> "The hidden screen is not set up. Ask the user to finish the setup in the omp helper app, then stop."
             "OFF" -> "The user switched the hidden screen off in the omp helper app. Do not retry; tell them."
             "NO_WIFI" -> "The hidden screen needs Wi-Fi, and the phone is not on one. Tell the user, then stop."
@@ -406,7 +406,7 @@ class BackScreen(private val app: App) {
             "NO_TEXT" -> "The field does not accept text."
             "NO_ENTER" -> "Text entered, but the field has no enter action. Tap the button instead."
             "LOST" -> LOST
-            else -> "It did not work, and it is unknown whether it was done. Call screen_read before going on."
+            else -> "It did not work, and it is unknown whether it was done (${listOfNotNull(code, why).joinToString(": ")}). Call screen_read before going on; if that finds no app, call app_open again."
         }
     }
 }

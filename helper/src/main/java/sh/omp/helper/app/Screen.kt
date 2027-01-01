@@ -65,8 +65,12 @@ class Screen(private val helper: Helper, private val store: Store, private val l
     } catch (e: Trouble) {
         if (e.code !in KNOWN) Log.w("helper", "request failed", e)
         // What the framework said may quote a screen, so it stays here.
-        JSONObject().put("code", e.code).put("app", if (e.code in ABOUT_APP) e.message else null)
+        JSONObject().put("code", e.code).put("app", if (e.code in ABOUT_APP) e.message else null).put("why", if (e.code in ABOUT_APP || e.code in KNOWN) null else e.kinds())
     }
+
+    /** Only the kinds of exception, such as "IllegalStateException < RemoteException". */
+    private fun Trouble.kinds() = message.orEmpty().split("; caused by ").map { it.substringBefore(':').substringAfterLast('.').trim() }
+        .filter { it.isNotEmpty() && it.all(Char::isLetterOrDigit) }.joinToString(" < ").ifEmpty { null }
 
     private fun handle(request: JSONObject): JSONObject {
         when (request.getString("do")) {

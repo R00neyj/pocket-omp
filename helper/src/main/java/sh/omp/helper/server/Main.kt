@@ -57,12 +57,13 @@ object Main {
     }
 
     private fun run(request: JSONObject): JSONObject = when (val name = request.getString("do")) {
-        "state" -> screen.state()
+        "state" -> state()
         "grant" -> grant(request.getString("app"), request.getString("permission"))
         "ask" -> JSONObject().also { screen.startOnPhone(request.getString("app"), request.getString("activity")) }
         "open" -> {
             screen.open(request.getString("app"), WIDTH, HEIGHT, DPI)
             ui.settle(screen.id(), opened = true)
+            ui.fill(screen.id())
             JSONObject()
         }
         "see" -> {
@@ -91,6 +92,17 @@ object Main {
             screen.close()
         }
         else -> throw IllegalArgumentException("unknown request $name")
+    }
+
+    /**
+     * On Android 17 the first look of a new server failed where the next one worked (#46). Looking changes nothing, so
+     * it is done again; what went wrong is told along.
+     */
+    private fun state(): JSONObject = try {
+        screen.state()
+    } catch (e: Exception) {
+        Thread.sleep(AGAIN_MS)
+        screen.state().put("first", describe(e))
     }
 
     /** Acts only while the screen still shows nothing but the apps the caller checked. */
@@ -123,6 +135,7 @@ object Main {
     internal const val WIDTH = 720
     internal const val HEIGHT = 1280
     private const val DPI = 280
+    private const val AGAIN_MS = 300L
 }
 
 internal fun jsonArray(all: Iterable<Any>) = JSONArray().apply { all.forEach { put(it) } }
