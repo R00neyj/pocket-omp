@@ -4,7 +4,9 @@
 import type { ExtensionAPI, ExtensionContext, ToolDefinition } from "@oh-my-pi/pi-coding-agent";
 import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { delimiter, join, resolve } from "node:path";
+import { makeHome } from "./home.ts";
 import { addTodo, finishTodo, forget, listTodos, notesBlock, remember } from "./notes.ts";
 import { type Mode, readJson, type Remote, type Result, Store, writeAtomic } from "./sync.ts";
 
@@ -253,19 +255,31 @@ export default function piSync(pi: ExtensionAPI) {
 		await status(ctx);
 	}
 
+	async function home(ctx: ExtensionContext) {
+		const { folder, kept, bin } = await makeHome(homedir(), process.platform === "win32");
+		const found = (process.env.PATH ?? "").split(delimiter).some(path => path && resolve(path) === bin);
+		const lines = [
+			`pi-sync: ${folder} 폴더를 준비했어요.${kept ? " 이미 있던 AGENTS.md는 그대로 뒀어요." : ""}`,
+			found ? "터미널에서 pocket-pi 를 입력하면 포켓 파이와의 대화를 이어서 열어요." : `${bin} 폴더를 PATH에 넣으면 터미널에서 pocket-pi 로 열 수 있어요.`,
+			...((await config()).repo ? [] : ["폰과 메모를 맞추려면 /pi-sync <owner>/<repo> 로 연결해 주세요."]),
+		];
+		ctx.ui.notify(lines.join("\n"), "info");
+	}
+
 	pi.registerCommand("pi-sync", {
-		description: "폰의 포켓 파이와 메모·할 일·스킬 맞추기: <owner>/<repo> | off [delete]",
+		description: "폰의 포켓 파이와 메모·할 일·스킬 맞추기: <owner>/<repo> | home | off [delete]",
 		handler: async (args, ctx) => {
 			const [first, second] = args.trim().split(/\s+/);
 			try {
 				if (!first) await status(ctx);
+				else if (first === "home" && !second) await home(ctx);
 				else if (first === "off" && (!second || second === "delete")) {
 					clearTimeout(timer);
 					await rm(configFile, { force: true });
 					await store.disconnect(second === "delete");
 					ctx.ui.notify(`pi-sync: 연결을 끊었어요. ${second ? "이 컴퓨터의 사본도 지웠어요." : "이 컴퓨터의 사본은 남아 있어요."}`, "info");
 				} else if (REPO.test(first) && !second) await connect(ctx, first);
-				else ctx.ui.notify("pi-sync: /pi-sync <owner>/<repo> | /pi-sync | /pi-sync off [delete]", "info");
+				else ctx.ui.notify("pi-sync: /pi-sync <owner>/<repo> | /pi-sync | /pi-sync home | /pi-sync off [delete]", "info");
 			} catch (error) {
 				ctx.ui.notify(`pi-sync: ${(error as Error).message}`, "warning");
 			}
