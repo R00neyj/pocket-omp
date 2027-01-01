@@ -216,17 +216,32 @@ private fun AgyAccount(app: App) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val login = remember {
-        AgyLogin(scope, app.environment, app.agyInstall, openUrl = { context.browse(it) }, onSignedIn = { app.agy.reload() })
+        AgyLogin(scope, app.environment, app.agyInstall, openUrl = { context.browse(it) }, onChange = { app.agy.reload() })
     }
     DisposableEffect(login) { onDispose { login.close() } }
+    LaunchedEffect(login) { login.check() }
     login.message?.let { Muted(it) }
     if (login.running) {
         Muted(t(if (login.url == null) "field.checking" else "ai.browser_help"))
         if (login.url != null) OmpButton(t("ai.browser_again"), { login.openAgain() }, kind = ButtonKind.Quiet, icon = Icons.Outlined.OpenInBrowser)
         OmpButton(t("ai.cancel"), { login.close() }, kind = ButtonKind.Text)
-    } else {
-        NavRow(t("agy.login"), t("agy.login_help"), { login.open() })
-    }
+    } else if (login.signedIn == true) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = space8), Arrangement.spacedBy(space12), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(t("agy.account"), style = Type.body, color = colors.ink)
+                Text(t("agy.signed_in"), style = Type.caption, color = colors.ink3)
+            }
+            Icon(Icons.Outlined.Check, null, Modifier.size(22.dp), tint = colors.ink3)
+        }
+        OmpButton(t("agy.login_again"), { login.open() }, kind = ButtonKind.Quiet, enabled = !app.agy.busy)
+        var leaving by remember { mutableStateOf(false) }
+        OmpButton(t("agy.logout"), { leaving = true }, kind = ButtonKind.Text, enabled = !app.agy.busy)
+        if (leaving) ConfirmSheet(t("agy.logout_title"), t("agy.logout_lost"), t("agy.logout"), { leaving = false }) {
+            // Work may have started while the question was open.
+            if (!app.agy.busy) login.signOut()
+        }
+    } else if (login.checking) Muted(t("field.checking"))
+    else NavRow(t("agy.login"), t("agy.login_help"), { login.open() })
     if (login.asking) QuestionSheet(t("agy.code_help"), t("ai.question_help"), { login.openAgain() }, login::answer, login::close)
 }
 

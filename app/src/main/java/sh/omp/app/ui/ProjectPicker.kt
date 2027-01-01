@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -39,18 +40,21 @@ class Projects(val root: File, val current: File, val choose: (File) -> Unit) {
 
 /** Above the composer: where the new conversation will work, and the way to another project or a new one. */
 @Composable
-internal fun ProjectChip(projects: Projects, onOpen: () -> Unit) {
-    val name = projects.name
+internal fun ProjectChip(projects: Projects, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     val label = t("project.title")
-    Row(
-        Modifier.padding(start = space4).pressable(onOpen, shape = RoundedCornerShape(12.dp), role = Role.Button).heightIn(min = 48.dp).padding(horizontal = space8)
-            .semantics(mergeDescendants = true) { if (name != null) contentDescription = label },
-        Arrangement.spacedBy(space8), Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Outlined.Folder, null, Modifier.size(16.dp), tint = colors.ink3)
-        Text(name ?: label, Modifier.weight(1f, fill = false), style = Type.captionStrong, color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Icon(Icons.Outlined.ExpandMore, null, Modifier.size(16.dp), tint = colors.ink3)
-    }
+    ComposerChip(Icons.Outlined.Folder, projects.name ?: label, label.takeIf { projects.name != null }, modifier, onOpen)
+}
+
+/** Something chosen for the new conversation. [label] says what, where [text] alone does not. */
+@Composable
+internal fun ComposerChip(icon: ImageVector, text: String, label: String?, modifier: Modifier = Modifier, onOpen: () -> Unit) = Row(
+    modifier.padding(start = space4).pressable(onOpen, shape = RoundedCornerShape(12.dp), role = Role.Button).heightIn(min = 48.dp).padding(horizontal = space8)
+        .semantics(mergeDescendants = true) { if (label != null) contentDescription = label },
+    Arrangement.spacedBy(space8), Alignment.CenterVertically,
+) {
+    Icon(icon, null, Modifier.size(16.dp), tint = colors.ink3)
+    Text(text, Modifier.weight(1f, fill = false), style = Type.captionStrong, color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Icon(Icons.Outlined.ExpandMore, null, Modifier.size(16.dp), tint = colors.ink3)
 }
 
 /** Why [name] cannot be a new folder in [taken], as a string key; null when it can. */

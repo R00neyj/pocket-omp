@@ -763,7 +763,7 @@ private fun Branch(text: String, agent: Boolean, last: Boolean, from: Dp) {
     }
 }
 
-/** Offered beside the folder once a second engine is installed. */
+/** Offered beside the folder, always in sight, once a second engine is installed. */
 internal class EngineChoice(val current: String, val choose: (String) -> Unit)
 
 private val ENGINES = listOf("omp" to "omp", "agy" to "agy · Antigravity")
@@ -787,7 +787,6 @@ internal fun Composer(
         if (start == Quick.SPEAK && listen != null) listen() else typing.requestFocus()
     }
     val scope = rememberCoroutineScope()
-    var adding by remember { mutableStateOf(false) }
     var explaining by remember { mutableStateOf(false) }
     var choosingProject by remember { mutableStateOf(false) }
     var choosingEngine by remember { mutableStateOf(false) }
@@ -811,8 +810,10 @@ internal fun Composer(
     if (draft.startsWith("/") && ' ' !in draft && '\n' !in draft) Commands(if (appCommands) withAppCommands(transcript.commands) else transcript.commands, draft.drop(1)) { onDraft("/$it ") }
     Column(Modifier.padding(start = space12, end = space12, top = space4, bottom = space12)) {
         // A session that has not begun holds only omp's own instructions.
-        if (projects != null) ProjectChip(projects) { choosingProject = true }
-        else Gauge(transcript.usage, transcript.compaction, transcript.compactions, light) { explaining = true }
+        if (projects != null) Row {
+            ProjectChip(projects, Modifier.weight(1f, fill = false)) { choosingProject = true }
+            if (engines != null) ComposerChip(Icons.Outlined.Terminal, engines.current, t("composer.engine")) { choosingEngine = true }
+        } else Gauge(transcript.usage, transcript.compaction, transcript.compactions, light) { explaining = true }
         Column(Modifier.fillMaxWidth().background(colors.raised, RoundedCornerShape(24.dp))) {
             Attachments(images) { images -= it }
             BasicTextField(
@@ -827,7 +828,7 @@ internal fun Composer(
                 },
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OmpIconButton(Icons.Outlined.Add, t(if (engines == null) "conversation.attach" else "composer.add"), { if (engines == null) pickImage() else adding = true })
+                OmpIconButton(Icons.Outlined.Add, t("conversation.attach"), ::pickImage)
                 val model = transcript.options.firstOrNull { it.category == "model" }
                 val thinking = transcript.options.firstOrNull { it.category == "thought_level" }
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -867,10 +868,6 @@ internal fun Composer(
         val compact = "compact".takeIf { name -> !running && transcript.commands.any { it.name == name } }
         val provider = transcript.options.firstOrNull { it.category == "model" }?.current?.substringBefore('/')
         UsageSheet(usage, transcript.compaction, transcript.compactions, compact?.let { { onSend("/$it", emptyList()) } }, limits, provider, onUsage) { explaining = false }
-    }
-    if (adding && engines != null) PickSheet(t("composer.add"), { adding = false }) {
-        item { Choose(t("composer.engine"), engines.current, null, false) { adding = false; choosingEngine = true } }
-        item { Choose(t("conversation.attach"), null, null, false) { adding = false; pickImage() } }
     }
     if (choosingProject && projects != null) ProjectSheet(projects) { choosingProject = false }
     if (choosingEngine && engines != null) PickSheet(t("composer.engine"), { choosingEngine = false }) {

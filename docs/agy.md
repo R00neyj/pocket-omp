@@ -13,6 +13,8 @@ omp 옆의 두 번째 엔진. `agy acp`가 ACP v1을 말하고, Google이 Androi
 
 - 설정 > AI 연결에서 설치한다. [업데이트 목록](https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/android_arm64.json)의 SHA-512를 확인하고 `<files>/agy/agy`에 둔다. 비공개 소스라 APK에 넣지 않는다([약관](https://antigravity.google/terms)). `agy update`는 쓰지 않는다.
 - 설정 > AI 연결에서 `agy acp --login`으로 로그인한다. 토큰은 agy가 앱 HOME에 저장하고 앱은 읽지 않는다.
+- 로그인됐는지는 `agy login --status`의 종료 코드(0이면 로그인됨, 1이면 아님)로 알고, 로그아웃은 `agy logout`으로 한다([문서](https://antigravity.google/docs/install/), 1.5.28부터). 알 수 없으면 로그인 버튼을 보여 준다.
+- 새 세션의 엔진은 허브 입력창 위, 프로젝트 칩 옆에서 고른다.
 
 ## omp와 다른 점
 
