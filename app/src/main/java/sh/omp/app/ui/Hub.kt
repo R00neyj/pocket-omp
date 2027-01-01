@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.widthIn
@@ -24,7 +26,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -35,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,7 +81,7 @@ import sh.omp.app.i18n.t
 
 /** What the hub shows, free of the agent so that extreme values can be tried. */
 @Immutable
-class HubState(val waiting: List<Waiting>, val running: List<Running>, val done: List<Done>, val problem: String? = null, val assistant: Assistant? = null, /** Set while the phone shows none of the app's notifications: turns them on. */ val notifications: (() -> Unit)? = null) {
+class HubState(val waiting: List<Waiting>, val running: List<Running>, val done: List<Done>, val problem: String? = null, val assistant: Assistant? = null, /** Set while the phone shows none of the app's notifications: turns them on. */ val notifications: (() -> Unit)? = null, /** Finished sessions put away from [done]. */ val archived: List<Done> = emptyList()) {
     /** The lasting chat. [news] counts cards the user has not seen. */
     class Assistant(val name: String, val last: String?, val time: String?, val news: Int, val running: Boolean, override val id: String = "", override val open: () -> Unit) : Session {
         override val key get() = id
@@ -92,6 +97,7 @@ class HubState(val waiting: List<Waiting>, val running: List<Running>, val done:
         val title: String
         val project: String?
         val open: () -> Unit
+        val archived: Boolean get() = false
     }
 
     /** [approve] is null when the request needs more than a yes. */
@@ -99,9 +105,9 @@ class HubState(val waiting: List<Waiting>, val running: List<Running>, val done:
         override val id get() = key.substringBefore(' ')
     }
     class Running(override val key: String, override val title: String, val activity: String?, val startedAt: Long, val done: Int, val total: Int, val agents: List<SubAgent> = emptyList(), override val project: String? = null, override val open: () -> Unit) : Session
-    class Done(override val key: String, override val title: String, val result: String?, val time: String, val delete: (() -> Unit)? = null, /** Replies not seen yet. */ val unread: Int = 0, override val project: String? = null, override val open: () -> Unit) : Session
+    class Done(override val key: String, override val title: String, val result: String?, val time: String, val delete: (() -> Unit)? = null, /** Replies not seen yet. */ val unread: Int = 0, override val project: String? = null, val rename: ((String) -> Unit)? = null, /** Puts it away, or takes it out again when [archived]. */ val archive: (() -> Unit)? = null, override val archived: Boolean = false, override val open: () -> Unit) : Session
 
-    val sessions: List<Session> get() = waiting + running + done + listOfNotNull(assistant?.takeIf { it.id.isNotEmpty() })
+    val sessions: List<Session> get() = waiting + running + done + archived + listOfNotNull(assistant?.takeIf { it.id.isNotEmpty() })
     val planet = if (waiting.isNotEmpty()) PlanetState.Wait else if (running.isNotEmpty()) PlanetState.Run else PlanetState.Idle
 }
 
@@ -122,12 +128,19 @@ internal fun Hub(
     var allWaiting by rememberSaveable { mutableStateOf(false) }
     var allDone by rememberSaveable { mutableStateOf(false) }
     var searching by rememberSaveable { mutableStateOf(false) }
+    // The session a long press picked. Kept here: the keyboard can push its row off the list, and the sheet must stay.
+    var held by rememberSaveable { mutableStateOf<String?>(null) }
+    var archive by rememberSaveable { mutableStateOf(false) }
+    // Emptied, it must not open by itself when the next session is put away.
+    LaunchedEffect(state.archived.isEmpty()) { if (state.archived.isEmpty()) archive = false }
     val pane = colors.pane
     val bar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
     Column(Modifier.fillMaxSize().background(pane).navigationBarsPadding().imePadding()) {
         val list = rememberLazyListState()
         val drag = rememberPullToRefreshState()
         val pulled = remember { HubPull { drag.distanceFraction } }
+        // The pull is changing the planet's height. A sync holds it still at exactly 1.
+        val resizing = remember { derivedStateOf { pulled.fraction().let { it > 0f && !(pulled.syncing && it == 1f) } } }
         val rows: @Composable () -> Unit = {
             LazyColumn(
                 Modifier.fillMaxSize().drawWithContent {
@@ -175,7 +188,7 @@ internal fun Hub(
                     }
                 }
                 val asked = if (allWaiting) state.waiting else state.waiting.take(WAITING_SHOWN)
-                itemsIndexed(asked, key = { _, it -> "ask " + it.key }) { i, it -> Ask(it, Modifier.section(if (i == 0) space4 else space8).animateItem()) }
+                itemsIndexed(asked, key = { _, it -> "ask " + it.key }) { i, it -> Ask(it, Modifier.section(if (i == 0) space4 else space8).then(itemMotion(resizing))) }
                 if (asked.size < state.waiting.size) item(key = "more") {
                     val rest = t("hub.more", "count" to state.waiting.size - asked.size)
                     OmpButton(rest, { allWaiting = true }, Modifier.section(space4), ButtonKind.Text)
@@ -183,17 +196,18 @@ internal fun Hub(
                 state.assistant?.let { item(key = "omp") { AssistantRow(it, Modifier.section(space8)) } }
                 if (state.running.isNotEmpty()) {
                     section("running") { t("hub.section.running") }
-                    rows(state.running, { it.key }) { RunningRow(it) }
+                    rows(state.running, { it.key }, resizing) { RunningRow(it) }
                 }
                 if (state.done.isNotEmpty()) {
                     section("done") { t("hub.section.done") }
                     val shown = if (allDone) state.done else state.done.take(DONE_SHOWN)
-                    rows(shown, { it.key }) { row ->
-                        var asking by remember { mutableStateOf(false) }
-                        TaskRow(row.title, row.time, row.open, row.delete?.let { { asking = true } }, row.unread) { row.result?.let { result -> OneLine(result) } }
-                        if (asking) DeleteSession(row.title, { asking = false }) { row.delete?.invoke() }
+                    rows(shown, { it.key }, resizing) { row ->
+                        TaskRow(row.title, row.time, row.open, { held = row.key }, row.unread) { row.result?.let { result -> OneLine(result) } }
                     }
                     if (shown.size < state.done.size) item(key = "all") { OmpButton(t("hub.see_all"), { allDone = true }, Modifier.section(space4), ButtonKind.Text) }
+                }
+                if (state.archived.isNotEmpty()) item(key = "archive") {
+                    OmpButton(t("hub.archive", "count" to state.archived.size), { archive = true }, Modifier.section(space4), ButtonKind.Text, icon = Icons.Outlined.Archive)
                 }
                 item(key = "credit") { Credit() }
             }
@@ -203,6 +217,21 @@ internal fun Hub(
         composer()
     }
     if (searching) SessionSearch(state.sessions, texts, onFind) { searching = false }
+    // One sheet at a time: what a long press opens takes the archive's place until it closes.
+    if (archive && held == null && state.archived.isNotEmpty()) ArchiveSheet(state.archived, { held = it.key }) { archive = false }
+    held?.let { key -> (state.done.firstOrNull { it.key == key } ?: state.archived.firstOrNull { it.key == key })?.let { SessionSheets(it) { held = null } } }
+}
+
+@Composable
+private fun ArchiveSheet(sessions: List<HubState.Done>, onHold: (HubState.Done) -> Unit, onDismiss: () -> Unit) = PickSheet(t("hub.archive_title"), onDismiss) {
+    items(sessions, key = { it.key }) { row ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                TaskRow(row.title, row.time, { onDismiss(); row.open() }, { onHold(row) }, row.unread) { row.result?.let { OneLine(it) } }
+            }
+            row.archive?.let { OmpIconButton(Icons.Outlined.Unarchive, t("session.unarchive"), it) }
+        }
+    }
 }
 
 /** The planet and the title show how far it is and what goes on; there is no spinner. */
@@ -250,13 +279,17 @@ private fun LazyListScope.section(key: String, name: @Composable () -> String) =
     Text(name(), Modifier.padding(start = 20.dp, top = space16, bottom = space4).semantics { heading() }, style = Type.captionStrong, color = colors.ink3)
 }
 
+/** Items glide to a new place, except while [resizing] moves them each frame: the glide would trail behind the rest. */
+private fun LazyItemScope.itemMotion(resizing: State<Boolean>) =
+    if (resizing.value) Modifier.animateItem(placementSpec = null) else Modifier.animateItem()
+
 /** One card made of separate items, so that a thousand rows cost no more than those on screen. */
-private fun <T> LazyListScope.rows(list: List<T>, key: (T) -> String, row: @Composable (T) -> Unit) =
+private fun <T> LazyListScope.rows(list: List<T>, key: (T) -> String, resizing: State<Boolean>, row: @Composable (T) -> Unit) =
     itemsIndexed(list, key = { _, it -> key(it) }) { i, it ->
         val top = if (i == 0) 16.dp else 0.dp
         val bottom = if (i == list.lastIndex) 16.dp else 0.dp
         Column(
-            Modifier.animateItem().padding(horizontal = space16)
+            itemMotion(resizing).padding(horizontal = space16)
                 .background(colors.card, RoundedCornerShape(top, top, bottom, bottom))
                 .padding(top = if (i == 0) space4 else 0.dp, bottom = if (i == list.lastIndex) space4 else 0.dp),
         ) {
