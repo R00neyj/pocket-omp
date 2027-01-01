@@ -21,15 +21,22 @@ function conversation(ctx: any): string | undefined {
 	return /_([0-9a-f-]{36})[\\/]/.exec(String(ctx.sessionManager.getSessionFile?.() ?? ""))?.[1];
 }
 
-/** How long the provider keeps this request's prompt cache: what the request asks for, else the usual five minutes. */
-function lifetime(payload: any): number {
+const MINUTE = 60_000;
+
+/** How long the provider keeps a prompt cache: an hour where that was asked for, else what omp knows of the model, else five minutes. */
+const lifetime = (hour: boolean, model: { promptCache?: { short?: number } } | undefined): number => (hour ? 60 * MINUTE : (model?.promptCache?.short ?? 300) * 1000);
+
+function asksForHour(payload: any): boolean {
 	const blocks = [...(Array.isArray(payload?.system) ? payload.system : []), ...(payload?.tools ?? [])];
-	return blocks.some((block: any) => block?.cache_control?.ttl === "1h") ? 60 * MINUTE : 5 * MINUTE;
+	return blocks.some((block: any) => block?.cache_control?.ttl === "1h");
 }
 
-const MINUTE = 60_000;
-/** Below this the summary costs about what it saves, and details would be lost for nothing. The assistant's chat goes on for days, so it is cut sooner. */
-const WORTH = { companion: 15_000, task: 40_000 };
+/**
+ * Tokens from which a resting conversation is compacted. The last 20,000 stay as they are, so below this little is
+ * saved and details are lost for nothing. A short cache would have it done in every pause of a few minutes, often just
+ * before the user goes on; there it takes as much as omp's own idle compaction does.
+ */
+const worth = (lifetime: number) => (lifetime >= 30 * MINUTE ? 50_000 : 200_000);
 
 /**
  * Commands omp has only in its terminal screen that can run without one. Their results go to the app, not to the
@@ -111,7 +118,7 @@ export default function (pi: any) {
 			if (Date.now() > expires - 10_000 || !ctx.isIdle() || ctx.hasPendingMessages()) return;
 			const usage = await ctx.getContextBreakdown?.();
 			const messages = usage?.categories?.find((part: any) => part.id === "messages")?.tokens ?? 0;
-			if (messages < (/[\\/]companion$/.test(ctx.cwd) ? WORTH.companion : WORTH.task)) return;
+			if (messages < worth(cache.lifetime)) return;
 			try {
 				await ctx.compact({ suppressContinuation: true });
 			} catch {
@@ -127,7 +134,7 @@ export default function (pi: any) {
 		const last = answers[0];
 		const written = answers.find((entry: any) => entry.message.usage?.cacheWrite > 0)?.message.usage;
 		if (!last || !written) return;
-		const cache = { sent: Date.parse(last.timestamp), lifetime: written.cttl?.ephemeral1h ? 60 * MINUTE : 5 * MINUTE };
+		const cache = { sent: Date.parse(last.timestamp), lifetime: lifetime(!!written.cttl?.ephemeral1h, ctx.model) };
 		if (!(cache.sent + cache.lifetime > Date.now())) return;
 		caches.set(ctx.sessionManager.getSessionId(), cache);
 		rest(ctx);
@@ -162,7 +169,7 @@ export default function (pi: any) {
 	});
 	pi.on("model_select", (_event: any, ctx: any) => limits(ctx));
 	pi.on("before_provider_request", (event: any, ctx: any) => {
-		if (ctx.agent?.kind !== "sub") caches.set(ctx.sessionManager.getSessionId(), { sent: Date.now(), lifetime: lifetime(event.payload) });
+		if (ctx.agent?.kind !== "sub") caches.set(ctx.sessionManager.getSessionId(), { sent: Date.now(), lifetime: lifetime(asksForHour(event.payload), ctx.model) });
 	});
 	pi.on("session_shutdown", (_event: any, ctx: any) => wake(ctx.sessionManager.getSessionId()));
 	pi.on("agent_start", (_event: any, ctx: any) => {
