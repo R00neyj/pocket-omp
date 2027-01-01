@@ -191,6 +191,7 @@
     "conversation.failed": "실패",
     "conversation.no_output": "출력 없음",
     "conversation.images": "이미지 {count, plural, other {#장}}",
+    "conversation.images_failed": "이미지 {count, plural, other {#장}} 읽기 실패",
     "conversation.more_agents": "외 {count, plural, other {#개}}",
     "conversation.new_from": "여기부터 안 읽음",
     "conversation.copy_reply": "답변 복사",

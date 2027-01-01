@@ -11,6 +11,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -140,6 +141,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import kotlin.math.ceil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -182,6 +184,7 @@ import androidx.compose.ui.text.style.TextAlign
 import kotlin.math.abs
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.drawWithContent
+import sh.omp.app.i18n.say
 import sh.omp.app.i18n.t
 import java.util.WeakHashMap
 
@@ -789,7 +792,17 @@ internal fun Composer(
     var choosingEngine by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_IMAGES)) { uris ->
-        scope.launch { for (uri in uris.take(MOST_IMAGES - images.size)) images += readImage(context, uri) }
+        scope.launch {
+            var failed = 0
+            for (uri in uris.take(MOST_IMAGES - images.size)) try {
+                images += readImage(context, uri)
+            } catch (_: IOException) {
+                failed++ // Broken, of a kind this Android does not know, or still in the cloud without a network.
+            } catch (_: SecurityException) {
+                failed++
+            }
+            if (failed > 0) Toast.makeText(context, say("conversation.images_failed", "count" to failed), Toast.LENGTH_LONG).show()
+        }
     }
     val hidesKeyboard by (context.applicationContext as App).settings.hideKeyboard.collectAsState()
     val focus = LocalFocusManager.current

@@ -191,6 +191,7 @@
     "conversation.failed": "Failed",
     "conversation.no_output": "Nothing to show",
     "conversation.images": "{count, plural, one {# image} other {# images}}",
+    "conversation.images_failed": "{count, plural, one {# image} other {# images}} could not be read",
     "conversation.more_agents": "{count, plural, other {#}} more",
     "conversation.new_from": "New from here",
     "conversation.copy_reply": "Copy the reply",
