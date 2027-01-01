@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -38,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -137,6 +139,8 @@ internal fun Hub(
         val list = rememberLazyListState()
         val drag = rememberPullToRefreshState()
         val pulled = remember { HubPull { drag.distanceFraction } }
+        // The pull is changing the planet's height. A sync holds it still at exactly 1.
+        val resizing = remember { derivedStateOf { pulled.fraction().let { it > 0f && !(pulled.syncing && it == 1f) } } }
         val rows: @Composable () -> Unit = {
             LazyColumn(
                 Modifier.fillMaxSize().drawWithContent {
@@ -184,7 +188,7 @@ internal fun Hub(
                     }
                 }
                 val asked = if (allWaiting) state.waiting else state.waiting.take(WAITING_SHOWN)
-                itemsIndexed(asked, key = { _, it -> "ask " + it.key }) { i, it -> Ask(it, Modifier.section(if (i == 0) space4 else space8).animateItem()) }
+                itemsIndexed(asked, key = { _, it -> "ask " + it.key }) { i, it -> Ask(it, Modifier.section(if (i == 0) space4 else space8).then(itemMotion(resizing))) }
                 if (asked.size < state.waiting.size) item(key = "more") {
                     val rest = t("hub.more", "count" to state.waiting.size - asked.size)
                     OmpButton(rest, { allWaiting = true }, Modifier.section(space4), ButtonKind.Text)
@@ -192,12 +196,12 @@ internal fun Hub(
                 state.assistant?.let { item(key = "omp") { AssistantRow(it, Modifier.section(space8)) } }
                 if (state.running.isNotEmpty()) {
                     section("running") { t("hub.section.running") }
-                    rows(state.running, { it.key }) { RunningRow(it) }
+                    rows(state.running, { it.key }, resizing) { RunningRow(it) }
                 }
                 if (state.done.isNotEmpty()) {
                     section("done") { t("hub.section.done") }
                     val shown = if (allDone) state.done else state.done.take(DONE_SHOWN)
-                    rows(shown, { it.key }) { row ->
+                    rows(shown, { it.key }, resizing) { row ->
                         TaskRow(row.title, row.time, row.open, { held = row.key }, row.unread) { row.result?.let { result -> OneLine(result) } }
                     }
                     if (shown.size < state.done.size) item(key = "all") { OmpButton(t("hub.see_all"), { allDone = true }, Modifier.section(space4), ButtonKind.Text) }
@@ -275,13 +279,17 @@ private fun LazyListScope.section(key: String, name: @Composable () -> String) =
     Text(name(), Modifier.padding(start = 20.dp, top = space16, bottom = space4).semantics { heading() }, style = Type.captionStrong, color = colors.ink3)
 }
 
+/** Items glide to a new place, except while [resizing] moves them each frame: the glide would trail behind the rest. */
+private fun LazyItemScope.itemMotion(resizing: State<Boolean>) =
+    if (resizing.value) Modifier.animateItem(placementSpec = null) else Modifier.animateItem()
+
 /** One card made of separate items, so that a thousand rows cost no more than those on screen. */
-private fun <T> LazyListScope.rows(list: List<T>, key: (T) -> String, row: @Composable (T) -> Unit) =
+private fun <T> LazyListScope.rows(list: List<T>, key: (T) -> String, resizing: State<Boolean>, row: @Composable (T) -> Unit) =
     itemsIndexed(list, key = { _, it -> key(it) }) { i, it ->
         val top = if (i == 0) 16.dp else 0.dp
         val bottom = if (i == list.lastIndex) 16.dp else 0.dp
         Column(
-            Modifier.animateItem().padding(horizontal = space16)
+            itemMotion(resizing).padding(horizontal = space16)
                 .background(colors.card, RoundedCornerShape(top, top, bottom, bottom))
                 .padding(top = if (i == 0) space4 else 0.dp, bottom = if (i == list.lastIndex) space4 else 0.dp),
         ) {
