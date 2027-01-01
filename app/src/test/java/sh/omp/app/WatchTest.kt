@@ -82,6 +82,8 @@ class WatchTest {
         assertEquals("(@evil.example/secret", body("https://(@evil.example/secret"))
         assertEquals("ap.org/1?a=b(secret)", body("https://ap.org/1?a=b(secret)"))
         assertEquals("(AP, https://ap.org/1?a=b).", body("(AP, https://ap.org/1?a=b)."))
+        val wiki = parseFindings("""{"needed":true,"findings":[{"text":"x","source":"W","url":"https://w.org/A_(b)"}]}""")!!.flatMap(::addresses).toSet()
+        assertEquals("[W](https://w.org/A_(b)), C", parseAnswer("""{"silent":false,"title":"t","body":"[W](https://w.org/A_(b)), [C](https://w.org/A_(c))","proposals":[]}""", wiki)!!.body)
         // Written into each other, they must not slip through.
         for (nested in listOf("[https://evil.example](https://evil.example/(x)) <https://evil.example/y>", "https://https://evil.example", "httphttps://s://evil.example"))
             assertEquals(nested, emptyList<String>(), addresses(body(nested)))

@@ -29,6 +29,7 @@ import sh.omp.app.App
 import sh.omp.app.MainActivity
 import sh.omp.app.R
 import sh.omp.app.i18n.Appearance
+import sh.omp.app.ui.LINKED
 import sh.omp.app.ui.URL_PART
 import sh.omp.app.ui.plainText
 import sh.omp.app.ui.trimAddress
@@ -375,11 +376,11 @@ internal fun told(news: List<News>, now: Instant, zone: ZoneId): List<String> =
 private const val MAX_TOLD = 15
 private val TOLD_WINDOW: Duration = Duration.ofDays(7)
 
-private val LINK = Regex("""\[([^\]]+)]\((https?://[^)\s]+)\)""")
-private val ADDRESS = Regex("""https?://[^\s()<>\[\]]+""")
+private val LINK = Regex("""\[([^\]]+)]\(($LINKED)\)""")
+private val ADDRESS = Regex("""https?://(?:[^\s()<>\[\]]++|\([^\s()<>\[\]]*+\))++""")
 /** Whatever the screen may make a link of, down to a lone scheme: what is looked at here and what is opened there must be the same. */
 private val SHOWN_ADDRESS = Regex("""https?://$URL_PART*""")
-private val SHOWN_LINK = Regex("""\[([^\]]+)]\((https?://[^)\s]+)\)|$SHOWN_ADDRESS""")
+private val SHOWN_LINK = Regex("""\[([^\]]+)]\(($LINKED)\)|$SHOWN_ADDRESS""")
 
 internal fun addresses(text: String): List<String> = ADDRESS.findAll(text).map { it.value }.toList()
 

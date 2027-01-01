@@ -90,11 +90,14 @@ sealed interface Block {
     enum class Align { Start, Center, End }
 }
 
+/** The address in a Markdown link. Brackets in it come in pairs, as in the names of Wikipedia's pages. */
+internal const val LINKED = "https?://(?:[^()\\s]++|\\([^()\\s]*+\\))++"
+
 private val HEADER = Regex("^(#{1,6})\\s+(.*)")
 private val ITEM = Regex("^(\\s*)([-*+]|\\d+[.)])\\s+(.*)")
 // Not CommonMark on purpose: bold and italics must render with a Korean particle attached (**"결제"**를), and
 // `\w` would count Hangul on Android, so italics only refuse ASCII word characters as neighbours.
-private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)|(?<![A-Za-z0-9_*])\\*([^*\\s][^*]*)\\*(?![A-Za-z0-9_])|<?(https?://$URL_PART+)>?" +
+private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\(($LINKED)\\)|(?<![A-Za-z0-9_*])\\*([^*\\s][^*]*)\\*(?![A-Za-z0-9_])|<?(https?://$URL_PART+)>?" +
     "|~~(.+?)~~|\\[\\^([^\\]\\s]+)]|!\\[([^\\]]*)]\\(([^)\\s]+)(?:\\s+\"[^\"]*\")?\\)" +
     // Formulas. A dollar beside a space, a digit or a word is money or a shell variable. The last form is not GitHub's, but models write it.
     // \x24 is the dollar, which Kotlin would read as the start of a name.

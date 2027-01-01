@@ -183,6 +183,8 @@ class MarkdownTest {
 
     @Test fun aHiddenAddressIsStillAskedAbout() {
         assertEquals(listOf("문서 -> hidden:https://a.com/x"), links("[문서](https://a.com/x)").second)
+        assertEquals("위키 참고" to listOf("위키 -> hidden:https://en.wikipedia.org/wiki/A_(b)"), links("[위키](https://en.wikipedia.org/wiki/A_(b)) 참고"))
+        assertEquals("(문서)" to listOf("문서 -> hidden:https://a.com/x"), links("([문서](https://a.com/x))"))
         assertEquals(listOf("https://a.com -> hidden:https://evil.com"), links("[https://a.com](https://evil.com)").second)
         assertEquals(listOf("https://a.com -> https://a.com/"), links("[https://a.com](https://a.com/)").second)
         assertEquals(listOf("https://google.com@evil.com/x -> hidden:https://google.com@evil.com/x"), links("https://google.com@evil.com/x").second)
