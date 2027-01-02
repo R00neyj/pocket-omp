@@ -226,7 +226,7 @@ fun Home(app: App) {
                 val assistant = if (task?.companion != true) null else Assistant(
                     name ?: t("omp.name"),
                     upcoming(app, schedules), agent.working.map { (it.transcript.title ?: "") to { agent.show(it) } },
-                    { item -> item.proposals.filterNot { it.done }.forEach { omp.hand(it.prompt) }; app.news.add(item.copy(proposals = item.proposals.map { it.copy(done = true) })) },
+                    { item -> omp.hand(item.id) },
                     { item -> app.news.add(item.copy(handled = true)) },
                     { openSettings(Sub.Companion) }, starting, { starting = null }, app.memories,
                 )

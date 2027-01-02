@@ -716,7 +716,21 @@ class AgentController(
         reload()
     }
 
-    fun hand(prompt: String) = act { delegate(prompt) }
+    /**
+     * Gives what a news card still proposes to the assistant, as one message in its chat: only there are the calendar,
+     * the to-dos and the notes, and it starts a session itself when the work is bigger.
+     */
+    fun hand(card: String) = act {
+        val task = companionTask()
+        // The chat on screen may be left over from a process that ended.
+        if (current?.companion == true) current = task
+        // Looked up only now, so that a second press finds nothing left.
+        val item = news.all.value.firstOrNull { it.id == card } ?: return@act
+        val open = item.proposals.filterNot { it.done }
+        if (open.isEmpty()) return@act
+        news.add(item.copy(proposals = item.proposals.map { it.copy(done = true) }))
+        send(task, asTask(open.joinToString("\n\n") { it.prompt }))
+    }
 
     private val companionName get() = settings.companionName.value ?: say("omp.name")
     val companionHome = companionFolder(environment.home)

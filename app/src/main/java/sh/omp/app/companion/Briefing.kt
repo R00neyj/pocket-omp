@@ -251,7 +251,8 @@ private const val SYSTEM = "You write one short notice that a phone app shows th
     "such as a later message from the same person, is worth telling, and then only that. " +
     "Do not repeat what the other earlier notices told, unless it changed or is due now; then say only what is new. " +
     "What the user asked for with this notice is always worth telling. Otherwise, when there is nothing worth telling, set silent to true. " +
-    "Proposals are optional offers of work the user may hand over; each prompt is a complete request in the user's words."
+    "Proposals are optional offers of work the user may hand over; each prompt is a complete request in the user's words. " +
+    "It goes to the assistant's chat, which can add events, to-dos, notes and schedules, and starts a session of its own for bigger work."
 
 private const val SCHEMA = """{"type":"object","additionalProperties":false,"required":["silent","title","body","proposals"],""" +
     """"properties":{"silent":{"type":"boolean"},"title":{"type":"string"},"body":{"type":"string"},"proposals":{"type":"array","maxItems":3,""" +
